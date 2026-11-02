@@ -966,6 +966,13 @@ router.post('/enrollments/:id/approve', authenticateToken, requireRole(['TEACHER
       WHERE id = ?
     `, [userId, id]);
 
+    // Synchronously activate user institutional access
+    await dbRun(`
+      UPDATE users
+      SET approval_status = 'APPROVED', organization_id = COALESCE(organization_id, ?), updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `, [enrollment.organization_id, enrollment.user_id]);
+
     // Send in-app notification to the approved student
     await createNotification({
       userId: enrollment.user_id,
@@ -1030,11 +1037,19 @@ router.post('/enrollments/:id/reject', authenticateToken, requireRole(['TEACHER'
       WHERE id = ?
     `, [userId, id]);
 
+    // Check if user has any other active enrollments; if none, reflect REJECTED status on user account
+    const otherActive = await dbGet(`
+      SELECT id FROM student_enrollments WHERE user_id = ? AND status = 'ACTIVE'
+    `, [enrollment.user_id]);
+    if (!otherActive) {
+      await dbRun(`UPDATE users SET approval_status = 'REJECTED', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [enrollment.user_id]);
+    }
+
     // Send in-app notification to student
     await createNotification({
       userId: enrollment.user_id,
       title: 'Enrollment Request Declined',
-      message: `Your enrollment request for section '${enrollment.section_name}' was not approved. Please consult with your teacher or administration.`,
+      message: `Your enrollment request for section '${enrollment.section_name}' was not approved. You can submit an appeal with corrected data.`,
       type: 'WARNING',
       linkUrl: '/student'
     });
@@ -1044,6 +1059,359 @@ router.post('/enrollments/:id/reject', authenticateToken, requireRole(['TEACHER'
       data: {
         message: `Enrollment request for ${enrollment.student_name} was rejected.`,
         enrollmentId: id,
+        status: 'REJECTED'
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// POST /api/v1/institutions/students/:userId/approve - Org Admin directly approves student
+// -------------------------------------------------------------
+router.post('/students/:userId/approve', authenticateToken, requireRole(['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const orgId = await getEffectiveOrgId(req);
+    const { userId } = req.params;
+
+    const student = await dbGet(`SELECT id, name, email, role, approval_status, organization_id FROM users WHERE id = ?`, [userId]);
+    if (!student) {
+      return res.status(404).json({ success: false, error: { message: 'Student user not found' } });
+    }
+
+    const targetOrgId = student.organization_id || orgId;
+    await dbRun(`UPDATE users SET approval_status = 'APPROVED', organization_id = ? WHERE id = ?`, [targetOrgId, userId]);
+
+    // Activate any pending student enrollments
+    await dbRun(`
+      UPDATE student_enrollments
+      SET status = 'ACTIVE', approved_by = ?, approved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE user_id = ? AND status = 'PENDING'
+    `, [req.user.id, userId]);
+
+    await createNotification({
+      userId,
+      title: 'Student Account Approved',
+      message: 'Your institutional student account has been approved. You now have full access to class coursework and quizzes.',
+      type: 'SUCCESS',
+      linkUrl: '/student'
+    });
+
+    res.json({
+      success: true,
+      data: {
+        message: `Student ${student.name} approved successfully.`,
+        student: { ...student, approval_status: 'APPROVED', organization_id: targetOrgId }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// POST /api/v1/institutions/students/:userId/reject - Org Admin rejects student
+// -------------------------------------------------------------
+router.post('/students/:userId/reject', authenticateToken, requireRole(['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const { userId } = req.params;
+
+    const student = await dbGet(`SELECT id, name, email FROM users WHERE id = ?`, [userId]);
+    if (!student) {
+      return res.status(404).json({ success: false, error: { message: 'Student user not found' } });
+    }
+
+    await dbRun(`UPDATE users SET approval_status = 'REJECTED' WHERE id = ?`, [userId]);
+    await dbRun(`
+      UPDATE student_enrollments
+      SET status = 'REJECTED', approved_by = ?, approved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE user_id = ? AND status = 'PENDING'
+    `, [req.user.id, userId]);
+
+    await createNotification({
+      userId,
+      title: 'Student Registration Declined',
+      message: 'Your institutional registration was declined. You can submit an appeal with updated credentials.',
+      type: 'WARNING'
+    });
+
+    res.json({
+      success: true,
+      data: {
+        message: `Student ${student.name} registration declined.`,
+        student: { ...student, approval_status: 'REJECTED' }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// =============================================================
+// TEACHER TRANSFER SYSTEM
+// =============================================================
+
+// -------------------------------------------------------------
+// POST /api/v1/institutions/teachers/request-transfer - Teacher requests transfer to another college
+// -------------------------------------------------------------
+router.post('/teachers/request-transfer', authenticateToken, requireRole(['TEACHER', 'CREATOR']), async (req, res, next) => {
+  try {
+    const teacherId = req.user.id;
+    const { toOrganizationId, toDepartmentId, newTeacherId, reason } = req.body;
+
+    if (!toOrganizationId) {
+      return res.status(400).json({ success: false, error: { message: 'Target institution/college is required for transfer.' } });
+    }
+
+    // Check target organization exists
+    const targetOrg = await dbGet(`SELECT id, name FROM organizations WHERE id = ?`, [toOrganizationId]);
+    if (!targetOrg) {
+      return res.status(404).json({ success: false, error: { message: 'Target institution not found.' } });
+    }
+
+    // Teacher's current user record
+    const teacher = await dbGet(`SELECT id, name, email, organization_id, teacher_id FROM users WHERE id = ?`, [teacherId]);
+    if (!teacher) {
+      return res.status(404).json({ success: false, error: { message: 'Teacher record not found.' } });
+    }
+
+    if (teacher.organization_id === toOrganizationId) {
+      return res.status(400).json({ success: false, error: { message: 'You are already registered under this institution.' } });
+    }
+
+    // Check if there is already a pending transfer request
+    const existingPending = await dbGet(`
+      SELECT id FROM teacher_transfer_requests 
+      WHERE teacher_id = ? AND status = 'PENDING'
+    `, [teacherId]);
+
+    if (existingPending) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'You already have an active pending transfer request. Please wait for administration review or cancel it before submitting a new one.' }
+      });
+    }
+
+    const transferId = crypto.randomUUID();
+    const finalTeacherId = newTeacherId ? newTeacherId.trim() : teacher.teacher_id;
+
+    await dbRun(`
+      INSERT INTO teacher_transfer_requests 
+      (id, teacher_id, from_organization_id, to_organization_id, to_department_id, new_teacher_id, reason, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING')
+    `, [
+      transferId,
+      teacherId,
+      teacher.organization_id || null,
+      toOrganizationId,
+      toDepartmentId || null,
+      finalTeacherId,
+      reason ? reason.trim() : null
+    ]);
+
+    // Notify administrators of the target organization
+    const { notifyUsers } = require('../services/notificationService');
+    const targetAdmins = await dbAll(`
+      SELECT id FROM users 
+      WHERE (role = 'SUPER_ADMIN') OR (role IN ('ORG_ADMIN', 'ADMIN') AND organization_id = ?)
+    `, [toOrganizationId]);
+
+    if (targetAdmins.length > 0) {
+      await notifyUsers(targetAdmins.map(a => a.id), {
+        title: 'Incoming Faculty Transfer Request',
+        message: `Instructor '${teacher.name}' (${teacher.email}) has requested transfer to ${targetOrg.name}.`,
+        type: 'ACTION_REQUIRED',
+        linkUrl: '/super-admin'
+      });
+    }
+
+    res.status(201).json({
+      success: true,
+      data: {
+        message: `Transfer request to ${targetOrg.name} submitted successfully. Pending administrative review.`,
+        transferId,
+        targetOrganization: targetOrg.name
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// GET /api/v1/institutions/teachers/my-transfers - Teacher views their transfer history
+// -------------------------------------------------------------
+router.get('/teachers/my-transfers', authenticateToken, requireRole(['TEACHER', 'CREATOR']), async (req, res, next) => {
+  try {
+    const teacherId = req.user.id;
+    const transfers = await dbAll(`
+      SELECT ttr.*,
+             from_org.name AS from_organization_name,
+             to_org.name AS to_organization_name,
+             dept.name AS to_department_name
+      FROM teacher_transfer_requests ttr
+      LEFT JOIN organizations from_org ON ttr.from_organization_id = from_org.id
+      JOIN organizations to_org ON ttr.to_organization_id = to_org.id
+      LEFT JOIN departments dept ON ttr.to_department_id = dept.id
+      WHERE ttr.teacher_id = ?
+      ORDER BY ttr.created_at DESC
+    `, [teacherId]);
+
+    res.json({ success: true, data: { transfers } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// GET /api/v1/institutions/teachers/transfer-requests - Org Admin / Super Admin lists transfer requests
+// -------------------------------------------------------------
+router.get('/teachers/transfer-requests', authenticateToken, requireRole(['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
+    const orgId = await getEffectiveOrgId(req);
+
+    let query = `
+      SELECT ttr.*,
+             u.name AS teacher_name, u.email AS teacher_email, u.teacher_id AS current_teacher_id,
+             from_org.name AS from_organization_name,
+             to_org.name AS to_organization_name,
+             dept.name AS to_department_name,
+             reviewer.name AS reviewer_name
+      FROM teacher_transfer_requests ttr
+      JOIN users u ON ttr.teacher_id = u.id
+      LEFT JOIN organizations from_org ON ttr.from_organization_id = from_org.id
+      JOIN organizations to_org ON ttr.to_organization_id = to_org.id
+      LEFT JOIN departments dept ON ttr.to_department_id = dept.id
+      LEFT JOIN users reviewer ON ttr.reviewed_by = reviewer.id
+    `;
+    const params = [];
+
+    if (!isSuperAdmin) {
+      query += ` WHERE ttr.to_organization_id = ? OR ttr.from_organization_id = ? `;
+      params.push(orgId, orgId);
+    }
+
+    query += ` ORDER BY CASE WHEN ttr.status = 'PENDING' THEN 0 ELSE 1 END, ttr.created_at DESC `;
+
+    const requests = await dbAll(query, params);
+    res.json({ success: true, data: { requests } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// POST /api/v1/institutions/teachers/transfer-requests/:id/approve - Approve teacher transfer
+// -------------------------------------------------------------
+router.post('/teachers/transfer-requests/:id/approve', authenticateToken, requireRole(['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const reviewerId = req.user.id;
+
+    const request = await dbGet(`
+      SELECT ttr.*, u.name AS teacher_name, u.email AS teacher_email, to_org.name AS to_org_name
+      FROM teacher_transfer_requests ttr
+      JOIN users u ON ttr.teacher_id = u.id
+      JOIN organizations to_org ON ttr.to_organization_id = to_org.id
+      WHERE ttr.id = ?
+    `, [id]);
+
+    if (!request) {
+      return res.status(404).json({ success: false, error: { message: 'Transfer request not found' } });
+    }
+
+    if (request.status !== 'PENDING') {
+      return res.status(400).json({ success: false, error: { message: `Request is already ${request.status.toLowerCase()}` } });
+    }
+
+    // Update request status
+    await dbRun(`
+      UPDATE teacher_transfer_requests
+      SET status = 'APPROVED', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `, [reviewerId, id]);
+
+    // Update teacher user affiliation to the new organization
+    await dbRun(`
+      UPDATE users
+      SET organization_id = ?, teacher_id = COALESCE(?, teacher_id), approval_status = 'APPROVED', updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `, [request.to_organization_id, request.new_teacher_id, request.teacher_id]);
+
+    // Deactivate previous active section assignments from previous institution
+    await dbRun(`
+      UPDATE teacher_assignments
+      SET is_active = 0, updated_at = CURRENT_TIMESTAMP
+      WHERE teacher_id = ?
+    `, [request.teacher_id]);
+
+    // Notify teacher
+    await createNotification({
+      userId: request.teacher_id,
+      title: 'Institutional Transfer Approved!',
+      message: `Your transfer to ${request.to_org_name} has been approved. You are now formally affiliated with your new institution.`,
+      type: 'SUCCESS',
+      linkUrl: '/creator'
+    });
+
+    res.json({
+      success: true,
+      data: {
+        message: `Teacher ${request.teacher_name} transferred successfully to ${request.to_org_name}.`,
+        transferId: id,
+        status: 'APPROVED'
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// POST /api/v1/institutions/teachers/transfer-requests/:id/reject - Reject teacher transfer
+// -------------------------------------------------------------
+router.post('/teachers/transfer-requests/:id/reject', authenticateToken, requireRole(['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const reviewerId = req.user.id;
+
+    const request = await dbGet(`
+      SELECT ttr.*, u.name AS teacher_name, to_org.name AS to_org_name
+      FROM teacher_transfer_requests ttr
+      JOIN users u ON ttr.teacher_id = u.id
+      JOIN organizations to_org ON ttr.to_organization_id = to_org.id
+      WHERE ttr.id = ?
+    `, [id]);
+
+    if (!request) {
+      return res.status(404).json({ success: false, error: { message: 'Transfer request not found' } });
+    }
+
+    if (request.status !== 'PENDING') {
+      return res.status(400).json({ success: false, error: { message: `Request is already ${request.status.toLowerCase()}` } });
+    }
+
+    await dbRun(`
+      UPDATE teacher_transfer_requests
+      SET status = 'REJECTED', reviewed_by = ?, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `, [reviewerId, id]);
+
+    await createNotification({
+      userId: request.teacher_id,
+      title: 'Transfer Request Declined',
+      message: `Your transfer request to ${request.to_org_name} was reviewed and declined by administration.`,
+      type: 'WARNING',
+      linkUrl: '/profile'
+    });
+
+    res.json({
+      success: true,
+      data: {
+        message: `Transfer request for ${request.teacher_name} was declined.`,
+        transferId: id,
         status: 'REJECTED'
       }
     });

@@ -14,9 +14,13 @@ import {
   Image as ImageIcon,
   GraduationCap,
   FolderKanban,
-  Building2
+  Building2,
+  ArrowRightLeft,
+  X,
+  Send
 } from 'lucide-react';
 import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import SearchableSelect from '../components/SearchableSelect';
 
 const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
@@ -50,6 +54,132 @@ export default function ProfileView() {
   const role = (user?.role || '').toUpperCase();
   const isTeacher = role === 'TEACHER' || role === 'CREATOR';
   const isStudent = role === 'STUDENT' || role === 'LEARNER';
+
+  // Teacher Institutional Affiliation & Transfer State
+  const [currentOrgName, setCurrentOrgName] = useState('');
+  const [transfersList, setTransfersList] = useState([]);
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [transferColleges, setTransferColleges] = useState([]);
+  const [targetCollegeId, setTargetCollegeId] = useState('');
+  const [targetDepartments, setTargetDepartments] = useState([]);
+  const [targetDeptId, setTargetDeptId] = useState('');
+  const [newFacultyId, setNewFacultyId] = useState('');
+  const [transferReason, setTransferReason] = useState('');
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
+  const [transferError, setTransferError] = useState('');
+  const [transferSuccess, setTransferSuccess] = useState('');
+
+  const loadTeacherTransfers = async () => {
+    try {
+      const res = await fetch('/api/v1/institutions/teachers/my-transfers', {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      const data = await res.json();
+      if (data.success && data.data?.transfers) {
+        setTransfersList(data.data.transfers);
+      }
+    } catch (err) {
+      console.error('Failed to load teacher transfers:', err);
+    }
+  };
+
+  const loadCollegesForTransfer = async () => {
+    try {
+      const res = await fetch('/api/v1/institutions/colleges');
+      const data = await res.json();
+      if (data.success && data.data?.colleges) {
+        setTransferColleges(data.data.colleges);
+        if (user?.organizationId) {
+          const match = data.data.colleges.find(c => c.id === user.organizationId);
+          if (match) setCurrentOrgName(match.name);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load colleges for transfer:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (user && isTeacher) {
+      loadTeacherTransfers();
+      loadCollegesForTransfer();
+    }
+  }, [user, isTeacher]);
+
+  const handleTargetCollegeChange = async (collegeId) => {
+    setTargetCollegeId(collegeId);
+    setTargetDeptId('');
+    setTargetDepartments([]);
+    if (!collegeId) return;
+
+    try {
+      const res = await fetch(`/api/v1/institutions/colleges/${collegeId}/structure`);
+      const data = await res.json();
+      if (data.success && data.data?.departments) {
+        setTargetDepartments(data.data.departments);
+      }
+    } catch (err) {
+      console.error('Failed to load target departments:', err);
+    }
+  };
+
+  const handleOpenTransferModal = () => {
+    setTargetCollegeId('');
+    setTargetDeptId('');
+    setTargetDepartments([]);
+    setNewFacultyId(user?.teacherId || '');
+    setTransferReason('');
+    setTransferError('');
+    setTransferSuccess('');
+    setShowTransferModal(true);
+  };
+
+  const handleSubmitTransfer = async (e) => {
+    e.preventDefault();
+    setTransferError('');
+    setTransferSuccess('');
+
+    if (!targetCollegeId) {
+      setTransferError('Please select the target institution / college.');
+      return;
+    }
+
+    setTransferSubmitting(true);
+
+    try {
+      const payload = {
+        toOrganizationId: targetCollegeId,
+        toDepartmentId: targetDeptId || null,
+        newTeacherId: newFacultyId.trim() || null,
+        reason: transferReason.trim() || null
+      };
+
+      const res = await fetch('/api/v1/institutions/teachers/request-transfer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${accessToken}`
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setTransferSuccess(data.data?.message || 'Transfer request submitted successfully.');
+        setTimeout(() => {
+          setShowTransferModal(false);
+          setTransferSuccess('');
+        }, 1500);
+        loadTeacherTransfers();
+      } else {
+        setTransferError(data.error?.message || 'Failed to submit transfer request.');
+      }
+    } catch (err) {
+      setTransferError('Network error: Unable to contact server.');
+    } finally {
+      setTransferSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -497,6 +627,266 @@ export default function ProfileView() {
         </div>
 
       </div>
+
+      {/* Institutional Affiliation & Faculty Transfer (For Teachers) */}
+      {isTeacher && (
+        <div className="p-6 rounded-2xl bg-[#0D1524]/80 border border-white/[0.08] backdrop-blur-md shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1E293B]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#8B5CF6]/15 text-[#A78BFA] flex items-center justify-center">
+                <Building2 size={18} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-white">Institutional Affiliation &amp; Faculty Transfer</h3>
+                <p className="text-xs text-[#94A3B8]">
+                  Manage institutional association and request transfer to another school or university
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenTransferModal}
+              className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#8B5CF6] hover:bg-[#7C3AED] transition-all flex items-center gap-2 shadow-lg shadow-[#8B5CF6]/20"
+            >
+              <ArrowRightLeft size={14} />
+              Request Transfer to Another Institution
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div className="p-4 rounded-xl bg-[#121D32] border border-[#1E293B] space-y-1">
+              <span className="text-[10px] uppercase font-bold text-[#64748B]">Current Institution</span>
+              <p className="text-sm font-extrabold text-white flex items-center gap-2">
+                <Building2 size={15} className="text-[#38BDF8]" />
+                {currentOrgName || 'Apex Institute of Technology & Management'}
+              </p>
+              <p className="text-[11px] text-[#94A3B8]">Primary verified academic campus</p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[#121D32] border border-[#1E293B] space-y-1">
+              <span className="text-[10px] uppercase font-bold text-[#64748B]">Assigned Faculty Identifier</span>
+              <p className="text-sm font-extrabold text-white font-mono flex items-center gap-2">
+                <FolderKanban size={15} className="text-[#A78BFA]" />
+                {user?.teacherId || 'Not Set'}
+              </p>
+              <p className="text-[11px] text-[#94A3B8]">Unique instructor identification number</p>
+            </div>
+          </div>
+
+          {/* Transfer History / Active Requests */}
+          <div className="pt-2 space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+              Transfer Requests &amp; Status ({transfersList.length})
+            </h4>
+
+            {transfersList.length === 0 ? (
+              <div className="py-6 px-4 rounded-xl bg-[#121D32]/50 border border-dashed border-[#1E293B] text-center space-y-1">
+                <p className="text-xs font-semibold text-[#94A3B8]">No Transfer Requests</p>
+                <p className="text-[11px] text-[#64748B]">
+                  If you have been reassigned or transferred to another institution, use the button above to notify the new campus administration.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {transfersList.map((t) => (
+                  <div
+                    key={t.id}
+                    className="p-4 rounded-xl bg-[#121D32] border border-[#1E293B] flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <Building2 size={13} className="text-[#38BDF8]" />
+                          {t.to_organization_name}
+                        </span>
+                        {t.to_department_name && (
+                          <span className="text-[11px] text-[#A78BFA] px-2 py-0.5 rounded-full bg-[#8B5CF6]/15">
+                            {t.to_department_name}
+                          </span>
+                        )}
+                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                          t.status === 'PENDING'
+                            ? 'bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30'
+                            : t.status === 'APPROVED'
+                            ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30'
+                            : 'bg-[#F43F5E]/15 text-[#F43F5E] border border-[#F43F5E]/30'
+                        }`}>
+                          {t.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#94A3B8]">
+                        Proposed ID: <span className="font-mono text-white">{t.new_teacher_id || 'Keep Current'}</span>
+                        {t.reason && ` • Reason: "${t.reason}"`}
+                      </p>
+                      <p className="text-[10px] text-[#64748B]">
+                        Requested on {new Date(t.created_at).toLocaleDateString()}
+                      </p>
+                    </div>
+
+                    <div className="text-right">
+                      {t.status === 'PENDING' && (
+                        <span className="text-xs text-[#FBBF24] font-medium flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full bg-[#FBBF24] animate-ping" />
+                          Awaiting Target Admin Approval
+                        </span>
+                      )}
+                      {t.status === 'APPROVED' && (
+                        <span className="text-xs text-[#34D399] font-medium flex items-center gap-1">
+                          <CheckCircle2 size={14} />
+                          Transfer Completed
+                        </span>
+                      )}
+                      {t.status === 'REJECTED' && (
+                        <span className="text-xs text-[#F43F5E] font-medium flex items-center gap-1">
+                          <AlertCircle size={14} />
+                          Request Declined
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Transfer Request Modal */}
+      {showTransferModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-lg rounded-2xl bg-[#0D1524] border border-white/[0.12] shadow-2xl p-6 space-y-4 text-left">
+            <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-[#8B5CF6]/15 text-[#A78BFA] flex items-center justify-center">
+                  <ArrowRightLeft size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Faculty Transfer Request</h3>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Send your transfer request and credentials to the new institution
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTransferModal(false)}
+                className="p-1 rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.05] transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {transferError && (
+              <div className="p-3 rounded-xl bg-[#F43F5E]/15 border border-[#F43F5E]/30 text-xs text-[#F43F5E] flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{transferError}</span>
+              </div>
+            )}
+
+            {transferSuccess && (
+              <div className="p-3 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30 text-xs text-[#34D399] flex items-center gap-2">
+                <CheckCircle2 size={15} className="shrink-0" />
+                <span>{transferSuccess}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitTransfer} className="space-y-4">
+              {/* Target College Dropdown (Searchable) */}
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  Target School / College / University <span className="text-[#F43F5E]">*</span>
+                </label>
+                <SearchableSelect
+                  options={transferColleges
+                    .filter(c => c.id !== user?.organizationId)
+                    .map(c => ({
+                      value: c.id,
+                      label: c.name,
+                      sublabel: c.code ? `Code: ${c.code}` : ''
+                    }))}
+                  value={targetCollegeId}
+                  onChange={handleTargetCollegeChange}
+                  placeholder="-- Select Target Institution --"
+                  searchPlaceholder="Search colleges..."
+                />
+              </div>
+
+              {/* Target Department Dropdown (Searchable, Cascaded) */}
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  Target Department (Optional)
+                </label>
+                <SearchableSelect
+                  options={targetDepartments.map(d => ({
+                    value: d.id,
+                    label: d.name,
+                    sublabel: d.code ? `Dept Code: ${d.code}` : ''
+                  }))}
+                  value={targetDeptId}
+                  onChange={setTargetDeptId}
+                  disabled={!targetCollegeId}
+                  disabledText="Select Target Institution first"
+                  placeholder="-- Select Target Department --"
+                  searchPlaceholder="Search departments..."
+                />
+              </div>
+
+              {/* Proposed Faculty / Teacher ID */}
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  New Faculty / Teacher ID at Target Institution
+                </label>
+                <input
+                  type="text"
+                  value={newFacultyId}
+                  onChange={(e) => setNewFacultyId(e.target.value)}
+                  placeholder="e.g. FAC-2026-99 (or leave blank to retain current)"
+                  className="w-full py-2 px-3 rounded-xl bg-[#121D32] border border-[#1E293B] text-xs text-white font-mono focus:outline-none focus:border-[#8B5CF6]"
+                />
+              </div>
+
+              {/* Transfer Reason */}
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  Reason for Transfer / Reassignment Order
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={transferReason}
+                  onChange={(e) => setTransferReason(e.target.value)}
+                  placeholder="e.g. Transferred under university rotation order #2026/88, or campus relocation..."
+                  className="w-full py-2 px-3 rounded-xl bg-[#121D32] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-[#8B5CF6] resize-none"
+                />
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-3 border-t border-[#1E293B] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTransferModal(false)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-[#94A3B8] hover:text-white hover:bg-white/[0.05] transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={transferSubmitting}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#8B5CF6] hover:bg-[#7C3AED] transition-all flex items-center gap-1.5 shadow-lg shadow-[#8B5CF6]/20 disabled:opacity-50"
+                >
+                  {transferSubmitting ? (
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <Send size={14} />
+                  )}
+                  Submit Transfer Request
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );

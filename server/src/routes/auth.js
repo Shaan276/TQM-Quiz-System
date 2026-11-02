@@ -267,11 +267,23 @@ router.post(
       }
 
       if (user.approval_status === 'REJECTED') {
+        let orgName = 'your institution';
+        if (user.organization_id) {
+          const org = await dbGet(`SELECT name FROM organizations WHERE id = ?`, [user.organization_id]);
+          if (org) orgName = org.name;
+        }
         return res.status(403).json({
           success: false,
           error: {
             code: 'ERR_APPROVAL_REJECTED',
-            message: 'Your institutional registration request was declined. You may use or register for an Individual account instead.'
+            message: `Your institutional registration under ${orgName} was declined. You can submit an appeal with corrected details or explanation.`,
+            institutionName: orgName,
+            userRole: user.role,
+            userName: user.name,
+            userEmail: user.email,
+            teacherId: user.teacher_id,
+            studentId: user.student_id,
+            organizationId: user.organization_id
           }
         });
       }
@@ -327,6 +339,133 @@ router.post(
     }
   }
 );
+
+// -------------------------------------------------------------
+// 2b. Appeal Declined Registration (POST /api/v1/auth/appeal-registration)
+// -------------------------------------------------------------
+router.post('/appeal-registration', async (req, res, next) => {
+  try {
+    const { email, password, updatedData } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Email and password are required to verify your appeal submission.' }
+      });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const user = await dbGet(`SELECT * FROM users WHERE LOWER(email) = ?`, [cleanEmail]);
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Invalid credentials. User not found.' }
+      });
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password_hash);
+    if (!isMatch) {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Invalid email or password' }
+      });
+    }
+
+    if (user.approval_status !== 'REJECTED') {
+      return res.status(400).json({
+        success: false,
+        error: { message: `Account is currently in '${user.approval_status}' state. Appeals are only applicable for declined/rejected accounts.` }
+      });
+    }
+
+    const data = updatedData || {};
+    const newName = data.name ? data.name.trim() : user.name;
+    const newTeacherId = data.teacherId !== undefined ? (data.teacherId ? data.teacherId.trim() : null) : user.teacher_id;
+    const newStudentId = data.studentId !== undefined ? (data.studentId ? data.studentId.trim() : null) : user.student_id;
+    const newOrgId = data.organizationId || user.organization_id;
+    const appealNotes = data.notes ? data.notes.trim() : 'Updated application data submitted via registration appeal.';
+
+    // Reset user approval_status to PENDING and update data
+    await dbRun(`
+      UPDATE users 
+      SET approval_status = 'PENDING',
+          name = ?,
+          teacher_id = ?,
+          student_id = ?,
+          organization_id = ?,
+          appeal_notes = ?,
+          appealed_at = CURRENT_TIMESTAMP,
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `, [newName, newTeacherId, newStudentId, newOrgId, appealNotes, user.id]);
+
+    // If student has rejected enrollments, reset them or update section
+    if (user.role === 'STUDENT') {
+      if (data.sectionId) {
+        const sec = await dbGet(`
+          SELECT s.id, s.academic_year_id, s.class_id, s.semester, c.department_id, c.organization_id
+          FROM sections s
+          JOIN classes c ON s.class_id = c.id
+          WHERE s.id = ?
+        `, [data.sectionId]);
+
+        if (sec) {
+          const studentSemester = data.semester ? parseInt(data.semester, 10) : (sec.semester || 1);
+          await dbRun(`
+            INSERT INTO student_enrollments 
+            (id, user_id, organization_id, academic_year_id, department_id, class_id, section_id, semester, roll_number, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
+          `, [crypto.randomUUID(), user.id, sec.organization_id, sec.academic_year_id, sec.department_id, sec.class_id, sec.id, studentSemester, newStudentId]);
+        }
+      } else {
+        // Reset any existing rejected enrollment to PENDING
+        await dbRun(`
+          UPDATE student_enrollments
+          SET status = 'PENDING', updated_at = CURRENT_TIMESTAMP
+          WHERE user_id = ? AND status = 'REJECTED'
+        `, [user.id]);
+      }
+    }
+
+    // Notify organization admins & super admins
+    try {
+      const { notifyUsers } = require('../services/notificationService');
+      const org = newOrgId ? await dbGet(`SELECT name FROM organizations WHERE id = ?`, [newOrgId]) : null;
+      const admins = await dbAll(`
+        SELECT id FROM users 
+        WHERE (role = 'SUPER_ADMIN') OR (role IN ('ORG_ADMIN', 'ADMIN') AND (organization_id = ? OR organization_id IS NULL))
+      `, [newOrgId]);
+
+      if (admins.length > 0) {
+        await notifyUsers(admins.map(a => a.id), {
+          title: `Registration Appeal: ${newName} (${user.role})`,
+          message: `${user.role} '${newName}' (${cleanEmail}) has submitted an appeal with updated registration details for ${org?.name || 'institution'}. Note: "${appealNotes.slice(0, 100)}"`,
+          type: 'ACTION_REQUIRED',
+          linkUrl: '/super-admin'
+        });
+      }
+    } catch (notifErr) {
+      console.error('[Auth] Failed to dispatch appeal notification:', notifErr);
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        message: 'Your registration appeal and updated details have been submitted. Administration will re-review your application.',
+        user: {
+          id: user.id,
+          name: newName,
+          email: cleanEmail,
+          role: user.role,
+          approvalStatus: 'PENDING'
+        }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // -------------------------------------------------------------
 // 3. User Logout (POST /api/v1/auth/logout)

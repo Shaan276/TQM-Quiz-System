@@ -33,10 +33,11 @@ export default function SuperAdminView({ setActiveRoute }) {
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
   const [actionMessage, setActionMessage] = useState('');
 
-  // Approvals State (Teachers and Students)
+  // Approvals State (Teachers, Students, and Faculty Transfers)
   const [pendingTeachers, setPendingTeachers] = useState([]);
   const [pendingEnrollments, setPendingEnrollments] = useState([]);
-  const [approvalsSubTab, setApprovalsSubTab] = useState('teachers'); // 'teachers' | 'enrollments'
+  const [teacherTransfers, setTeacherTransfers] = useState([]);
+  const [approvalsSubTab, setApprovalsSubTab] = useState('teachers'); // 'teachers' | 'enrollments' | 'transfers'
   const [approvalsLoading, setApprovalsLoading] = useState(false);
 
   // Phase P6 Institutional State
@@ -182,17 +183,59 @@ export default function SuperAdminView({ setActiveRoute }) {
     if (!accessToken) return;
     setApprovalsLoading(true);
     try {
-      const [tRes, eRes] = await Promise.all([
+      const [tRes, eRes, trRes] = await Promise.all([
         fetch('/api/v1/institutions/teachers/pending', { headers: { 'Authorization': `Bearer ${accessToken}` } }),
-        fetch('/api/v1/institutions/enrollments/pending', { headers: { 'Authorization': `Bearer ${accessToken}` } })
+        fetch('/api/v1/institutions/enrollments/pending', { headers: { 'Authorization': `Bearer ${accessToken}` } }),
+        fetch('/api/v1/institutions/teachers/transfer-requests', { headers: { 'Authorization': `Bearer ${accessToken}` } })
       ]);
-      const [tData, eData] = await Promise.all([tRes.json(), eRes.json()]);
+      const [tData, eData, trData] = await Promise.all([tRes.json(), eRes.json(), trRes.json()]);
       if (tData.success) setPendingTeachers(tData.data.teachers || []);
       if (eData.success) setPendingEnrollments(eData.data.pendingEnrollments || []);
+      if (trData.success) setTeacherTransfers(trData.data.requests || []);
     } catch (err) {
       console.error('Failed to load pending approvals:', err);
     } finally {
       setApprovalsLoading(false);
+    }
+  };
+
+  const handleApproveTransfer = async (transferId, teacherName, toOrgName) => {
+    try {
+      const res = await fetch(`/api/v1/institutions/teachers/transfer-requests/${transferId}/approve`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(`Transfer for ${teacherName} to ${toOrgName} approved.`);
+        setTimeout(() => setActionMessage(''), 3500);
+        fetchPendingApprovals();
+        fetchAdminData();
+      } else {
+        alert(data.error?.message || 'Error approving transfer');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleRejectTransfer = async (transferId, teacherName) => {
+    if (!confirm(`Decline transfer request for ${teacherName}?`)) return;
+    try {
+      const res = await fetch(`/api/v1/institutions/teachers/transfer-requests/${transferId}/reject`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(`Transfer request for ${teacherName} declined.`);
+        setTimeout(() => setActionMessage(''), 3500);
+        fetchPendingApprovals();
+      } else {
+        alert(data.error?.message || 'Error declining transfer');
+      }
+    } catch (e) {
+      console.error(e);
     }
   };
 
@@ -1156,6 +1199,23 @@ export default function SuperAdminView({ setActiveRoute }) {
                   </span>
                 )}
               </button>
+
+              <button
+                onClick={() => setApprovalsSubTab('transfers')}
+                className={`px-4 py-2 text-xs font-bold rounded-xl transition-all flex items-center gap-2 ${
+                  approvalsSubTab === 'transfers'
+                    ? 'bg-[#38BDF8]/20 text-[#38BDF8] border border-[#38BDF8]/40'
+                    : 'bg-[#121D32] text-[#94A3B8] hover:text-white border border-transparent'
+                }`}
+              >
+                <ArrowRightLeft size={15} />
+                Faculty Transfers
+                {teacherTransfers.filter(t => t.status === 'PENDING').length > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-black rounded-full bg-[#38BDF8] text-black">
+                    {teacherTransfers.filter(t => t.status === 'PENDING').length}
+                  </span>
+                )}
+              </button>
             </div>
           </div>
 
@@ -1298,6 +1358,110 @@ export default function SuperAdminView({ setActiveRoute }) {
                             >
                               Approve Enrollment
                             </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SUB-PANEL 3: FACULTY TRANSFERS */}
+          {approvalsSubTab === 'transfers' && (
+            <div className="dashboard-card p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#1B2A44]">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <ArrowRightLeft size={16} className="text-[#38BDF8]" />
+                  Faculty Institutional Transfer Requests ({teacherTransfers.length})
+                </h3>
+                <span className="text-xs text-[#94A3B8]">
+                  Review faculty transfer requests between registered colleges and departments
+                </span>
+              </div>
+
+              {teacherTransfers.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-[#38BDF8]/10 text-[#38BDF8] flex items-center justify-center">
+                    <CheckCircle2 size={24} />
+                  </div>
+                  <p className="text-sm font-bold text-white">No Transfer Requests</p>
+                  <p className="text-xs text-[#64748B]">All faculty campus transfers are up to date.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#1B2A44] text-[#64748B] uppercase tracking-wider text-[10px]">
+                        <th className="py-3 px-4">Instructor</th>
+                        <th className="py-3 px-4">Current Institution</th>
+                        <th className="py-3 px-4">Target Campus &amp; Dept</th>
+                        <th className="py-3 px-4">Justification &amp; Notes</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1B2A44]">
+                      {teacherTransfers.map((t) => (
+                        <tr key={t.id} className="hover:bg-[#121E36]/40 transition-colors">
+                          <td className="py-3 px-4">
+                            <p className="font-bold text-white">{t.teacher_name}</p>
+                            <p className="text-[11px] text-[#64748B] font-mono">{t.teacher_email}</p>
+                            {t.current_teacher_id && (
+                              <span className="text-[10px] text-[#A78BFA] font-mono">ID: {t.current_teacher_id}</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-[#94A3B8]">
+                            <p className="font-semibold text-white">{t.from_organization_name || 'Apex Institute of Technology & Management'}</p>
+                          </td>
+                          <td className="py-3 px-4">
+                            <p className="font-bold text-[#38BDF8]">{t.to_organization_name}</p>
+                            {t.to_department_name && (
+                              <p className="text-[11px] text-[#A78BFA]">{t.to_department_name}</p>
+                            )}
+                            {t.new_teacher_id && (
+                              <p className="text-[10px] text-[#94A3B8] font-mono">New ID: {t.new_teacher_id}</p>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-[#CBD5E1] max-w-xs">
+                            <p className="truncate text-xs">{t.reason || 'No justification attached'}</p>
+                            <span className="text-[10px] text-[#64748B]">
+                              {new Date(t.created_at).toLocaleDateString()}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                              t.status === 'PENDING'
+                                ? 'bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30'
+                                : t.status === 'APPROVED'
+                                ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30'
+                                : 'bg-[#F43F5E]/15 text-[#F43F5E] border border-[#F43F5E]/30'
+                            }`}>
+                              {t.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right space-x-2">
+                            {t.status === 'PENDING' ? (
+                              <>
+                                <button
+                                  onClick={() => handleRejectTransfer(t.id, t.teacher_name)}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#F43F5E] bg-[#F43F5E]/10 hover:bg-[#F43F5E]/20 border border-[#F43F5E]/30 transition-all"
+                                >
+                                  Decline
+                                </button>
+                                <button
+                                  onClick={() => handleApproveTransfer(t.id, t.teacher_name, t.to_organization_name)}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-[#38BDF8] bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 transition-all shadow-sm shadow-[#38BDF8]/10"
+                                >
+                                  Approve Transfer
+                                </button>
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-[#64748B]">
+                                Reviewed {t.reviewer_name ? `by ${t.reviewer_name}` : ''}
+                              </span>
+                            )}
                           </td>
                         </tr>
                       ))}

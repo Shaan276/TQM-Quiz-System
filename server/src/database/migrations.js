@@ -874,6 +874,52 @@ const MIGRATIONS = [
           ('demo-sec-mba-sem2-a', 'demo-class-mba', ?, 'Section A', 40, 2)
       `, [ayId, ayId, ayId, ayId, ayId, ayId], db);
     }
+  },
+  {
+    version: 14,
+    name: '014_teacher_transfers_and_approval_sync',
+    up: async (db) => {
+      // 1. Create teacher_transfer_requests table
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS teacher_transfer_requests (
+          id TEXT PRIMARY KEY,
+          teacher_id TEXT NOT NULL,
+          from_organization_id TEXT,
+          to_organization_id TEXT NOT NULL,
+          to_department_id TEXT,
+          new_teacher_id TEXT,
+          reason TEXT,
+          status TEXT DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
+          reviewed_by TEXT,
+          reviewed_at DATETIME,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (teacher_id) REFERENCES users(id) ON DELETE CASCADE,
+          FOREIGN KEY (from_organization_id) REFERENCES organizations(id) ON DELETE SET NULL,
+          FOREIGN KEY (to_organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+          FOREIGN KEY (to_department_id) REFERENCES departments(id) ON DELETE SET NULL,
+          FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+        );
+      `, [], db);
+
+      // 2. Add appeal columns to users table
+      const userCols = await dbAll('PRAGMA table_info(users);', [], db);
+      const userColNames = userCols.map(c => c.name);
+      if (!userColNames.includes('appeal_notes')) {
+        await dbRun('ALTER TABLE users ADD COLUMN appeal_notes TEXT;', [], db);
+      }
+      if (!userColNames.includes('appealed_at')) {
+        await dbRun('ALTER TABLE users ADD COLUMN appealed_at DATETIME;', [], db);
+      }
+
+      // 3. Sync users whose student enrollments were approved but user approval_status remained PENDING
+      await dbRun(`
+        UPDATE users
+        SET approval_status = 'APPROVED'
+        WHERE id IN (SELECT user_id FROM student_enrollments WHERE status = 'ACTIVE')
+          AND approval_status = 'PENDING';
+      `, [], db);
+    }
   }
 ];
 

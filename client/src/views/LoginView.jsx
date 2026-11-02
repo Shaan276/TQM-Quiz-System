@@ -15,7 +15,10 @@ import {
   Sparkles,
   Lock,
   User,
-  ShieldAlert
+  ShieldAlert,
+  FileEdit,
+  Send,
+  X
 } from 'lucide-react';
 
 const ROLE_CONFIGS = {
@@ -106,6 +109,15 @@ export default function LoginView({ setActiveRoute }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [approvalNotice, setApprovalNotice] = useState(null);
 
+  // Appeal Modal State
+  const [showAppealModal, setShowAppealModal] = useState(false);
+  const [appealName, setAppealName] = useState('');
+  const [appealId, setAppealId] = useState('');
+  const [appealNotes, setAppealNotes] = useState('');
+  const [appealPassword, setAppealPassword] = useState('');
+  const [appealLoading, setAppealLoading] = useState(false);
+  const [appealError, setAppealError] = useState('');
+
   // Switch active role tab & preset credentials
   const handleSelectRoleTab = (roleKey) => {
     setSelectedRole(roleKey);
@@ -176,7 +188,14 @@ export default function LoginView({ setActiveRoute }) {
         } else if (data.error?.code === 'ERR_APPROVAL_REJECTED') {
           setApprovalNotice({
             type: 'REJECTED',
-            message: data.error.message
+            message: data.error.message,
+            institutionName: data.error.institutionName || 'your registered college',
+            userRole: data.error.userRole,
+            userName: data.error.userName,
+            userEmail: data.error.userEmail || targetEmail,
+            teacherId: data.error.teacherId,
+            studentId: data.error.studentId,
+            organizationId: data.error.organizationId
           });
         } else {
           setErrorMsg(data.error?.message || 'Invalid email or password');
@@ -187,6 +206,63 @@ export default function LoginView({ setActiveRoute }) {
     } finally {
       setLoading(false);
       setQuickLoadingRole(null);
+    }
+  };
+
+  const handleOpenAppealModal = () => {
+    setAppealName(approvalNotice?.userName || '');
+    setAppealId(approvalNotice?.teacherId || approvalNotice?.studentId || '');
+    setAppealNotes('');
+    setAppealPassword(password || '');
+    setAppealError('');
+    setShowAppealModal(true);
+  };
+
+  const handleSubmitAppeal = async (e) => {
+    e.preventDefault();
+    setAppealError('');
+
+    if (!appealPassword) {
+      setAppealError('Please enter your account password to confirm identity.');
+      return;
+    }
+
+    setAppealLoading(true);
+
+    try {
+      const isTeacherRole = approvalNotice?.userRole === 'TEACHER';
+      const payload = {
+        email: approvalNotice?.userEmail || email,
+        password: appealPassword,
+        updatedData: {
+          name: appealName.trim(),
+          teacherId: isTeacherRole ? appealId.trim() : undefined,
+          studentId: !isTeacherRole ? appealId.trim() : undefined,
+          notes: appealNotes.trim()
+        }
+      };
+
+      const res = await fetch('/api/v1/auth/appeal-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setShowAppealModal(false);
+        setApprovalNotice({
+          type: 'PENDING',
+          message: 'Appeal submitted successfully! Your updated registration information has been sent to administration. Your status is now PENDING verification.',
+          institutionName: approvalNotice?.institutionName || 'your institution'
+        });
+      } else {
+        setAppealError(data.error?.message || 'Failed to submit appeal');
+      }
+    } catch (err) {
+      setAppealError('Network error: Failed to reach server');
+    } finally {
+      setAppealLoading(false);
     }
   };
 
@@ -279,12 +355,18 @@ export default function LoginView({ setActiveRoute }) {
 
       {/* Institutional Approval Notice Gate */}
       {approvalNotice && (
-        <div className="dashboard-card p-5 border-l-4 border-l-[#F59E0B] bg-[#F59E0B]/10 max-w-2xl mx-auto space-y-3 animate-in fade-in">
+        <div className={`dashboard-card p-5 border-l-4 max-w-2xl mx-auto space-y-3 animate-in fade-in ${
+          approvalNotice.type === 'PENDING'
+            ? 'border-l-[#F59E0B] bg-[#F59E0B]/10'
+            : 'border-l-[#F43F5E] bg-[#F43F5E]/10'
+        }`}>
           <div className="flex items-start gap-3">
-            <ShieldAlert size={22} className="text-[#FBBF24] shrink-0 mt-0.5" />
+            <ShieldAlert size={22} className={`shrink-0 mt-0.5 ${
+              approvalNotice.type === 'PENDING' ? 'text-[#FBBF24]' : 'text-[#F43F5E]'
+            }`} />
             <div className="space-y-1">
               <h3 className="text-sm font-bold text-white">
-                {approvalNotice.type === 'PENDING' ? 'Institutional Approval Required' : 'Enrollment Request Declined'}
+                {approvalNotice.type === 'PENDING' ? 'Institutional Approval Required' : 'Institutional Registration Declined'}
               </h3>
               <p className="text-xs text-[#CBD5E1] leading-relaxed">
                 {approvalNotice.message}
@@ -296,7 +378,25 @@ export default function LoginView({ setActiveRoute }) {
               )}
             </div>
           </div>
-          <div className="pt-2 border-t border-[#F59E0B]/20 flex items-center justify-between">
+
+          {approvalNotice.type === 'REJECTED' && (
+            <div className="pt-2.5 pb-1 border-t border-[#F43F5E]/20 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-white">Need to correct your information or appeal this decision?</p>
+                <p className="text-[11px] text-[#94A3B8]">You can update your ID, name, or submit clarification to administrators.</p>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenAppealModal}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#38BDF8] hover:bg-[#0284C7] transition-all flex items-center gap-1.5 shadow-md shadow-[#38BDF8]/20"
+              >
+                <FileEdit size={14} />
+                Appeal with Updated Data
+              </button>
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-white/[0.08] flex items-center justify-between">
             <span className="text-[11px] text-[#94A3B8]">Want to practice self-paced quizzes in the meantime?</span>
             <button
               onClick={() => {
@@ -626,6 +726,140 @@ export default function LoginView({ setActiveRoute }) {
         </div>
 
       </div>
+
+      {/* Appeal Declined Registration Modal */}
+      {showAppealModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
+          <div className="relative w-full max-w-lg rounded-2xl bg-[#0D1524] border border-white/[0.12] shadow-2xl p-6 space-y-4 text-left">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-[#38BDF8]/15 text-[#38BDF8] flex items-center justify-center">
+                  <FileEdit size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Appeal Registration Request</h3>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    Resubmit corrected institutional details for {approvalNotice?.institutionName || 'your institution'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAppealModal(false)}
+                className="p-1 rounded-lg text-[#94A3B8] hover:text-white hover:bg-white/[0.05] transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Error Banner */}
+            {appealError && (
+              <div className="p-3 rounded-xl bg-[#F43F5E]/15 border border-[#F43F5E]/30 text-xs text-[#F43F5E] flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0" />
+                <span>{appealError}</span>
+              </div>
+            )}
+
+            {/* Form */}
+            <form onSubmit={handleSubmitAppeal} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  Registered Email (Verified)
+                </label>
+                <input
+                  type="email"
+                  disabled
+                  value={approvalNotice?.userEmail || email}
+                  className="w-full py-2 px-3 rounded-xl bg-[#080D18] border border-[#1E293B] text-xs text-[#64748B] font-mono cursor-not-allowed"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={appealName}
+                  onChange={(e) => setAppealName(e.target.value)}
+                  placeholder="Your full legal or academic name"
+                  className="w-full py-2 px-3 rounded-xl bg-[#121D32] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-[#38BDF8]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  {approvalNotice?.userRole === 'TEACHER' ? 'Teacher ID / Faculty ID' : 'Student ID / Roll Number'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={appealId}
+                  onChange={(e) => setAppealId(e.target.value)}
+                  placeholder={approvalNotice?.userRole === 'TEACHER' ? 'e.g., FAC-2026-081' : 'e.g., 2410301049'}
+                  className="w-full py-2 px-3 rounded-xl bg-[#121D32] border border-[#1E293B] text-xs text-white font-mono focus:outline-none focus:border-[#38BDF8]"
+                />
+                <p className="text-[10px] text-[#64748B] mt-0.5">
+                  Ensure this matches your official institutional faculty or student ID card.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  Appeal Explanation / Correction Notes
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={appealNotes}
+                  onChange={(e) => setAppealNotes(e.target.value)}
+                  placeholder="Explain why your application was previously rejected and what details have been corrected (e.g. corrected faculty ID, transferred department, verification order number)..."
+                  className="w-full py-2 px-3 rounded-xl bg-[#121D32] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-[#38BDF8] resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
+                  Confirm Account Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={appealPassword}
+                  onChange={(e) => setAppealPassword(e.target.value)}
+                  placeholder="Enter your account password to verify identity"
+                  className="w-full py-2 px-3 rounded-xl bg-[#121D32] border border-[#1E293B] text-xs text-white focus:outline-none focus:border-[#38BDF8]"
+                />
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-3 border-t border-[#1E293B] flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAppealModal(false)}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold text-[#94A3B8] hover:text-white hover:bg-white/[0.05] transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={appealLoading}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#38BDF8] hover:bg-[#0284C7] transition-all flex items-center gap-1.5 shadow-lg shadow-[#38BDF8]/20 disabled:opacity-50"
+                >
+                  {appealLoading ? (
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <Send size={14} />
+                  )}
+                  Submit Appeal
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );
