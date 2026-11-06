@@ -129,9 +129,16 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
     }
     setErrorMessage('');
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = window.location.port === '3000' ? `${window.location.hostname}:5000` : window.location.host;
-    const wsUrl = `${protocol}//${host}/ws/live?token=${encodeURIComponent(accessToken)}`;
+    const envWs = import.meta.env.VITE_WS_URL;
+    let wsUrl;
+    if (envWs) {
+      const cleanWs = envWs.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:').replace(/\/$/, '');
+      wsUrl = `${cleanWs}/ws/live?token=${encodeURIComponent(accessToken)}`;
+    } else {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const host = window.location.port === '3000' ? `${window.location.hostname}:5000` : window.location.host;
+      wsUrl = `${protocol}//${host}/ws/live?token=${encodeURIComponent(accessToken)}`;
+    }
 
     if (wsRef.current && wsRef.current.readyState === 1) {
       wsRef.current.close();
