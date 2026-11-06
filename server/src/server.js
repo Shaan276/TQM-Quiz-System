@@ -45,7 +45,14 @@ function createApp(customDb = null) {
       if (!origin) return callback(null, true);
 
       const allowedOrigins = Array.isArray(config.cors.origin) ? config.cors.origin : [config.cors.origin];
-      if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      let isVercel = false;
+      try {
+        isVercel = /\.vercel\.app$/.test(new URL(origin).hostname);
+      } catch {
+        isVercel = false;
+      }
+
+      if (allowedOrigins.includes(origin) || allowedOrigins.includes('*') || isVercel) {
         return callback(null, true);
       }
 
