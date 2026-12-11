@@ -85,6 +85,38 @@ const ROLE_CONFIGS = {
     description: 'Oversee organization curriculum, manage instructor groups, and inspect cohort test metrics.',
     features: ['Organization Account Overview', 'Curriculum Access Control', 'Teacher & Student Auditing', 'Audit Logs Access'],
     restricted: ['Global Platform Infrastructure Settings']
+  },
+  HOD: {
+    key: 'HOD',
+    title: 'HOD / Coordinator',
+    badge: 'Dept Lead',
+    email: 'hod@qubix.com',
+    password: 'Password123!',
+    icon: ShieldCheck,
+    color: '#EC4899',
+    bgColor: 'bg-[#EC4899]/15',
+    borderColor: 'border-[#EC4899]',
+    textColor: 'text-[#F472B6]',
+    primaryRoute: 'creator-dashboard',
+    description: 'Department lead with delegated enrollment approval and organization-wide analytics visibility.',
+    features: ['Approve Student Enrollments', 'Org & Dept Insights', 'Quiz Studio & Assignments', 'Section Comparisons'],
+    restricted: ['Platform User Deletion']
+  },
+  SUPPORT: {
+    key: 'SUPPORT',
+    title: 'Support / Proctor',
+    badge: 'Exam Support',
+    email: 'support@qubix.com',
+    password: 'Password123!',
+    icon: Zap,
+    color: '#14B8A6',
+    bgColor: 'bg-[#14B8A6]/15',
+    borderColor: 'border-[#14B8A6]',
+    textColor: 'text-[#2DD4BF]',
+    primaryRoute: 'creator-dashboard',
+    description: 'Exam operations, live session proctoring, student question challenge resolution, and enrollment helpdesk.',
+    features: ['Host & Proctor Live Sessions', 'Resolve Question Challenges', 'Assist Enrollment Approvals', 'Descriptive Grading Queue'],
+    restricted: ['Org Structure Deletion', 'Global Admin Console']
   }
 };
 
@@ -419,7 +451,7 @@ export default function LoginView({ setActiveRoute }) {
 
       {/* Institutional Role Selector Tabs (Only in Institutional Mode) */}
       {loginMode === 'INSTITUTIONAL' && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 animate-in fade-in">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 animate-in fade-in">
           {Object.values(ROLE_CONFIGS).map(role => {
             const Icon = role.icon;
             const isSelected = selectedRole === role.key;

@@ -85,23 +85,38 @@ async function seedDemoAccounts(customDb = null) {
       email: 'orgadmin@quizsystem.com',
       name: 'Jordan Taylor',
       role: 'ORG_ADMIN'
+    },
+    {
+      id: 'qubix-hod-uuid',
+      email: 'hod@qubix.com',
+      name: 'Dr. Elena Vance (HOD)',
+      role: 'TEACHER',
+      permissions: ['enrollment:approve', 'analytics:org_view']
+    },
+    {
+      id: 'qubix-support-uuid',
+      email: 'support@qubix.com',
+      name: 'Samira Patel (Support & Proctor)',
+      role: 'TEACHER',
+      permissions: ['live:host', 'challenge:resolve', 'enrollment:approve']
     }
   ];
 
   for (const acc of demoAccounts) {
+    const permsJson = JSON.stringify(acc.permissions || []);
     const existing = await dbGet(`SELECT id FROM users WHERE LOWER(email) = ?`, [acc.email], db);
     if (!existing) {
       await dbRun(
-        `INSERT INTO users (id, email, password_hash, name, role, is_verified, approval_status, organization_id) VALUES (?, ?, ?, ?, ?, 1, 'APPROVED', 'demo-org-uuid')`,
-        [acc.id, acc.email, passwordHash, acc.name, acc.role],
+        `INSERT INTO users (id, email, password_hash, name, role, permissions, is_verified, approval_status, organization_id) VALUES (?, ?, ?, ?, ?, ?, 1, 'APPROVED', 'demo-org-uuid')`,
+        [acc.id, acc.email, passwordHash, acc.name, acc.role, permsJson],
         db
       );
       console.log(`[Seeds] Created Qubix account: ${acc.email} (${acc.role})`);
     } else {
-      // Ensure role is up-to-date, verified, and approved
+      // Ensure role & delegated permissions are up-to-date, verified, and approved
       await dbRun(
-        `UPDATE users SET role = ?, is_verified = 1, approval_status = 'APPROVED', organization_id = 'demo-org-uuid' WHERE LOWER(email) = ?`,
-        [acc.role, acc.email],
+        `UPDATE users SET role = ?, permissions = ?, is_verified = 1, approval_status = 'APPROVED', organization_id = 'demo-org-uuid' WHERE LOWER(email) = ?`,
+        [acc.role, permsJson, acc.email],
         db
       );
     }

@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../database');
-const { authenticateToken, requireRole } = require('../middleware/auth');
+const { authenticateToken, requireRole, normalizeRole } = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -10,13 +10,172 @@ function generateUUID() {
 }
 
 /**
- * Helper: Resolve organization ID for user
+ * Helper: Resolve organization ID for user.
+ * ORG_ADMIN must be explicitly bound to an organization.
  */
 async function getEffectiveOrgId(req) {
   if (req.user.organization_id) return req.user.organization_id;
   const user = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
-  return user?.organization_id || 'demo-org-uuid';
+  if (user?.organization_id) return user.organization_id;
+
+  if (normalizeRole(req.user.role) === 'ORG_ADMIN') {
+    const err = new Error('Organization Admin account is not bound to an organization.');
+    err.status = 403;
+    err.code = 'ERR_FORBIDDEN';
+    throw err;
+  }
+
+  return 'demo-org-uuid';
 }
+
+/**
+ * Shared helper: resolves eligible students for any supported academic scope.
+ * Supports ORG, DEPARTMENT, CLASS, SEMESTER, SECTION, MULTI_SECTION, INDIVIDUAL, COMBINED.
+ */
+async function resolveAssignmentRecipients({ orgId, scopeType, targetSections = [], targetStudents = [], targetFilters = {} }) {
+  const recipientMap = new Map();
+  const filters = targetFilters && typeof targetFilters === 'object' ? targetFilters : {};
+
+  // 1. Hierarchical / Group resolution
+  if (scopeType === 'ORG') {
+    const orgStudents = await dbAll(`
+      SELECT DISTINCT u.id AS user_id, se.section_id, u.name, u.email, se.roll_number
+      FROM users u
+      LEFT JOIN student_enrollments se ON u.id = se.user_id AND se.status = 'ACTIVE'
+      WHERE u.organization_id = ? AND u.role IN ('STUDENT', 'LEARNER') AND u.approval_status = 'APPROVED'
+    `, [orgId]);
+    for (const row of orgStudents) {
+      recipientMap.set(row.user_id, {
+        studentId: row.user_id,
+        sectionId: row.section_id || null,
+        source: 'SECTION',
+        name: row.name,
+        email: row.email,
+        rollNumber: row.roll_number || null
+      });
+    }
+  } else if (['DEPARTMENT', 'CLASS', 'SEMESTER'].includes(scopeType) || filters.departmentId || filters.classId || filters.semester || filters.academicYearId) {
+    const where = [`se.organization_id = ?`, `se.status = 'ACTIVE'`];
+    const params = [orgId];
+
+    if (filters.departmentId) {
+      where.push(`se.department_id = ?`);
+      params.push(filters.departmentId);
+    }
+    if (filters.classId) {
+      where.push(`se.class_id = ?`);
+      params.push(filters.classId);
+    }
+    if (filters.academicYearId) {
+      where.push(`se.academic_year_id = ?`);
+      params.push(filters.academicYearId);
+    }
+    if (filters.semester !== undefined && filters.semester !== null && filters.semester !== '') {
+      where.push(`(se.semester = ? OR s.semester = ?)`);
+      params.push(parseInt(filters.semester), parseInt(filters.semester));
+    }
+
+    const scopedStudents = await dbAll(`
+      SELECT DISTINCT se.user_id, se.section_id, u.name, u.email, se.roll_number
+      FROM student_enrollments se
+      JOIN users u ON se.user_id = u.id
+      LEFT JOIN sections s ON se.section_id = s.id
+      WHERE ${where.join(' AND ')}
+    `, params);
+
+    for (const row of scopedStudents) {
+      recipientMap.set(row.user_id, {
+        studentId: row.user_id,
+        sectionId: row.section_id || null,
+        source: 'SECTION',
+        name: row.name,
+        email: row.email,
+        rollNumber: row.roll_number || null
+      });
+    }
+  }
+
+  // 2. Explicit sections
+  if (Array.isArray(targetSections) && targetSections.length > 0) {
+    const placeholders = targetSections.map(() => '?').join(',');
+    const sectionStudents = await dbAll(`
+      SELECT se.user_id, se.section_id, u.name, u.email, se.roll_number
+      FROM student_enrollments se
+      JOIN users u ON se.user_id = u.id
+      WHERE se.section_id IN (${placeholders}) AND se.status = 'ACTIVE'
+    `, targetSections);
+
+    for (const row of sectionStudents) {
+      recipientMap.set(row.user_id, {
+        studentId: row.user_id,
+        sectionId: row.section_id,
+        source: 'SECTION',
+        name: row.name,
+        email: row.email,
+        rollNumber: row.roll_number || null
+      });
+    }
+  }
+
+  // 3. Individual students (scoped to org if orgId is present)
+  if (Array.isArray(targetStudents) && targetStudents.length > 0) {
+    const placeholders = targetStudents.map(() => '?').join(',');
+    const indStudents = await dbAll(`
+      SELECT u.id AS user_id, se.section_id, u.name, u.email, se.roll_number, u.organization_id
+      FROM users u
+      LEFT JOIN student_enrollments se ON u.id = se.user_id AND se.status = 'ACTIVE'
+      WHERE u.id IN (${placeholders})
+    `, targetStudents);
+
+    for (const row of indStudents) {
+      if (orgId && row.organization_id && row.organization_id !== orgId) continue;
+      if (!recipientMap.has(row.user_id)) {
+        recipientMap.set(row.user_id, {
+          studentId: row.user_id,
+          sectionId: row.section_id || null,
+          source: 'INDIVIDUAL',
+          name: row.name,
+          email: row.email,
+          rollNumber: row.roll_number || null
+        });
+      }
+    }
+  }
+
+  return recipientMap;
+}
+
+// -------------------------------------------------------------
+// POST /api/v1/assignments/preview-recipients - Live count & roster preview
+// -------------------------------------------------------------
+router.post('/preview-recipients', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const orgId = await getEffectiveOrgId(req);
+    const scopeType = (req.body.scopeType || req.body.scope_type || 'SECTION').toUpperCase();
+    const targetSections = req.body.targetSections || req.body.section_ids || req.body.target_sections || [];
+    const targetStudents = req.body.targetStudents || req.body.student_ids || req.body.target_students || [];
+    const targetFilters = req.body.targetFilters || req.body.target_filters || {};
+
+    const recipientMap = await resolveAssignmentRecipients({
+      orgId,
+      scopeType,
+      targetSections,
+      targetStudents,
+      targetFilters
+    });
+
+    const students = Array.from(recipientMap.values());
+    res.json({
+      success: true,
+      data: {
+        totalEligible: students.length,
+        students: students.slice(0, 100)
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // -------------------------------------------------------------
 // POST /api/v1/assignments - Create and publish scoped assignment
@@ -30,9 +189,11 @@ router.post('/', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMI
     const quizId = req.body.quizId || req.body.quiz_id;
     const title = req.body.title;
     const instructions = req.body.instructions || '';
-    const scopeType = req.body.scopeType || req.body.scope_type || 'SECTION';
+    const scopeType = (req.body.scopeType || req.body.scope_type || 'SECTION').toUpperCase();
     const targetSections = req.body.targetSections || req.body.section_ids || req.body.target_sections || [];
     const targetStudents = req.body.targetStudents || req.body.student_ids || req.body.target_students || [];
+    const targetFilters = req.body.targetFilters || req.body.target_filters || {};
+    const startDate = req.body.startDate || req.body.start_date || new Date().toISOString();
     const dueDate = req.body.dueDate || req.body.due_date || null;
     const allowLate = req.body.allowLate ?? req.body.allow_late ?? false;
     const timeLimitSec = req.body.timeLimitSec ?? req.body.time_limit_sec ?? 0;
@@ -89,46 +250,13 @@ router.post('/', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMI
     }
 
     // 3. Resolve eligible students & de-duplicate recipients
-    const recipientMap = new Map(); // studentId -> { studentId, sectionId, source }
-
-    // Resolve students from sections
-    if (targetSections.length > 0) {
-      const placeholders = targetSections.map(() => '?').join(',');
-      const sectionStudents = await dbAll(`
-        SELECT user_id, section_id FROM student_enrollments
-        WHERE section_id IN (${placeholders}) AND status = 'ACTIVE'
-      `, targetSections);
-
-      for (const row of sectionStudents) {
-        recipientMap.set(row.user_id, {
-          studentId: row.user_id,
-          sectionId: row.section_id,
-          source: 'SECTION'
-        });
-      }
-    }
-
-    // Resolve individually targeted students
-    if (targetStudents.length > 0) {
-      const placeholders = targetStudents.map(() => '?').join(',');
-      const indStudents = await dbAll(`
-        SELECT u.id AS user_id, se.section_id
-        FROM users u
-        LEFT JOIN student_enrollments se ON u.id = se.user_id AND se.status = 'ACTIVE'
-        WHERE u.id IN (${placeholders})
-      `, targetStudents);
-
-      for (const row of indStudents) {
-        // If already added via section, keep section or update source
-        if (!recipientMap.has(row.user_id)) {
-          recipientMap.set(row.user_id, {
-            studentId: row.user_id,
-            sectionId: row.section_id || null,
-            source: 'INDIVIDUAL'
-          });
-        }
-      }
-    }
+    const recipientMap = await resolveAssignmentRecipients({
+      orgId,
+      scopeType,
+      targetSections,
+      targetStudents,
+      targetFilters
+    });
 
     if (recipientMap.size === 0) {
       return res.status(400).json({
@@ -137,14 +265,15 @@ router.post('/', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMI
       });
     }
 
-    // 4. Create Assignment record
+    // 4. Create Assignment record with unique invite code
     const assignmentId = generateUUID();
+    const inviteCode = crypto.randomBytes(5).toString('hex').toUpperCase();
     await dbRun(`
       INSERT INTO assignments (
         id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions,
-        scope_type, target_sections, target_students, due_date, allow_late,
-        time_limit_sec, max_attempts, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
+        scope_type, target_sections, target_students, target_filters, invite_code,
+        start_date, due_date, allow_late, time_limit_sec, max_attempts, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PUBLISHED')
     `, [
       assignmentId,
       orgId,
@@ -156,6 +285,9 @@ router.post('/', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMI
       scopeType,
       JSON.stringify(targetSections),
       JSON.stringify(targetStudents),
+      JSON.stringify(targetFilters),
+      inviteCode,
+      startDate,
       dueDate || null,
       allowLate ? 1 : 0,
       timeLimitSec || quiz.time_limit_sec || 0,
@@ -363,6 +495,67 @@ router.get('/:id/recipients', authenticateToken, requireRole(['TEACHER', 'CREATO
         assignment,
         recipients,
         totalRecipients: recipients.length
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// GET /api/v1/assignments/invite/:code - Validate unique invite link
+// -------------------------------------------------------------
+router.get('/invite/:code', authenticateToken, async (req, res, next) => {
+  try {
+    const code = String(req.params.code || '').trim().toUpperCase();
+    if (!code) {
+      return res.status(400).json({ success: false, error: { code: 'ERR_VALIDATION', message: 'Invite code is required' } });
+    }
+
+    const assignment = await dbGet(`
+      SELECT a.*, q.title AS quiz_title, q.category AS quiz_category, q.time_limit_sec AS quiz_time_limit,
+             u.name AS teacher_name
+      FROM assignments a
+      JOIN quizzes q ON a.quiz_id = q.id
+      JOIN users u ON a.teacher_id = u.id
+      WHERE UPPER(a.invite_code) = ? AND a.status = 'PUBLISHED'
+    `, [code]);
+
+    if (!assignment) {
+      return res.status(404).json({ success: false, error: { code: 'ERR_NOT_FOUND', message: 'Invalid or expired assignment invitation link.' } });
+    }
+
+    const callerRole = normalizeRole(req.user.role);
+    if (callerRole === 'STUDENT') {
+      const student = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      if (assignment.organization_id && student?.organization_id && student.organization_id !== assignment.organization_id) {
+        return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Access denied: this invitation belongs to a different organization.' } });
+      }
+      const recipient = await dbGet(
+        `SELECT id, status FROM assignment_recipients WHERE assignment_id = ? AND student_id = ?`,
+        [assignment.id, req.user.id]
+      );
+      if (!recipient) {
+        return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Access denied: you are not an eligible participant for this assignment.' } });
+      }
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        assignment: {
+          id: assignment.id,
+          quizId: assignment.quiz_id,
+          title: assignment.title,
+          quizTitle: assignment.quiz_title,
+          quizCategory: assignment.quiz_category,
+          teacherName: assignment.teacher_name,
+          startDate: assignment.start_date,
+          dueDate: assignment.due_date,
+          timeLimitSec: assignment.time_limit_sec || assignment.quiz_time_limit || 0,
+          maxAttempts: assignment.max_attempts,
+          inviteCode: assignment.invite_code
+        }
       }
     });
   } catch (err) {

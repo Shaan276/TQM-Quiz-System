@@ -123,10 +123,30 @@ export default function QuizResultView({ attemptId, onRetake, onReviewMistakes, 
     );
   }
 
-  const { attempt, quiz, reviewQuestions } = data;
+  const { attempt, quiz, reviewQuestions, resultsPublished = true, resultVisibility = 'IMMEDIATE' } = data;
   const isPassed = attempt.isPassed;
   const mins = Math.floor((attempt.timeTakenSec || 0) / 60);
   const secs = (attempt.timeTakenSec || 0) % 60;
+
+  if (!resultsPublished) {
+    return (
+      <div className="max-w-3xl mx-auto space-y-6 pb-16">
+        <button onClick={onBackToQuizzes} className="btn-secondary text-xs py-2 px-3 gap-1.5">
+          <ArrowLeft size={14} />
+          Back to Quizzes
+        </button>
+        <div className="dashboard-card p-8 text-center space-y-4 border border-[#38BDF8]/30 bg-[#0B111D]">
+          <Clock size={36} className="mx-auto text-[#38BDF8]" />
+          <h2 className="text-xl font-black text-white">Submission Recorded</h2>
+          <p className="text-xs text-[#94A3B8] max-w-md mx-auto">
+            {resultVisibility === 'AFTER_DEADLINE'
+              ? 'Your answers have been saved. Marks, correct answers, and explanations will be visible once the assessment window closes.'
+              : 'Your answers have been saved. Your instructor will publish marks and feedback once review is complete.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto space-y-8 pb-16">

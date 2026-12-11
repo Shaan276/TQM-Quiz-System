@@ -61,7 +61,72 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
 
   // Section comparison state
   const [sectionsData, setSectionsData] = useState([]);
+  const [sectionGroupBy, setSectionGroupBy] = useState('section'); // 'section' | 'class' | 'department' | 'semester'
   const [loadingSections, setLoadingSections] = useState(false);
+
+  // Matrix & Grading Queue state
+  const [matrixData, setMatrixData] = useState({ questions: [], matrix: [] });
+  const [loadingMatrix, setLoadingMatrix] = useState(false);
+  const [pendingEvalList, setPendingEvalList] = useState([]);
+  const [loadingGrading, setLoadingGrading] = useState(false);
+  const [evalDrafts, setEvalDrafts] = useState({});
+
+  const fetchMatrix = useCallback(async (quizIdOverride) => {
+    const qId = quizIdOverride || selectedQuizId || overviewData?.filterOptions?.quizzes?.[0]?.id;
+    if (!qId) return;
+    setLoadingMatrix(true);
+    try {
+      const res = await fetch(`/api/v1/analytics/teacher/insights/matrix?quizId=${qId}`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      const json = await res.json();
+      if (json.success) {
+        setMatrixData(json.data);
+      }
+    } catch (e) {
+      console.error('Failed to fetch matrix:', e);
+    } finally {
+      setLoadingMatrix(false);
+    }
+  }, [accessToken, selectedQuizId, overviewData]);
+
+  const fetchPendingEvaluations = useCallback(async () => {
+    setLoadingGrading(true);
+    try {
+      const res = await fetch('/api/v1/attempts/pending-evaluations', {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      const json = await res.json();
+      if (json.success) {
+        setPendingEvalList(json.data.pendingEvaluations || []);
+      }
+    } catch (e) {
+      console.error('Failed to fetch pending evaluations:', e);
+    } finally {
+      setLoadingGrading(false);
+    }
+  }, [accessToken]);
+
+  const handleEvaluateAnswer = async (item) => {
+    const draft = evalDrafts[item.answer_id] || {};
+    const score = draft.score !== undefined ? Number(draft.score) : 0;
+    const feedback = draft.feedback || '';
+    try {
+      const res = await fetch(`/api/v1/attempts/${item.attempt_id}/answers/${item.answer_id}/evaluate`, {
+        method: 'PATCH',
+        headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ manualScore: score, feedback })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setPendingEvalList(prev => prev.filter(p => p.answer_id !== item.answer_id));
+      } else {
+        alert(json.error?.message || 'Failed to save evaluation');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   // 1. Fetch Overview Data
   const fetchOverview = useCallback(async () => {
@@ -138,22 +203,23 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
   }, [accessToken, selectedQuizId, selectedSectionId, studentSearch]);
 
   // 4. Fetch Sections Data
-  const fetchSections = useCallback(async () => {
+  const fetchSections = useCallback(async (groupOverride) => {
+    const gb = groupOverride || sectionGroupBy;
     setLoadingSections(true);
     try {
-      const res = await fetch(`/api/v1/analytics/teacher/insights/sections`, {
+      const res = await fetch(`/api/v1/analytics/teacher/insights/sections?groupBy=${encodeURIComponent(gb)}`, {
         headers: { 'Authorization': `Bearer ${accessToken}` }
       });
       const json = await res.json();
       if (json.success) {
-        setSectionsData(json.data.sections || []);
+        setSectionsData(json.data.comparisons || json.data.sections || []);
       }
     } catch (err) {
       console.error('Failed to load section comparison', err);
     } finally {
       setLoadingSections(false);
     }
-  }, [accessToken]);
+  }, [accessToken, sectionGroupBy]);
 
   // Initial load
   useEffect(() => {
@@ -171,8 +237,12 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
       fetchStudents();
     } else if (activeTab === 'sections') {
       fetchSections();
+    } else if (activeTab === 'matrix') {
+      fetchMatrix();
+    } else if (activeTab === 'grading') {
+      fetchPendingEvaluations();
     }
-  }, [activeTab, accessToken, fetchQuestions, fetchStudents, fetchSections]);
+  }, [activeTab, accessToken, fetchQuestions, fetchStudents, fetchSections, fetchMatrix, fetchPendingEvaluations]);
 
   return (
     <div className="w-full max-w-[1400px] mx-auto space-y-8 pb-16">
@@ -341,6 +411,30 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
         >
           <Layers size={15} />
           Section &amp; Assignment Comparisons
+        </button>
+
+        <button
+          onClick={() => setActiveTab('matrix')}
+          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+            activeTab === 'matrix'
+              ? 'border-[#38BDF8] text-[#38BDF8]'
+              : 'border-transparent text-[#94A3B8] hover:text-white'
+          }`}
+        >
+          <Target size={15} />
+          Student × Question Matrix
+        </button>
+
+        <button
+          onClick={() => setActiveTab('grading')}
+          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+            activeTab === 'grading'
+              ? 'border-[#10B981] text-[#34D399]'
+              : 'border-transparent text-[#94A3B8] hover:text-white'
+          }`}
+        >
+          <CheckCircle2 size={15} />
+          Descriptive Grading Queue
         </button>
       </div>
 
@@ -832,6 +926,32 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
       {/* ============================================================ */}
       {activeTab === 'sections' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-[#94A3B8]">Compare performance across sections, programmes, semesters, or departments:</span>
+            <div className="flex items-center gap-1.5 text-xs">
+              {[
+                { key: 'section', label: 'Section' },
+                { key: 'class', label: 'Programme / Class' },
+                { key: 'semester', label: 'Semester' },
+                { key: 'department', label: 'Department' }
+              ].map(g => (
+                <button
+                  key={g.key}
+                  onClick={() => {
+                    setSectionGroupBy(g.key);
+                    fetchSections(g.key);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border font-semibold transition-all ${
+                    sectionGroupBy === g.key
+                      ? 'bg-[#F59E0B]/20 border-[#F59E0B] text-[#FBBF24]'
+                      : 'bg-[#0B111D] border-[#1B2A44] text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
           {loadingSections ? (
             <div className="py-16 text-center text-xs text-[#94A3B8] font-mono">
               <RefreshCw size={24} className="animate-spin text-[#FBBF24] mx-auto mb-2" />
@@ -845,13 +965,13 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {sectionsData.map((sec) => (
                 <div
-                  key={sec.sectionId}
+                  key={sec.sectionId || sec.groupKey}
                   className="dashboard-card p-5 space-y-4 border border-[#1B2A44] hover:border-[#F59E0B]/50 transition-all"
                 >
                   <div className="flex items-center justify-between pb-3 border-b border-[#1B2A44]">
                     <div>
-                      <h4 className="text-sm font-bold text-white">{sec.sectionName}</h4>
-                      <p className="text-[10px] text-[#94A3B8]">{sec.className} &bull; {sec.departmentName}</p>
+                      <h4 className="text-sm font-bold text-white">{sec.groupLabel || sec.sectionName}</h4>
+                      {sec.className && <p className="text-[10px] text-[#94A3B8]">{sec.className} &bull; {sec.departmentName}</p>}
                     </div>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30">
                       {sec.enrolledStudents} Enrolled
@@ -891,6 +1011,133 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
                         <span className="font-mono">{sec.overdueCount}</span>
                       </div>
                     )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUB-TAB 5: STUDENT x QUESTION MATRIX */}
+      {activeTab === 'matrix' && (
+        <div className="dashboard-card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">Student × Question Performance Matrix</h3>
+              <p className="text-xs text-[#94A3B8]">Inspect per-question outcomes across all completed attempts.</p>
+            </div>
+            <select
+              value={selectedQuizId || overviewData?.filterOptions?.quizzes?.[0]?.id || ''}
+              onChange={(e) => {
+                setSelectedQuizId(e.target.value);
+                fetchMatrix(e.target.value);
+              }}
+              className="bg-[#0B111D] border border-[#1F304E] rounded-lg px-3 py-1.5 text-xs text-white"
+            >
+              {(overviewData?.filterOptions?.quizzes || []).map(q => (
+                <option key={q.id} value={q.id}>{q.title}</option>
+              ))}
+            </select>
+          </div>
+
+          {loadingMatrix ? (
+            <p className="text-xs text-[#94A3B8]">Loading matrix...</p>
+          ) : matrixData.matrix.length === 0 ? (
+            <p className="text-xs text-[#64748B]">No completed attempts found for this quiz.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#1B2A44] text-[#94A3B8]">
+                    <th className="py-2 pr-4">Student</th>
+                    <th className="py-2 px-3">Score</th>
+                    {matrixData.questions.map((q, idx) => (
+                      <th key={q.id} className="py-2 px-2 text-center font-mono" title={q.question_text}>
+                        Q{idx + 1}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1B2A44]">
+                  {matrixData.matrix.map(row => (
+                    <tr key={row.attemptId} className="hover:bg-[#0E1626]">
+                      <td className="py-2 pr-4 font-medium text-white whitespace-nowrap">{row.studentName}</td>
+                      <td className="py-2 px-3 font-mono text-[#38BDF8]">{row.scorePercentage}%</td>
+                      {row.cells.map(cell => (
+                        <td key={cell.questionId} className="py-2 px-2 text-center" title={`Answer: ${cell.userAnswer || 'Skipped'} (${cell.earnedScore}/${cell.maxMarks})`}>
+                          <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                            cell.status === 'CORRECT' ? 'bg-[#10B981]/20 text-[#34D399]' :
+                            cell.status === 'INCORRECT' ? 'bg-[#F43F5E]/20 text-[#FB7185]' :
+                            cell.status === 'PENDING_REVIEW' ? 'bg-[#F59E0B]/20 text-[#FBBF24]' :
+                            'bg-[#1E293B] text-[#64748B]'
+                          }`}>
+                            {cell.status === 'CORRECT' ? '✓' : cell.status === 'INCORRECT' ? '✗' : cell.status === 'PENDING_REVIEW' ? '…' : '—'}
+                          </span>
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUB-TAB 6: DESCRIPTIVE GRADING QUEUE */}
+      {activeTab === 'grading' && (
+        <div className="dashboard-card p-6 space-y-4">
+          <div>
+            <h3 className="text-sm font-bold text-white">Examiner Descriptive Evaluation Queue</h3>
+            <p className="text-xs text-[#94A3B8]">Manually grade open-ended responses and award feedback.</p>
+          </div>
+          {loadingGrading ? (
+            <p className="text-xs text-[#94A3B8]">Loading pending evaluations...</p>
+          ) : pendingEvalList.length === 0 ? (
+            <p className="text-xs text-[#34D399]">All descriptive responses have been evaluated.</p>
+          ) : (
+            <div className="space-y-4">
+              {pendingEvalList.map(item => (
+                <div key={item.answer_id} className="p-4 rounded-xl bg-[#0B111D] border border-[#1B2A44] space-y-3">
+                  <div className="flex flex-wrap justify-between gap-2 text-xs">
+                    <span className="font-bold text-white">{item.student_name} <span className="text-[#64748B] font-normal">({item.quiz_title})</span></span>
+                    <span className="font-mono text-[#FBBF24]">Max Marks: {item.max_marks}</span>
+                  </div>
+                  <p className="text-xs text-[#CBD5E1] font-medium">{item.question_text}</p>
+                  <div className="p-3 rounded-lg bg-[#111C30] text-xs text-white whitespace-pre-wrap">
+                    {item.user_answer}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      type="number"
+                      min="0"
+                      max={item.max_marks}
+                      step="0.5"
+                      placeholder={`0 - ${item.max_marks}`}
+                      value={evalDrafts[item.answer_id]?.score ?? ''}
+                      onChange={(e) => setEvalDrafts(prev => ({
+                        ...prev,
+                        [item.answer_id]: { ...prev[item.answer_id], score: e.target.value }
+                      }))}
+                      className="w-28 bg-[#121D32] border border-[#1F304E] rounded px-2.5 py-1.5 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Examiner feedback (optional)"
+                      value={evalDrafts[item.answer_id]?.feedback ?? ''}
+                      onChange={(e) => setEvalDrafts(prev => ({
+                        ...prev,
+                        [item.answer_id]: { ...prev[item.answer_id], feedback: e.target.value }
+                      }))}
+                      className="flex-1 min-w-[200px] bg-[#121D32] border border-[#1F304E] rounded px-2.5 py-1.5 text-xs text-white"
+                    />
+                    <button
+                      onClick={() => handleEvaluateAnswer(item)}
+                      className="btn-emerald-primary text-xs py-1.5 px-4 font-bold"
+                    >
+                      Save Grade
+                    </button>
                   </div>
                 </div>
               ))}

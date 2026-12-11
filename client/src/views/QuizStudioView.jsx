@@ -1528,6 +1528,155 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                     className="rounded bg-[#0B111D] text-[#10B981] w-4 h-4 cursor-pointer"
                   />
                 </label>
+
+                <div className="space-y-3 pt-3 border-t border-[#1F304E]">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Schedule, Scoring &amp; Result Visibility</p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                    <label className="space-y-1">
+                      <span className="text-[#94A3B8] block">Score Policy (Multiple Attempts)</span>
+                      <select
+                        value={quiz.score_policy || 'BEST'}
+                        onChange={(e) => {
+                          const updated = { ...quiz, score_policy: e.target.value };
+                          setQuiz(updated);
+                          triggerAutosave(updated, questions);
+                        }}
+                        className="w-full bg-[#0B111D] border border-[#1F304E] rounded px-2 py-1.5 text-white text-xs"
+                      >
+                        <option value="BEST">Highest Score (Best)</option>
+                        <option value="LATEST">Latest Attempt</option>
+                        <option value="AVERAGE">Average Score</option>
+                      </select>
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="text-[#94A3B8] block">Result Visibility</span>
+                      <select
+                        value={quiz.result_visibility || 'IMMEDIATE'}
+                        onChange={(e) => {
+                          const updated = { ...quiz, result_visibility: e.target.value };
+                          setQuiz(updated);
+                          triggerAutosave(updated, questions);
+                        }}
+                        className="w-full bg-[#0B111D] border border-[#1F304E] rounded px-2 py-1.5 text-white text-xs"
+                      >
+                        <option value="IMMEDIATE">Immediate After Submit</option>
+                        <option value="AFTER_DEADLINE">After Quiz End Date</option>
+                        <option value="MANUAL_PUBLISH">Manual Teacher Publish</option>
+                      </select>
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="text-[#94A3B8] block">Opens At (Optional)</span>
+                      <input
+                        type="datetime-local"
+                        value={quiz.start_at ? String(quiz.start_at).slice(0, 16) : ''}
+                        onChange={(e) => {
+                          const updated = { ...quiz, start_at: e.target.value ? new Date(e.target.value).toISOString() : null };
+                          setQuiz(updated);
+                          triggerAutosave(updated, questions);
+                        }}
+                        className="w-full bg-[#0B111D] border border-[#1F304E] rounded px-2 py-1 text-white text-xs"
+                      />
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="text-[#94A3B8] block">Closes At (Optional)</span>
+                      <input
+                        type="datetime-local"
+                        value={quiz.end_at ? String(quiz.end_at).slice(0, 16) : ''}
+                        onChange={(e) => {
+                          const updated = { ...quiz, end_at: e.target.value ? new Date(e.target.value).toISOString() : null };
+                          setQuiz(updated);
+                          triggerAutosave(updated, questions);
+                        }}
+                        className="w-full bg-[#0B111D] border border-[#1F304E] rounded px-2 py-1 text-white text-xs"
+                      />
+                    </label>
+                  </div>
+
+                  {(quiz.result_visibility === 'MANUAL_PUBLISH' && !quiz.results_published_at && quiz.id) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await fetch(`/api/v1/quizzes/${quiz.id}/publish-results`, {
+                          method: 'POST',
+                          headers: { 'Authorization': `Bearer ${accessToken}` }
+                        });
+                        const json = await res.json();
+                        if (json.success) {
+                          setQuiz(prev => ({ ...prev, results_published_at: json.data.resultsPublishedAt }));
+                        }
+                      }}
+                      className="btn-emerald-primary text-xs py-1.5 px-3 font-bold"
+                    >
+                      Publish Results to Students Now
+                    </button>
+                  )}
+
+                  {/* Optional Dynamic Question Bank Pool Rules */}
+                  <div className="pt-3 border-t border-[#1F304E] space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#A78BFA]">
+                      Dynamic Question Bank Pool (Optional)
+                    </p>
+                    <p className="text-[10px] text-[#94A3B8]">
+                      Leave 0 to use your authored questions above; set Easy/Medium/Hard counts to draw a balanced random set per student from your Question Bank.
+                    </p>
+                    {(() => {
+                      let pool = { category: quiz.category || 'General', easy: 0, medium: 0, hard: 0 };
+                      try {
+                        if (quiz.question_pool_rules) {
+                          const parsed = typeof quiz.question_pool_rules === 'string'
+                            ? JSON.parse(quiz.question_pool_rules)
+                            : quiz.question_pool_rules;
+                          pool = { ...pool, ...parsed };
+                        }
+                      } catch {}
+                      const updatePool = (patch) => {
+                        const nextPool = { ...pool, ...patch };
+                        const hasAny = (nextPool.easy > 0 || nextPool.medium > 0 || nextPool.hard > 0);
+                        const updated = { ...quiz, question_pool_rules: hasAny ? JSON.stringify(nextPool) : null };
+                        setQuiz(updated);
+                        triggerAutosave(updated, questions);
+                      };
+                      return (
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <label className="space-y-1">
+                            <span className="text-[#34D399] block">Easy</span>
+                            <input
+                              type="number"
+                              min="0"
+                              value={pool.easy}
+                              onChange={(e) => updatePool({ easy: Math.max(0, parseInt(e.target.value) || 0) })}
+                              className="w-full bg-[#0B111D] border border-[#1F304E] rounded px-2 py-1 text-white font-mono"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[#FBBF24] block">Medium</span>
+                            <input
+                              type="number"
+                              min="0"
+                              value={pool.medium}
+                              onChange={(e) => updatePool({ medium: Math.max(0, parseInt(e.target.value) || 0) })}
+                              className="w-full bg-[#0B111D] border border-[#1F304E] rounded px-2 py-1 text-white font-mono"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-[#FB7185] block">Hard</span>
+                            <input
+                              type="number"
+                              min="0"
+                              value={pool.hard}
+                              onChange={(e) => updatePool({ hard: Math.max(0, parseInt(e.target.value) || 0) })}
+                              className="w-full bg-[#0B111D] border border-[#1F304E] rounded px-2 py-1 text-white font-mono"
+                            />
+                          </label>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
               </div>
             </div>
 

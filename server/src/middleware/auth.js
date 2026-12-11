@@ -1,5 +1,76 @@
 const jwt = require('jsonwebtoken');
 const config = require('../config');
+const { dbGet } = require('../database');
+
+const ROLE_DEFAULT_PERMISSIONS = {
+  STUDENT: [
+    'quiz:attempt',
+    'live:join',
+    'mistake:manage',
+    'challenge:create'
+  ],
+  TEACHER: [
+    'quiz:create',
+    'quiz:edit',
+    'quiz:publish',
+    'quiz:delete',
+    'question_bank:manage',
+    'assignment:create',
+    'live:host',
+    'challenge:resolve',
+    'analytics:teacher_view'
+  ],
+  ORG_ADMIN: [
+    'quiz:create',
+    'quiz:edit',
+    'quiz:publish',
+    'quiz:delete',
+    'question_bank:manage',
+    'assignment:create',
+    'live:host',
+    'challenge:resolve',
+    'analytics:teacher_view',
+    'enrollment:approve',
+    'teacher:approve',
+    'teacher:assign',
+    'org:structure_manage',
+    'org:users_view',
+    'org:permissions_manage',
+    'analytics:org_view'
+  ],
+  SUPER_ADMIN: ['*']
+};
+
+const DELEGATABLE_ORG_PERMISSIONS = [
+  'quiz:create',
+  'quiz:edit',
+  'quiz:publish',
+  'quiz:delete',
+  'question_bank:manage',
+  'assignment:create',
+  'live:host',
+  'challenge:resolve',
+  'enrollment:approve',
+  'analytics:org_view'
+];
+
+function parseUserPermissions(raw) {
+  if (Array.isArray(raw)) return raw.filter(p => typeof p === 'string');
+  if (!raw || typeof raw !== 'string') return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(p => typeof p === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function getEffectivePermissions(role, customPermissions = []) {
+  const normalized = normalizeRole(role);
+  const defaults = ROLE_DEFAULT_PERMISSIONS[normalized] || ROLE_DEFAULT_PERMISSIONS.STUDENT;
+  const custom = parseUserPermissions(customPermissions);
+  return Array.from(new Set([...defaults, ...custom]));
+}
 
 function normalizeRole(role) {
   if (!role) return 'STUDENT';
@@ -116,6 +187,47 @@ function requireRole(...allowedRoles) {
   };
 }
 
+// Capability-Based Authorization Guard Middleware
+function requirePermission(...requiredPerms) {
+  const perms = requiredPerms.flat();
+
+  return async (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'ERR_UNAUTHORIZED', message: 'Authentication required' }
+      });
+    }
+
+    try {
+      const dbUser = await dbGet(`SELECT role, permissions FROM users WHERE id = ?`, [req.user.id]);
+      const role = normalizeRole(dbUser?.role || req.user.role);
+      const effective = getEffectivePermissions(role, dbUser?.permissions ?? req.user.permissions);
+
+      if (role === 'SUPER_ADMIN' || effective.includes('*')) {
+        req.user.effectivePermissions = effective;
+        return next();
+      }
+
+      const hasAny = perms.some(p => effective.includes(p));
+      if (!hasAny) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'ERR_FORBIDDEN',
+            message: `Access denied. Requires permission: [${perms.join(', ')}]`
+          }
+        });
+      }
+
+      req.user.effectivePermissions = effective;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
 module.exports = {
   normalizeRole,
   signAccessToken,
@@ -123,5 +235,10 @@ module.exports = {
   verifyAccessToken,
   verifyRefreshToken,
   authenticateToken,
-  requireRole
+  requireRole,
+  requirePermission,
+  getEffectivePermissions,
+  parseUserPermissions,
+  ROLE_DEFAULT_PERMISSIONS,
+  DELEGATABLE_ORG_PERMISSIONS
 };

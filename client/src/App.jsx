@@ -50,6 +50,19 @@ export default function App() {
     const clean = (pathname || '').replace(/^\/|\/$/g, '').trim().toLowerCase();
     if (!clean || clean === 'landing') return 'landing';
 
+    // Handle /join/:inviteCode assignment invitation links
+    if (clean.startsWith('join/')) {
+      const code = clean.slice(5).trim().toUpperCase();
+      if (code) {
+        try { sessionStorage.setItem('quiz_pending_invite_code', code); } catch (e) {}
+      }
+      const activeUser = currentUser || user;
+      if (!activeUser && !localStorage.getItem('quiz_access_token')) {
+        return 'login';
+      }
+      return 'learner-dashboard';
+    }
+
     // Handle generic /dashboard alias mapping to role-specific dashboard
     if (clean === 'dashboard') {
       const activeUser = currentUser || user;

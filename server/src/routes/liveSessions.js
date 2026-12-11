@@ -1,6 +1,6 @@
 const express = require('express');
 const { dbGet, dbAll, dbRun } = require('../database');
-const { authenticateToken, requireRole } = require('../middleware/auth');
+const { authenticateToken, requireRole, requirePermission } = require('../middleware/auth');
 const { liveSessionManager } = require('../services/liveSessionManager');
 
 const router = express.Router();
@@ -8,7 +8,7 @@ const router = express.Router();
 // -------------------------------------------------------------
 // 1. POST /api/v1/live-sessions - Host creates a live session
 // -------------------------------------------------------------
-router.post('/', authenticateToken, requireRole('TEACHER', 'SUPER_ADMIN'), async (req, res, next) => {
+router.post('/', authenticateToken, requirePermission('live:host'), async (req, res, next) => {
   try {
     const { quizId, shuffleQuestions, shuffleOptions, timeLimitOverride } = req.body;
 
@@ -52,7 +52,7 @@ router.post('/', authenticateToken, requireRole('TEACHER', 'SUPER_ADMIN'), async
 // -------------------------------------------------------------
 // 2. GET /api/v1/live-sessions/my - Teacher's hosted sessions history
 // -------------------------------------------------------------
-router.get('/my', authenticateToken, requireRole('TEACHER', 'SUPER_ADMIN'), async (req, res, next) => {
+router.get('/my', authenticateToken, requirePermission('live:host'), async (req, res, next) => {
   try {
     const sessions = await dbAll(
       `SELECT s.*, q.title as quiz_title, q.category as quiz_category,
@@ -113,17 +113,16 @@ router.get('/code/:joinCode', authenticateToken, async (req, res, next) => {
     const joinCode = req.params.joinCode.trim().toUpperCase();
     const session = liveSessionManager.getSessionByPIN(joinCode);
 
-    if (!session) {
-      // Check database if it finished
-      const dbSession = await dbGet(
-        `SELECT s.*, q.title as quiz_title, u.name as host_name 
-         FROM quiz_sessions s 
-         JOIN quizzes q ON s.quiz_id = q.id 
-         JOIN users u ON s.host_id = u.id 
-         WHERE UPPER(s.join_code) = ?`,
-        [joinCode]
-      );
+    const dbSession = await dbGet(
+      `SELECT s.*, q.title as quiz_title, u.name as host_name, u.organization_id as host_org_id
+       FROM quiz_sessions s 
+       JOIN quizzes q ON s.quiz_id = q.id 
+       JOIN users u ON s.host_id = u.id 
+       WHERE UPPER(s.join_code) = ?`,
+      [joinCode]
+    );
 
+    if (!session) {
       if (!dbSession) {
         return res.status(404).json({
           success: false,
@@ -135,6 +134,18 @@ router.get('/code/:joinCode', authenticateToken, async (req, res, next) => {
         return res.status(400).json({
           success: false,
           error: { code: 'ERR_SESSION_ENDED', message: `This session has already ${dbSession.status.toLowerCase()}` }
+        });
+      }
+    }
+
+    // Enforce organization isolation for joining students
+    const callerRole = (req.user.role || '').toUpperCase();
+    if ((callerRole === 'STUDENT' || callerRole === 'LEARNER') && dbSession?.host_org_id) {
+      const student = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      if (student?.organization_id && student.organization_id !== dbSession.host_org_id) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_FORBIDDEN', message: 'Access denied: this live session belongs to a different organization.' }
         });
       }
     }

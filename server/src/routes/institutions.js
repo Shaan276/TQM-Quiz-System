@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../database');
-const { authenticateToken, requireRole } = require('../middleware/auth');
+const { authenticateToken, requireRole, normalizeRole } = require('../middleware/auth');
 const { createNotification, notifyUsers } = require('../services/notificationService');
 
 const router = express.Router();
@@ -11,12 +11,23 @@ function generateUUID() {
 }
 
 /**
- * Helper: Resolve organization ID for current user
+ * Helper: Resolve organization ID for current user.
+ * ORG_ADMIN must be explicitly bound to an organization; only SUPER_ADMIN falls back to demo-org-uuid.
  */
 async function getEffectiveOrgId(req) {
   if (req.user.organization_id) return req.user.organization_id;
   const user = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
-  return user?.organization_id || 'demo-org-uuid';
+  if (user?.organization_id) return user.organization_id;
+
+  const role = normalizeRole(req.user.role);
+  if (role === 'ORG_ADMIN') {
+    const err = new Error('Organization Admin account is not bound to an organization.');
+    err.status = 403;
+    err.code = 'ERR_FORBIDDEN';
+    throw err;
+  }
+
+  return 'demo-org-uuid';
 }
 
 // -------------------------------------------------------------

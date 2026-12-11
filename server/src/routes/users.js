@@ -1,7 +1,16 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { dbGet, dbRun, dbAll } = require('../database');
-const { authenticateToken, requireRole, signAccessToken, signRefreshToken, normalizeRole } = require('../middleware/auth');
+const {
+  authenticateToken,
+  requireRole,
+  signAccessToken,
+  signRefreshToken,
+  normalizeRole,
+  getEffectivePermissions,
+  parseUserPermissions,
+  DELEGATABLE_ORG_PERMISSIONS
+} = require('../middleware/auth');
 
 const router = express.Router();
 
@@ -11,7 +20,7 @@ const router = express.Router();
 router.get('/profile', authenticateToken, async (req, res, next) => {
   try {
     const user = await dbGet(
-      `SELECT id, email, name, role, is_verified, approval_status, organization_id, avatar_url, teacher_id, student_id, created_at, updated_at FROM users WHERE id = ?`,
+      `SELECT id, email, name, role, permissions, is_verified, approval_status, organization_id, avatar_url, teacher_id, student_id, created_at, updated_at FROM users WHERE id = ?`,
       [req.user.id]
     );
 
@@ -30,6 +39,8 @@ router.get('/profile', authenticateToken, async (req, res, next) => {
           email: user.email,
           name: user.name,
           role: user.role,
+          permissions: getEffectivePermissions(user.role, user.permissions),
+          customPermissions: parseUserPermissions(user.permissions),
           avatarUrl: user.avatar_url || null,
           teacherId: user.teacher_id || null,
           studentId: user.student_id || null,
@@ -195,11 +206,60 @@ router.put('/change-password', authenticateToken, async (req, res, next) => {
 // -------------------------------------------------------------
 // 4. Role Verification & Upgrade Endpoints
 // -------------------------------------------------------------
-router.post('/upgrade-to-teacher', authenticateToken, async (req, res, next) => {
+async function handleTeacherUpgrade(req, res, next) {
   try {
-    await dbRun(`UPDATE users SET role = 'TEACHER', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [req.user.id]);
-    const updated = await dbGet(`SELECT id, email, name, role, is_verified, created_at, updated_at FROM users WHERE id = ?`, [req.user.id]);
-    
+    const existing = await dbGet(
+      `SELECT id, email, name, role, organization_id, is_verified, approval_status, created_at, updated_at FROM users WHERE id = ?`,
+      [req.user.id]
+    );
+    if (!existing) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'ERR_USER_NOT_FOUND', message: 'User not found' }
+      });
+    }
+
+    const currentRole = normalizeRole(existing.role);
+
+    // Prevent institutional students from self-promoting and bypassing admin approval
+    const enrollment = await dbGet(
+      `SELECT id FROM student_enrollments WHERE user_id = ? AND status IN ('ACTIVE', 'PENDING') LIMIT 1`,
+      [req.user.id]
+    );
+    if (existing.organization_id || enrollment) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'ERR_FORBIDDEN',
+          message: 'Institutional accounts cannot self-upgrade to TEACHER. Please contact your Organization Admin.'
+        }
+      });
+    }
+
+    // In production, disallow unapproved self-service role escalation for non-teachers
+    if (process.env.NODE_ENV === 'production' && currentRole !== 'TEACHER' && currentRole !== 'SUPER_ADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'ERR_FORBIDDEN',
+          message: 'Self-service role upgrade is disabled in production.'
+        }
+      });
+    }
+
+    if (currentRole !== 'TEACHER') {
+      await dbRun(`UPDATE users SET role = 'TEACHER', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [req.user.id]);
+      await dbRun(
+        `INSERT INTO audit_logs (user_id, action, details) VALUES (?, 'ROLE_UPGRADED', ?)`,
+        [req.user.id, `User ${existing.email} upgraded role from ${currentRole} to TEACHER`]
+      );
+    }
+
+    const updated = await dbGet(
+      `SELECT id, email, name, role, organization_id, is_verified, created_at, updated_at FROM users WHERE id = ?`,
+      [req.user.id]
+    );
+
     const newAccessToken = signAccessToken({
       id: updated.id,
       email: updated.email,
@@ -221,6 +281,7 @@ router.post('/upgrade-to-teacher', authenticateToken, async (req, res, next) => 
           email: updated.email,
           name: updated.name,
           role: updated.role,
+          organizationId: updated.organization_id || null,
           isVerified: updated.is_verified === 1,
           createdAt: updated.created_at,
           updatedAt: updated.updated_at
@@ -231,45 +292,11 @@ router.post('/upgrade-to-teacher', authenticateToken, async (req, res, next) => 
   } catch (err) {
     next(err);
   }
-});
+}
 
-router.post('/upgrade-to-creator', authenticateToken, async (req, res, next) => {
-  try {
-    await dbRun(`UPDATE users SET role = 'TEACHER', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [req.user.id]);
-    const updated = await dbGet(`SELECT id, email, name, role, is_verified, created_at, updated_at FROM users WHERE id = ?`, [req.user.id]);
-    
-    const newAccessToken = signAccessToken({
-      id: updated.id,
-      email: updated.email,
-      role: updated.role,
-      name: updated.name
-    });
-    const newRefreshToken = signRefreshToken({
-      id: updated.id,
-      email: updated.email
-    });
+router.post('/upgrade-to-teacher', authenticateToken, handleTeacherUpgrade);
 
-    return res.json({
-      success: true,
-      data: {
-        accessToken: newAccessToken,
-        refreshToken: newRefreshToken,
-        profile: {
-          id: updated.id,
-          email: updated.email,
-          name: updated.name,
-          role: updated.role,
-          isVerified: updated.is_verified === 1,
-          createdAt: updated.created_at,
-          updatedAt: updated.updated_at
-        },
-        message: 'Role upgraded to TEACHER successfully! You now have full access to Quiz Studio and Question Bank.'
-      }
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+router.post('/upgrade-to-creator', authenticateToken, handleTeacherUpgrade);
 
 router.get('/creator-only', authenticateToken, requireRole('CREATOR', 'TEACHER', 'SUPER_ADMIN'), (req, res) => {
   res.json({
@@ -295,6 +322,20 @@ router.get('/', authenticateToken, requireRole('SUPER_ADMIN', 'ORG_ADMIN'), asyn
     const params = [];
     let whereClauses = [];
 
+    // Enforce tenant isolation for ORG_ADMIN
+    const callerRole = normalizeRole(req.user.role);
+    if (callerRole === 'ORG_ADMIN') {
+      const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      if (!caller?.organization_id) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_FORBIDDEN', message: 'Organization Admin account is not bound to an organization.' }
+        });
+      }
+      whereClauses.push(`organization_id = ?`);
+      params.push(caller.organization_id);
+    }
+
     if (search.trim()) {
       whereClauses.push(`(name LIKE ? OR email LIKE ?)`);
       params.push(`%${search.trim()}%`, `%${search.trim()}%`);
@@ -309,14 +350,20 @@ router.get('/', authenticateToken, requireRole('SUPER_ADMIN', 'ORG_ADMIN'), asyn
     const countRow = await dbGet(`SELECT COUNT(*) as total FROM users ${whereSQL}`, params);
     const total = countRow?.total || 0;
 
-    const users = await dbAll(
-      `SELECT id, email, name, role, is_verified, created_at, updated_at 
+    const usersRaw = await dbAll(
+      `SELECT id, email, name, role, permissions, organization_id, approval_status, is_verified, created_at, updated_at 
        FROM users 
        ${whereSQL} 
        ORDER BY created_at DESC 
        LIMIT ? OFFSET ?`,
       [...params, parseInt(limit), offset]
     );
+
+    const users = usersRaw.map(u => ({
+      ...u,
+      permissions: parseUserPermissions(u.permissions),
+      effectivePermissions: getEffectivePermissions(u.role, u.permissions)
+    }));
 
     res.json({
       success: true,
@@ -375,6 +422,82 @@ router.patch('/:id/role', authenticateToken, requireRole('SUPER_ADMIN'), async (
       data: {
         message: `Role of user ${targetUser.email} updated to ${normalized}`,
         role: normalized
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 6. Delegated Permissions Management (PATCH /api/v1/users/:id/permissions)
+// -------------------------------------------------------------
+router.patch('/:id/permissions', authenticateToken, requireRole('SUPER_ADMIN', 'ORG_ADMIN'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { permissions } = req.body;
+
+    if (!Array.isArray(permissions) || !permissions.every(p => typeof p === 'string' && p.trim().length > 0)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'ERR_VALIDATION', message: 'permissions must be an array of non-empty strings' }
+      });
+    }
+
+    const cleanPerms = Array.from(new Set(permissions.map(p => p.trim())));
+    const targetUser = await dbGet(`SELECT id, email, role, organization_id FROM users WHERE id = ?`, [id]);
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'ERR_NOT_FOUND', message: 'User not found' }
+      });
+    }
+
+    const callerRole = normalizeRole(req.user.role);
+    const targetRole = normalizeRole(targetUser.role);
+
+    if (callerRole === 'ORG_ADMIN') {
+      const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      if (!caller?.organization_id || targetUser.organization_id !== caller.organization_id) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_FORBIDDEN', message: 'You can only manage permissions for users in your own organization.' }
+        });
+      }
+      if (targetRole === 'SUPER_ADMIN' || targetRole === 'ORG_ADMIN') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_FORBIDDEN', message: 'Organization Admins cannot modify admin-level permissions.' }
+        });
+      }
+      const disallowed = cleanPerms.filter(p => !DELEGATABLE_ORG_PERMISSIONS.includes(p));
+      if (disallowed.length > 0) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'ERR_FORBIDDEN',
+            message: `Disallowed permission(s) for Organization Admin delegation: ${disallowed.join(', ')}`
+          }
+        });
+      }
+    }
+
+    await dbRun(
+      `UPDATE users SET permissions = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [JSON.stringify(cleanPerms), id]
+    );
+
+    await dbRun(
+      `INSERT INTO audit_logs (user_id, action, details) VALUES (?, 'PERMISSIONS_UPDATED', ?)`,
+      [req.user.id, `Updated custom permissions for ${targetUser.email}: [${cleanPerms.join(', ')}]`]
+    );
+
+    return res.json({
+      success: true,
+      data: {
+        message: `Permissions updated for ${targetUser.email}`,
+        customPermissions: cleanPerms,
+        effectivePermissions: getEffectivePermissions(targetUser.role, cleanPerms)
       }
     });
   } catch (err) {

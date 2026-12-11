@@ -863,16 +863,28 @@ const MIGRATIONS = [
       const ay = await dbGet(`SELECT id FROM academic_years WHERE organization_id = 'demo-org-uuid' LIMIT 1`, [], db);
       const ayId = ay ? ay.id : 'demo-ay-2025-2026';
 
-      await dbRun(`
-        INSERT OR IGNORE INTO sections (id, class_id, academic_year_id, name, capacity, semester)
-        VALUES 
-          ('demo-sec-sem1-a', 'demo-class-btech', ?, 'Section A', 60, 1),
-          ('demo-sec-sem1-b', 'demo-class-btech', ?, 'Section B', 60, 1),
-          ('demo-sec-sem3-a', 'demo-class-btech', ?, 'Section A', 60, 3),
-          ('demo-sec-sem7-a', 'demo-class-btech', ?, 'Section A', 60, 7),
-          ('demo-sec-mba-sem1-a', 'demo-class-mba', ?, 'Section A', 40, 1),
-          ('demo-sec-mba-sem2-a', 'demo-class-mba', ?, 'Section A', 40, 2)
-      `, [ayId, ayId, ayId, ayId, ayId, ayId], db);
+      const btechExists = await dbGet(`SELECT id FROM classes WHERE id = 'demo-class-btech'`, [], db);
+      const mbaExists = await dbGet(`SELECT id FROM classes WHERE id = 'demo-class-mba'`, [], db);
+
+      if (btechExists) {
+        await dbRun(`
+          INSERT OR IGNORE INTO sections (id, class_id, academic_year_id, name, capacity, semester)
+          VALUES 
+            ('demo-sec-sem1-a', 'demo-class-btech', ?, 'Section A', 60, 1),
+            ('demo-sec-sem1-b', 'demo-class-btech', ?, 'Section B', 60, 1),
+            ('demo-sec-sem3-a', 'demo-class-btech', ?, 'Section A', 60, 3),
+            ('demo-sec-sem7-a', 'demo-class-btech', ?, 'Section A', 60, 7)
+        `, [ayId, ayId, ayId, ayId], db);
+      }
+
+      if (mbaExists) {
+        await dbRun(`
+          INSERT OR IGNORE INTO sections (id, class_id, academic_year_id, name, capacity, semester)
+          VALUES 
+            ('demo-sec-mba-sem1-a', 'demo-class-mba', ?, 'Section A', 40, 1),
+            ('demo-sec-mba-sem2-a', 'demo-class-mba', ?, 'Section A', 40, 2)
+        `, [ayId, ayId], db);
+      }
     }
   },
   {
@@ -919,6 +931,108 @@ const MIGRATIONS = [
         WHERE id IN (SELECT user_id FROM student_enrollments WHERE status = 'ACTIVE')
           AND approval_status = 'PENDING';
       `, [], db);
+    }
+  },
+  {
+    version: 15,
+    name: '015_user_permissions_and_capabilities',
+    up: async (db) => {
+      const userCols = await dbAll('PRAGMA table_info(users);', [], db);
+      const userColNames = userCols.map(c => c.name);
+      if (!userColNames.includes('permissions')) {
+        await dbRun(`ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT '[]';`, [], db);
+      }
+    }
+  },
+  {
+    version: 16,
+    name: '016_assessment_settings_and_pools',
+    up: async (db) => {
+      const quizCols = await dbAll('PRAGMA table_info(quizzes);', [], db);
+      const qColNames = quizCols.map(c => c.name);
+      if (!qColNames.includes('start_at')) await dbRun('ALTER TABLE quizzes ADD COLUMN start_at DATETIME NULL;', [], db);
+      if (!qColNames.includes('end_at')) await dbRun('ALTER TABLE quizzes ADD COLUMN end_at DATETIME NULL;', [], db);
+      if (!qColNames.includes('late_due_date')) await dbRun('ALTER TABLE quizzes ADD COLUMN late_due_date DATETIME NULL;', [], db);
+      if (!qColNames.includes('attempt_cooldown_sec')) await dbRun('ALTER TABLE quizzes ADD COLUMN attempt_cooldown_sec INTEGER NOT NULL DEFAULT 0;', [], db);
+      if (!qColNames.includes('score_policy')) await dbRun("ALTER TABLE quizzes ADD COLUMN score_policy TEXT NOT NULL DEFAULT 'BEST';", [], db);
+      if (!qColNames.includes('result_visibility')) await dbRun("ALTER TABLE quizzes ADD COLUMN result_visibility TEXT NOT NULL DEFAULT 'IMMEDIATE';", [], db);
+      if (!qColNames.includes('results_published_at')) await dbRun('ALTER TABLE quizzes ADD COLUMN results_published_at DATETIME NULL;', [], db);
+      if (!qColNames.includes('question_pool_rules')) await dbRun('ALTER TABLE quizzes ADD COLUMN question_pool_rules TEXT NULL;', [], db);
+
+      const quesCols = await dbAll('PRAGMA table_info(questions);', [], db);
+      const quesColNames = quesCols.map(c => c.name);
+      if (!quesColNames.includes('allow_shuffle')) await dbRun('ALTER TABLE questions ADD COLUMN allow_shuffle INTEGER NOT NULL DEFAULT 1;', [], db);
+      if (!quesColNames.includes('shuffle_options_override')) await dbRun('ALTER TABLE questions ADD COLUMN shuffle_options_override INTEGER NULL;', [], db);
+      if (!quesColNames.includes('topic')) await dbRun('ALTER TABLE questions ADD COLUMN topic TEXT NULL;', [], db);
+
+      const attCols = await dbAll('PRAGMA table_info(quiz_attempts);', [], db);
+      const attColNames = attCols.map(c => c.name);
+      if (!attColNames.includes('pool_snapshot')) await dbRun('ALTER TABLE quiz_attempts ADD COLUMN pool_snapshot TEXT NULL;', [], db);
+    }
+  },
+  {
+    version: 17,
+    name: '017_assignment_targeting_invites_and_grading',
+    up: async (db) => {
+      // 1. Expand assignments scope_type CHECK constraint and add target_filters, invite_code, start_at
+      await dbRun('PRAGMA foreign_keys = OFF;', [], db);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS assignments_v17 (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+          quiz_id TEXT NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+          quiz_version INTEGER NOT NULL DEFAULT 1,
+          teacher_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          instructions TEXT NOT NULL DEFAULT '',
+          scope_type TEXT NOT NULL DEFAULT 'SECTION' CHECK(scope_type IN ('ORG', 'DEPARTMENT', 'CLASS', 'SEMESTER', 'INDIVIDUAL', 'SECTION', 'MULTI_SECTION', 'COMBINED')),
+          target_sections TEXT NOT NULL DEFAULT '[]',
+          target_students TEXT NOT NULL DEFAULT '[]',
+          target_filters TEXT NOT NULL DEFAULT '{}',
+          invite_code TEXT NULL,
+          start_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          due_date DATETIME NULL,
+          allow_late INTEGER NOT NULL DEFAULT 0,
+          time_limit_sec INTEGER NOT NULL DEFAULT 0,
+          max_attempts INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK(status IN ('DRAFT', 'PUBLISHED', 'ARCHIVED', 'CLOSED')),
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      const assignCols = await dbAll('PRAGMA table_info(assignments);', [], db);
+      if (assignCols.length > 0) {
+        await dbRun(`
+          INSERT OR IGNORE INTO assignments_v17 (
+            id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions,
+            scope_type, target_sections, target_students, start_date, due_date, allow_late,
+            time_limit_sec, max_attempts, status, created_at, updated_at
+          )
+          SELECT
+            id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions,
+            scope_type, target_sections, target_students, start_date, due_date, allow_late,
+            time_limit_sec, max_attempts, status, created_at, updated_at
+          FROM assignments;
+        `, [], db);
+        await dbRun('DROP TABLE assignments;', [], db);
+      }
+      await dbRun('ALTER TABLE assignments_v17 RENAME TO assignments;', [], db);
+      await dbRun('PRAGMA foreign_keys = ON;', [], db);
+
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_assignments_teacher ON assignments(teacher_id, status);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_assignments_quiz ON assignments(quiz_id);', [], db);
+      await dbRun('CREATE UNIQUE INDEX IF NOT EXISTS idx_assignments_invite_code ON assignments(invite_code) WHERE invite_code IS NOT NULL;', [], db);
+
+      // 2. Extend attempt_answers for descriptive manual evaluation & response-time tracking
+      const ansCols = await dbAll('PRAGMA table_info(attempt_answers);', [], db);
+      const ansColNames = ansCols.map(c => c.name);
+      if (!ansColNames.includes('evaluation_status')) await dbRun("ALTER TABLE attempt_answers ADD COLUMN evaluation_status TEXT NOT NULL DEFAULT 'AUTO_GRADED';", [], db);
+      if (!ansColNames.includes('manual_score')) await dbRun('ALTER TABLE attempt_answers ADD COLUMN manual_score REAL NULL;', [], db);
+      if (!ansColNames.includes('evaluator_feedback')) await dbRun('ALTER TABLE attempt_answers ADD COLUMN evaluator_feedback TEXT NULL;', [], db);
+      if (!ansColNames.includes('evaluated_by')) await dbRun('ALTER TABLE attempt_answers ADD COLUMN evaluated_by TEXT NULL;', [], db);
+      if (!ansColNames.includes('evaluated_at')) await dbRun('ALTER TABLE attempt_answers ADD COLUMN evaluated_at DATETIME NULL;', [], db);
+      if (!ansColNames.includes('time_spent_sec')) await dbRun('ALTER TABLE attempt_answers ADD COLUMN time_spent_sec INTEGER NOT NULL DEFAULT 0;', [], db);
     }
   }
 ];

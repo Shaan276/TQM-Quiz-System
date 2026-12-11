@@ -328,6 +328,20 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
       show_correct_answers = true,
       maxAttempts = 1,
       max_attempts = 1,
+      startAt = null,
+      start_at = null,
+      endAt = null,
+      end_at = null,
+      lateDueDate = null,
+      late_due_date = null,
+      attemptCooldownSec = 0,
+      attempt_cooldown_sec = 0,
+      scorePolicy = 'BEST',
+      score_policy = 'BEST',
+      resultVisibility = 'IMMEDIATE',
+      result_visibility = 'IMMEDIATE',
+      questionPoolRules = null,
+      question_pool_rules = null,
       questions = null
     } = req.body;
 
@@ -346,14 +360,25 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
       ? (showExplanations || show_explanations)
       : 'AFTER_SUBMIT';
     const effectiveMaxAttempts = max_attempts !== undefined ? parseInt(max_attempts) : (maxAttempts !== undefined ? parseInt(maxAttempts) : 1);
+    const effectiveStartAt = startAt || start_at || null;
+    const effectiveEndAt = endAt || end_at || null;
+    const effectiveLateDue = lateDueDate || late_due_date || null;
+    const effectiveCooldown = Math.max(0, parseInt(attemptCooldownSec ?? attempt_cooldown_sec) || 0);
+    const rawScorePolicy = (scorePolicy || score_policy || 'BEST').toUpperCase();
+    const effectiveScorePolicy = ['BEST', 'LATEST', 'AVERAGE'].includes(rawScorePolicy) ? rawScorePolicy : 'BEST';
+    const rawResultVis = (resultVisibility || result_visibility || 'IMMEDIATE').toUpperCase();
+    const effectiveResultVis = ['IMMEDIATE', 'AFTER_DEADLINE', 'MANUAL_PUBLISH'].includes(rawResultVis) ? rawResultVis : 'IMMEDIATE';
+    const rawPool = questionPoolRules || question_pool_rules || null;
+    const effectivePoolJson = rawPool ? (typeof rawPool === 'string' ? rawPool : JSON.stringify(rawPool)) : null;
 
     await dbRun(
       `INSERT INTO quizzes (
         id, creator_id, title, description, category, difficulty, tags,
         status, visibility, time_limit_sec, passing_percentage, show_explanations,
         shuffle_questions, shuffle_options, negative_marking, negative_marks_ratio,
-        allow_flagging, allow_backtrack, show_correct_answers, max_attempts
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        allow_flagging, allow_backtrack, show_correct_answers, max_attempts,
+        start_at, end_at, late_due_date, attempt_cooldown_sec, score_policy, result_visibility, question_pool_rules
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         quizId,
         userId,
@@ -373,7 +398,14 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
         (allowFlagging !== undefined ? allowFlagging : allow_flagging) ? 1 : 0,
         (allowBacktrack !== undefined ? allowBacktrack : allow_backtrack) ? 1 : 0,
         (showCorrectAnswers !== undefined ? showCorrectAnswers : show_correct_answers) ? 1 : 0,
-        isNaN(effectiveMaxAttempts) ? 1 : effectiveMaxAttempts
+        isNaN(effectiveMaxAttempts) ? 1 : effectiveMaxAttempts,
+        effectiveStartAt,
+        effectiveEndAt,
+        effectiveLateDue,
+        effectiveCooldown,
+        effectiveScorePolicy,
+        effectiveResultVis,
+        effectivePoolJson
       ]
     );
 
@@ -392,11 +424,15 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
         await dbRun(
           `INSERT INTO questions (
             id, quiz_id, question_text, question_type, marks,
-            time_limit_sec, explanation, sort_order, settings, question_code
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            time_limit_sec, explanation, sort_order, settings, question_code,
+            allow_shuffle, shuffle_options_override, topic
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             qId, quizId, q.question_text || 'Untitled Question',
-            qType, qMarks, qTime, qExplanation, i, qSettings, qCode
+            qType, qMarks, qTime, qExplanation, i, qSettings, qCode,
+            q.allow_shuffle !== undefined ? (q.allow_shuffle ? 1 : 0) : 1,
+            q.shuffle_options_override !== undefined && q.shuffle_options_override !== null ? (q.shuffle_options_override ? 1 : 0) : null,
+            q.topic || null
           ]
         );
 
@@ -625,6 +661,20 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
       allow_backtrack,
       showCorrectAnswers,
       show_correct_answers,
+      startAt,
+      start_at,
+      endAt,
+      end_at,
+      lateDueDate,
+      late_due_date,
+      attemptCooldownSec,
+      attempt_cooldown_sec,
+      scorePolicy,
+      score_policy,
+      resultVisibility,
+      result_visibility,
+      questionPoolRules,
+      question_pool_rules,
       questions = []
     } = req.body;
 
@@ -660,6 +710,24 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
     const updatedShowAnswers = (showCorrectAnswers !== undefined || show_correct_answers !== undefined)
       ? (showCorrectAnswers || show_correct_answers ? 1 : 0)
       : (existing.show_correct_answers !== undefined ? existing.show_correct_answers : 1);
+    const updatedStartAt = (startAt !== undefined || start_at !== undefined) ? (startAt ?? start_at ?? null) : existing.start_at;
+    const updatedEndAt = (endAt !== undefined || end_at !== undefined) ? (endAt ?? end_at ?? null) : existing.end_at;
+    const updatedLateDue = (lateDueDate !== undefined || late_due_date !== undefined) ? (lateDueDate ?? late_due_date ?? null) : existing.late_due_date;
+    const updatedCooldown = (attemptCooldownSec !== undefined || attempt_cooldown_sec !== undefined)
+      ? Math.max(0, parseInt(attemptCooldownSec ?? attempt_cooldown_sec) || 0)
+      : (existing.attempt_cooldown_sec || 0);
+    const rawScorePolicy = (scorePolicy ?? score_policy);
+    const updatedScorePolicy = rawScorePolicy !== undefined && ['BEST', 'LATEST', 'AVERAGE'].includes(String(rawScorePolicy).toUpperCase())
+      ? String(rawScorePolicy).toUpperCase()
+      : (existing.score_policy || 'BEST');
+    const rawResultVis = (resultVisibility ?? result_visibility);
+    const updatedResultVis = rawResultVis !== undefined && ['IMMEDIATE', 'AFTER_DEADLINE', 'MANUAL_PUBLISH'].includes(String(rawResultVis).toUpperCase())
+      ? String(rawResultVis).toUpperCase()
+      : (existing.result_visibility || 'IMMEDIATE');
+    const rawPool = questionPoolRules !== undefined ? questionPoolRules : question_pool_rules;
+    const updatedPoolJson = rawPool !== undefined
+      ? (rawPool ? (typeof rawPool === 'string' ? rawPool : JSON.stringify(rawPool)) : null)
+      : existing.question_pool_rules;
 
     await dbRun(
       `UPDATE quizzes SET 
@@ -668,13 +736,17 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
         shuffle_questions = ?, shuffle_options = ?, negative_marking = ?,
         negative_marks_ratio = ?, show_explanations = ?, max_attempts = ?,
         allow_flagging = ?, allow_backtrack = ?, show_correct_answers = ?,
+        start_at = ?, end_at = ?, late_due_date = ?, attempt_cooldown_sec = ?,
+        score_policy = ?, result_visibility = ?, question_pool_rules = ?,
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
         updatedTitle, updatedDesc, updatedCat, updatedDiff, updatedTags,
         updatedVis, updatedTimeLimit, updatedPass, updatedShufQ, updatedShufO,
         updatedNeg, updatedNegRatio, updatedExp, updatedAttempts,
-        updatedFlag, updatedBacktrack, updatedShowAnswers, id
+        updatedFlag, updatedBacktrack, updatedShowAnswers,
+        updatedStartAt, updatedEndAt, updatedLateDue, updatedCooldown,
+        updatedScorePolicy, updatedResultVis, updatedPoolJson, id
       ]
     );
 
@@ -698,11 +770,15 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
         await dbRun(
           `INSERT INTO questions (
             id, quiz_id, question_text, question_type, marks,
-            time_limit_sec, explanation, sort_order, settings, question_code
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            time_limit_sec, explanation, sort_order, settings, question_code,
+            allow_shuffle, shuffle_options_override, topic
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             qId, id, q.question_text || 'Untitled Question',
-            qType, qMarks, qTime, qExplanation, i, qSettings, qCode
+            qType, qMarks, qTime, qExplanation, i, qSettings, qCode,
+            q.allow_shuffle !== undefined ? (q.allow_shuffle ? 1 : 0) : 1,
+            q.shuffle_options_override !== undefined && q.shuffle_options_override !== null ? (q.shuffle_options_override ? 1 : 0) : null,
+            q.topic || null
           ]
         );
 
@@ -897,7 +973,7 @@ router.post('/:id/publish', authenticateToken, requireRole('CREATOR', 'ADMIN'), 
             }
           });
         }
-      } else {
+      } else if (q.question_type !== 'SHORT_ANSWER') {
         const answers = await dbAll(
           `SELECT * FROM question_answers WHERE question_id = ?`,
           [q.id]
@@ -998,6 +1074,41 @@ router.post('/:id/unpublish', authenticateToken, requireRole('CREATOR', 'ADMIN')
         message: 'Quiz reverted to DRAFT status.',
         status: 'DRAFT'
       }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/v1/quizzes/:id/publish-results
+ * Manually publish results when result_visibility = 'MANUAL_PUBLISH'
+ */
+router.post('/:id/publish-results', authenticateToken, requireRole('CREATOR', 'TEACHER', 'ORG_ADMIN', 'SUPER_ADMIN'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const quiz = await dbGet(`SELECT * FROM quizzes WHERE id = ?`, [id]);
+    if (!quiz) {
+      return res.status(404).json({ success: false, error: { code: 'ERR_NOT_FOUND', message: 'Quiz not found.' } });
+    }
+    const role = (req.user.role || '').toUpperCase();
+    if (quiz.creator_id !== req.user.id && !['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes(role)) {
+      return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Not authorized to publish results for this quiz.' } });
+    }
+
+    const nowIso = new Date().toISOString();
+    await dbRun(
+      `UPDATE quizzes SET results_published_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [nowIso, id]
+    );
+    await dbRun(
+      `INSERT INTO audit_logs (user_id, action, details) VALUES (?, 'RESULTS_PUBLISHED', ?)`,
+      [req.user.id, `Published results for quiz "${quiz.title}" (${id})`]
+    );
+
+    return res.json({
+      success: true,
+      data: { resultsPublishedAt: nowIso, message: 'Quiz results are now published to students.' }
     });
   } catch (err) {
     next(err);

@@ -249,9 +249,16 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
   const [assignmentModalQuiz, setAssignmentModalQuiz] = useState(null);
   const [teacherAllocations, setTeacherAllocations] = useState([]);
   const [eligibleStudents, setEligibleStudents] = useState([]);
+  const [instStructure, setInstStructure] = useState({ departments: [], classes: [], sections: [] });
+  const [previewCount, setPreviewCount] = useState(null);
+  const [publishedInviteCode, setPublishedInviteCode] = useState('');
   const [assignmentForm, setAssignmentForm] = useState({
     title: '',
     instructions: '',
+    scopeMode: 'COHORT_SECTIONS', // 'COHORT_SECTIONS' | 'ORG' | 'DEPARTMENT' | 'CLASS' | 'SEMESTER'
+    departmentId: '',
+    classId: '',
+    semester: '',
     selectedSections: [],
     selectedStudents: [],
     dueDate: '',
@@ -369,9 +376,15 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
   const handleOpenAssignModal = async (quiz) => {
     setLaunchModalQuiz(null);
     setAssignmentModalQuiz(quiz);
+    setPreviewCount(null);
+    setPublishedInviteCode('');
     setAssignmentForm({
       title: `${quiz.title} - Cohort Assessment`,
       instructions: '',
+      scopeMode: 'COHORT_SECTIONS',
+      departmentId: '',
+      classId: '',
+      semester: '',
       selectedSections: [],
       selectedStudents: [],
       dueDate: '',
@@ -381,16 +394,70 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
     });
 
     try {
-      const res = await fetch('/api/v1/institutions/my-assignments', {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      const data = await res.json();
+      const [allocRes, structRes] = await Promise.all([
+        fetch('/api/v1/institutions/my-assignments', { headers: { 'Authorization': `Bearer ${accessToken}` } }),
+        fetch('/api/v1/institutions/structure', { headers: { 'Authorization': `Bearer ${accessToken}` } })
+      ]);
+      const data = await allocRes.json();
       if (data.success) {
         setTeacherAllocations(data.data.allocations || []);
         setEligibleStudents(data.data.eligibleStudents || []);
       }
+      const structData = await structRes.json();
+      if (structData.success) {
+        setInstStructure({
+          departments: structData.data.departments || [],
+          classes: structData.data.classes || [],
+          sections: structData.data.sections || []
+        });
+      }
     } catch (e) {
       console.error('Failed to load teaching allocations', e);
+    }
+  };
+
+  const computeAssignmentScopePayload = () => {
+    const mode = assignmentForm.scopeMode;
+    let scopeType = 'SECTION';
+    if (mode === 'ORG') scopeType = 'ORG';
+    else if (mode === 'DEPARTMENT') scopeType = 'DEPARTMENT';
+    else if (mode === 'CLASS') scopeType = 'CLASS';
+    else if (mode === 'SEMESTER') scopeType = 'SEMESTER';
+    else {
+      scopeType = assignmentForm.selectedSections.length > 0 && assignmentForm.selectedStudents.length > 0
+        ? 'COMBINED'
+        : assignmentForm.selectedSections.length > 1
+        ? 'MULTI_SECTION'
+        : assignmentForm.selectedSections.length === 1
+        ? 'SECTION'
+        : 'INDIVIDUAL';
+    }
+    return {
+      scopeType,
+      targetSections: mode === 'COHORT_SECTIONS' ? assignmentForm.selectedSections : [],
+      targetStudents: assignmentForm.selectedStudents,
+      targetFilters: {
+        departmentId: assignmentForm.departmentId || undefined,
+        classId: assignmentForm.classId || undefined,
+        semester: assignmentForm.semester || undefined
+      }
+    };
+  };
+
+  const handlePreviewRecipients = async () => {
+    try {
+      const payload = computeAssignmentScopePayload();
+      const res = await fetch('/api/v1/assignments/preview-recipients', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
+      if (json.success) {
+        setPreviewCount(json.data.totalEligible);
+      }
+    } catch (e) {
+      console.error('Preview failed:', e);
     }
   };
 
@@ -401,7 +468,12 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
       alert('Please enter an assignment title');
       return;
     }
-    if (assignmentForm.selectedSections.length === 0 && assignmentForm.selectedStudents.length === 0) {
+    const scopePayload = computeAssignmentScopePayload();
+    if (
+      assignmentForm.scopeMode === 'COHORT_SECTIONS' &&
+      scopePayload.targetSections.length === 0 &&
+      scopePayload.targetStudents.length === 0
+    ) {
       alert('Please select at least one section or student recipient.');
       return;
     }
@@ -418,15 +490,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
           quizId: assignmentModalQuiz.id,
           title: assignmentForm.title,
           instructions: assignmentForm.instructions,
-          scopeType: assignmentForm.selectedSections.length > 0 && assignmentForm.selectedStudents.length > 0
-            ? 'COMBINED'
-            : assignmentForm.selectedSections.length > 1
-            ? 'MULTI_SECTION'
-            : assignmentForm.selectedSections.length === 1
-            ? 'SECTION'
-            : 'INDIVIDUAL',
-          targetSections: assignmentForm.selectedSections,
-          targetStudents: assignmentForm.selectedStudents,
+          ...scopePayload,
           dueDate: assignmentForm.dueDate ? new Date(assignmentForm.dueDate).toISOString() : null,
           timeLimitSec: (parseInt(assignmentForm.timeLimitMins) || 0) * 60,
           maxAttempts: parseInt(assignmentForm.maxAttempts) || 1,
@@ -435,8 +499,13 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
       });
       const data = await res.json();
       if (data.success) {
-        alert(data.data.message || 'Assignment published successfully!');
-        setAssignmentModalQuiz(null);
+        const code = data.data.assignment?.invite_code || '';
+        if (code) {
+          setPublishedInviteCode(code);
+        } else {
+          alert(data.data.message || 'Assignment published successfully!');
+          setAssignmentModalQuiz(null);
+        }
         fetchMetricsAndQuizzes();
       } else {
         alert(data.error?.message || 'Failed to publish assignment');
@@ -2168,19 +2237,114 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
 
               {/* Recipient Selection Section */}
               <div className="pt-3 border-t border-[#1B2A44] space-y-3">
-                <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center justify-between">
-                  <span>Target Recipients (Sections &amp; Students)</span>
-                  <span className="text-[#10B981] font-mono lowercase">
-                    {/* Computed live recipient count */}
-                    {(() => {
-                      const secStudentIds = eligibleStudents
-                        .filter(s => assignmentForm.selectedSections.includes(s.section_id))
-                        .map(s => s.id);
-                      const combined = new Set([...secStudentIds, ...assignmentForm.selectedStudents]);
-                      return `${combined.size} unique recipient(s) selected`;
-                    })()}
-                  </span>
-                </h4>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Target Scope &amp; Recipients
+                  </h4>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handlePreviewRecipients}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30 hover:bg-[#38BDF8]/25"
+                    >
+                      Preview Eligible Count
+                    </button>
+                    {previewCount !== null && (
+                      <span className="text-[11px] font-mono text-[#10B981] font-bold">
+                        {previewCount} eligible
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Scope Mode Selector */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
+                  {[
+                    { key: 'COHORT_SECTIONS', label: 'Sections / Students' },
+                    { key: 'ORG', label: 'Entire Org' },
+                    { key: 'DEPARTMENT', label: 'Department' },
+                    { key: 'CLASS', label: 'Programme / Class' },
+                    { key: 'SEMESTER', label: 'Semester' }
+                  ].map(m => (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => {
+                        setPreviewCount(null);
+                        setAssignmentForm({ ...assignmentForm, scopeMode: m.key });
+                      }}
+                      className={`px-2 py-1.5 rounded-lg border font-semibold transition-all ${
+                        assignmentForm.scopeMode === m.key
+                          ? 'bg-[#8B5CF6]/20 border-[#8B5CF6] text-white'
+                          : 'bg-[#0E1626] border-[#1F304E] text-[#94A3B8] hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Hierarchical Filters when Department / Class / Semester chosen */}
+                {['DEPARTMENT', 'CLASS', 'SEMESTER'].includes(assignmentForm.scopeMode) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                    <select
+                      value={assignmentForm.departmentId}
+                      onChange={(e) => setAssignmentForm({ ...assignmentForm, departmentId: e.target.value, classId: '' })}
+                      className="bg-[#0E1626] border border-[#1F304E] rounded-lg px-2.5 py-2 text-white"
+                    >
+                      <option value="">All Departments</option>
+                      {instStructure.departments.map(d => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                    </select>
+                    {['CLASS', 'SEMESTER'].includes(assignmentForm.scopeMode) && (
+                      <select
+                        value={assignmentForm.classId}
+                        onChange={(e) => setAssignmentForm({ ...assignmentForm, classId: e.target.value })}
+                        className="bg-[#0E1626] border border-[#1F304E] rounded-lg px-2.5 py-2 text-white"
+                      >
+                        <option value="">All Classes / Programmes</option>
+                        {instStructure.classes
+                          .filter(c => !assignmentForm.departmentId || c.department_id === assignmentForm.departmentId)
+                          .map(c => (
+                            <option key={c.id} value={c.id}>{c.name}</option>
+                          ))}
+                      </select>
+                    )}
+                    {assignmentForm.scopeMode === 'SEMESTER' && (
+                      <input
+                        type="number"
+                        min="1"
+                        max="12"
+                        placeholder="Semester (e.g. 5)"
+                        value={assignmentForm.semester}
+                        onChange={(e) => setAssignmentForm({ ...assignmentForm, semester: e.target.value })}
+                        className="bg-[#0E1626] border border-[#1F304E] rounded-lg px-2.5 py-2 text-white"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {publishedInviteCode && (
+                  <div className="p-3 rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <p className="font-bold text-[#34D399]">Assignment Published! Share Invite Link:</p>
+                      <p className="font-mono text-white text-[11px] select-all">
+                        {`${window.location.origin}/join/${publishedInviteCode}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(`${window.location.origin}/join/${publishedInviteCode}`);
+                        setAssignmentModalQuiz(null);
+                      }}
+                      className="btn-emerald-primary text-xs py-1.5 px-3 font-bold"
+                    >
+                      Copy &amp; Close
+                    </button>
+                  </div>
+                )}
 
                 {/* College Course & Section Searchable Dropdown */}
                 <div className="space-y-1.5 relative">

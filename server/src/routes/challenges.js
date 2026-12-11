@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../database');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requirePermission, normalizeRole } = require('../middleware/auth');
 const { createNotification } = require('../services/notificationService');
 
 const router = express.Router();
@@ -126,11 +126,12 @@ router.get('/my', authenticateToken, async (req, res, next) => {
 // -------------------------------------------------------------
 // 3. GET /api/v1/challenges/teacher - Challenges for teacher's authored quizzes
 // -------------------------------------------------------------
-router.get('/teacher', authenticateToken, async (req, res, next) => {
+router.get('/teacher', authenticateToken, requirePermission('challenge:resolve'), async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const userRole = (req.user.role || '').toUpperCase();
-    const isSuperAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userRole === 'ORG_ADMIN';
+    const role = normalizeRole(req.user.role);
+    const isSuperAdmin = role === 'SUPER_ADMIN';
+    const isOrgAdmin = role === 'ORG_ADMIN';
 
     let sql = `
       SELECT 
@@ -144,12 +145,20 @@ router.get('/teacher', authenticateToken, async (req, res, next) => {
         qu.marks as question_marks
       FROM question_challenges c
       JOIN quizzes q ON c.quiz_id = q.id
+      JOIN users cu ON q.creator_id = cu.id
       JOIN users u ON c.student_id = u.id
       LEFT JOIN questions qu ON c.question_id = qu.id
     `;
 
     const params = [];
-    if (!isSuperAdmin) {
+    if (isOrgAdmin) {
+      const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [userId]);
+      if (!caller?.organization_id) {
+        return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Organization Admin account is not bound to an organization.' } });
+      }
+      sql += ` WHERE cu.organization_id = ?`;
+      params.push(caller.organization_id);
+    } else if (!isSuperAdmin) {
       sql += ` WHERE q.creator_id = ?`;
       params.push(userId);
     }
@@ -169,7 +178,7 @@ router.get('/teacher', authenticateToken, async (req, res, next) => {
 // -------------------------------------------------------------
 // 4. POST /api/v1/challenges/:id/resolve - Teacher accepts/rejects challenge & regrades ALL
 // -------------------------------------------------------------
-router.post('/:id/resolve', authenticateToken, async (req, res, next) => {
+router.post('/:id/resolve', authenticateToken, requirePermission('challenge:resolve'), async (req, res, next) => {
   try {
     const { id } = req.params;
     const {
@@ -188,11 +197,16 @@ router.post('/:id/resolve', authenticateToken, async (req, res, next) => {
       return res.status(404).json({ success: false, error: { message: 'Challenge not found' } });
     }
 
-    const quiz = await dbGet(`SELECT * FROM quizzes WHERE id = ?`, [challenge.quiz_id]);
+    const quiz = await dbGet(`SELECT q.*, u.organization_id as creator_org_id FROM quizzes q LEFT JOIN users u ON q.creator_id = u.id WHERE q.id = ?`, [challenge.quiz_id]);
     const question = await dbGet(`SELECT * FROM questions WHERE id = ?`, [challenge.question_id]);
 
-    const isTeacher = quiz && (quiz.creator_id === req.user.id || ['SUPER_ADMIN', 'ORG_ADMIN', 'ADMIN'].includes(req.user.role));
-    if (!isTeacher) {
+    const role = normalizeRole(req.user.role);
+    let canResolve = role === 'SUPER_ADMIN' || (quiz && quiz.creator_id === req.user.id);
+    if (!canResolve && role === 'ORG_ADMIN' && quiz) {
+      const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      canResolve = !!(caller?.organization_id && caller.organization_id === quiz.creator_org_id);
+    }
+    if (!canResolve) {
       return res.status(403).json({ success: false, error: { message: 'Forbidden: You cannot resolve this challenge' } });
     }
 

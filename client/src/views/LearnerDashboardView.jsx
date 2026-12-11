@@ -43,6 +43,29 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
   const [learnerTab, setLearnerTab] = useState('all'); // 'all' | 'self-paced' | 'live-battles' | 'assessments'
   const [liveHistory, setLiveHistory] = useState([]);
   const [assignedTests, setAssignedTests] = useState([]);
+  const [inviteBanner, setInviteBanner] = useState(null); // { assignment, error }
+
+  useEffect(() => {
+    const pendingCode = sessionStorage.getItem('quiz_pending_invite_code');
+    if (!pendingCode || !accessToken) return;
+    (async () => {
+      try {
+        const res = await fetch(`/api/v1/assignments/invite/${encodeURIComponent(pendingCode)}`, {
+          headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        const json = await res.json();
+        if (json.success) {
+          setInviteBanner({ assignment: json.data.assignment, error: null });
+        } else {
+          setInviteBanner({ assignment: null, error: json.error?.message || 'Access denied for this invitation.' });
+        }
+      } catch (e) {
+        setInviteBanner({ assignment: null, error: 'Failed to validate invitation link.' });
+      } finally {
+        sessionStorage.removeItem('quiz_pending_invite_code');
+      }
+    })();
+  }, [accessToken]);
   const [enrollment, setEnrollment] = useState(null);
 
   // Enrollment Request Modal & Dismissal State
@@ -384,6 +407,42 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
   return (
     <div className="w-full max-w-[1400px] mx-auto space-y-8 pb-16">
       
+      {inviteBanner && (
+        <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+          inviteBanner.error
+            ? 'bg-[#F43F5E]/10 border-[#F43F5E]/40 text-[#FB7185]'
+            : 'bg-[#10B981]/10 border-[#10B981]/40 text-white'
+        }`}>
+          {inviteBanner.error ? (
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <AlertCircle size={16} />
+              <span>{inviteBanner.error}</span>
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-[#34D399] uppercase tracking-wider">Assessment Invitation Verified</p>
+              <p className="text-sm font-bold">{inviteBanner.assignment.title} ({inviteBanner.assignment.quizTitle})</p>
+              <p className="text-[11px] text-[#94A3B8]">
+                Instructor: {inviteBanner.assignment.teacherName} • {inviteBanner.assignment.timeLimitSec > 0 ? `${Math.round(inviteBanner.assignment.timeLimitSec / 60)} min` : 'Untimed'}
+              </p>
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            {inviteBanner.assignment && (
+              <button
+                onClick={() => onStartAttempt && onStartAttempt(inviteBanner.assignment.quizId)}
+                className="btn-emerald-primary text-xs py-2 px-4 font-bold"
+              >
+                Start Assessment
+              </button>
+            )}
+            <button onClick={() => setInviteBanner(null)} className="text-[#94A3B8] hover:text-white p-1">
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Header & Quick Actions */}
       <div className="pb-6 border-b border-[#1E2D4A] flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div>

@@ -23,6 +23,7 @@ import {
 
 export default function SuperAdminView({ setActiveRoute }) {
   const { accessToken, user } = useAuth();
+  const isSuperAdmin = ['SUPER_ADMIN', 'ADMIN'].includes((user?.role || '').toUpperCase());
   const [adminTab, setAdminTab] = useState('users'); // 'users' | 'institution' | 'approvals'
   const [users, setUsers] = useState([]);
   const [stats, setStats] = useState(null);
@@ -32,6 +33,46 @@ export default function SuperAdminView({ setActiveRoute }) {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
   const [actionMessage, setActionMessage] = useState('');
+  const [permModalUser, setPermModalUser] = useState(null);
+  const [permDraft, setPermDraft] = useState([]);
+  const [permSaving, setPermSaving] = useState(false);
+
+  const DELEGATABLE_PERMS = [
+    { key: 'enrollment:approve', label: 'Approve Enrollments (HOD / Coordinator)' },
+    { key: 'challenge:resolve', label: 'Resolve Question Challenges (TA / Support)' },
+    { key: 'live:host', label: 'Host & Proctor Live Sessions (Proctor / TA)' },
+    { key: 'analytics:org_view', label: 'View Org / Dept Analytics (HOD / Lead)' },
+    { key: 'quiz:create', label: 'Create Quizzes' },
+    { key: 'quiz:edit', label: 'Edit Quizzes' },
+    { key: 'quiz:publish', label: 'Publish Quizzes' },
+    { key: 'question_bank:manage', label: 'Manage Question Bank' },
+    { key: 'assignment:create', label: 'Create Assignments' }
+  ];
+
+  const handleSavePermissions = async () => {
+    if (!permModalUser) return;
+    setPermSaving(true);
+    try {
+      const res = await fetch(`/api/v1/users/${permModalUser.id}/permissions`, {
+        method: 'PATCH',
+        headers: { 'Authorization': `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ permissions: permDraft })
+      });
+      const json = await res.json();
+      if (json.success) {
+        setActionMessage(`Updated delegated permissions for ${permModalUser.name}.`);
+        setTimeout(() => setActionMessage(''), 3500);
+        setPermModalUser(null);
+        fetchAdminData();
+      } else {
+        alert(json.error?.message || 'Failed to update permissions');
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setPermSaving(false);
+    }
+  };
 
   // Approvals State (Teachers, Students, and Faculty Transfers)
   const [pendingTeachers, setPendingTeachers] = useState([]);
@@ -151,13 +192,15 @@ export default function SuperAdminView({ setActiveRoute }) {
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      // 1. Fetch platform analytics
-      const statsRes = await fetch('/api/v1/analytics/admin', {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      const statsData = await statsRes.json();
-      if (statsData.success) {
-        setStats(statsData.data);
+      // 1. Fetch platform analytics (SUPER_ADMIN only)
+      if (isSuperAdmin) {
+        const statsRes = await fetch('/api/v1/analytics/admin', {
+          headers: { 'Authorization': `Bearer ${accessToken}` }
+        });
+        const statsData = await statsRes.json();
+        if (statsData.success) {
+          setStats(statsData.data);
+        }
       }
 
       // 2. Fetch users list
@@ -562,22 +605,24 @@ export default function SuperAdminView({ setActiveRoute }) {
           }`}
         >
           <Users size={16} />
-          User Accounts & Global Roles
+          {isSuperAdmin ? 'User Accounts & Global Roles' : 'Organization Users'}
         </button>
-                <button
-          onClick={() => {
-            setAdminTab('colleges');
-            fetchColleges();
-          }}
-          className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-2 ${
-            adminTab === 'colleges'
-              ? 'border-[#38BDF8] text-[#38BDF8] bg-[#38BDF8]/10'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <Building size={16} />
-          Colleges &amp; Universities ({colleges.length})
-        </button>
+        {isSuperAdmin && (
+          <button
+            onClick={() => {
+              setAdminTab('colleges');
+              fetchColleges();
+            }}
+            className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-2 ${
+              adminTab === 'colleges'
+                ? 'border-[#38BDF8] text-[#38BDF8] bg-[#38BDF8]/10'
+                : 'border-transparent text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            <Building size={16} />
+            Colleges &amp; Universities ({colleges.length})
+          </button>
+        )}
         <button
           onClick={() => setAdminTab('institution')}
           className={`px-4 py-2.5 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-2 ${
@@ -612,7 +657,7 @@ export default function SuperAdminView({ setActiveRoute }) {
 
       
       {/* COLLEGES & UNIVERSITIES MANAGEMENT TAB */}
-      {adminTab === 'colleges' && (
+      {isSuperAdmin && adminTab === 'colleges' && (
         <div className="space-y-6 animate-fadeIn">
           {/* Top Banner & Quick Metrics */}
           <div className="dashboard-card p-6 bg-gradient-to-r from-[#0F172A] via-[#111F36] to-[#0D1B2A] border border-[#1E2E4A] flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -831,7 +876,7 @@ export default function SuperAdminView({ setActiveRoute }) {
                       <td className="py-3 px-4">
                         <select
                           value={u.role}
-                          disabled={isSelf}
+                          disabled={isSelf || !isSuperAdmin}
                           onChange={(e) => handleUpdateRole(u.id, e.target.value)}
                           className={`text-xs font-bold py-1 px-2.5 rounded-lg border bg-[#121D32] cursor-pointer ${
                             u.role === 'SUPER_ADMIN' || u.role === 'ADMIN'
@@ -865,15 +910,29 @@ export default function SuperAdminView({ setActiveRoute }) {
                       </td>
 
                       <td className="py-3 px-4 text-right">
-                        {!isSelf && (
-                          <button
-                            onClick={() => handleDeleteUser(u.id, u.email)}
-                            className="p-1.5 rounded-lg bg-[#121D32] hover:bg-[#F43F5E]/20 text-[#64748B] hover:text-[#F43F5E] transition-colors"
-                            title="Delete user account"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
+                        <div className="inline-flex items-center gap-1.5">
+                          {['STUDENT', 'TEACHER'].includes((u.role || '').toUpperCase()) && (
+                            <button
+                              onClick={() => {
+                                setPermModalUser(u);
+                                setPermDraft(Array.isArray(u.permissions) ? u.permissions : []);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-[#121D32] hover:bg-[#38BDF8]/20 text-[#94A3B8] hover:text-[#38BDF8] text-[11px] font-semibold transition-colors"
+                              title="Delegate HOD / TA / Proctor permissions"
+                            >
+                              Permissions
+                            </button>
+                          )}
+                          {!isSelf && isSuperAdmin && (
+                            <button
+                              onClick={() => handleDeleteUser(u.id, u.email)}
+                              className="p-1.5 rounded-lg bg-[#121D32] hover:bg-[#F43F5E]/20 text-[#64748B] hover:text-[#F43F5E] transition-colors"
+                              title="Delete user account"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1881,6 +1940,47 @@ export default function SuperAdminView({ setActiveRoute }) {
                 <button type="submit" className="btn-primary text-xs py-2 px-5 font-bold">Create</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELEGATED PERMISSIONS MODAL */}
+      {permModalUser && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#0E1626] border border-[#1B2A44] rounded-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-white">Delegate Capabilities</h3>
+                <p className="text-xs text-[#94A3B8]">{permModalUser.name} ({permModalUser.role})</p>
+              </div>
+              <button onClick={() => setPermModalUser(null)} className="text-[#64748B] hover:text-white">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {DELEGATABLE_PERMS.map(p => {
+                const checked = permDraft.includes(p.key);
+                return (
+                  <label key={p.key} className="flex items-center gap-2.5 p-2 rounded-lg bg-[#0B111D] border border-[#1B2A44] cursor-pointer text-xs text-white">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        setPermDraft(prev => e.target.checked ? [...prev, p.key] : prev.filter(x => x !== p.key));
+                      }}
+                      className="rounded bg-[#121D32]"
+                    />
+                    <span>{p.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setPermModalUser(null)} className="btn-secondary text-xs py-2 px-4">Cancel</button>
+              <button type="button" disabled={permSaving} onClick={handleSavePermissions} className="btn-emerald-primary text-xs py-2 px-4 font-bold">
+                {permSaving ? 'Saving...' : 'Save Permissions'}
+              </button>
+            </div>
           </div>
         </div>
       )}

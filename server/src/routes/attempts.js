@@ -54,6 +54,140 @@ function shuffleArray(array) {
 }
 
 /**
+ * Shuffles questions while keeping pinned questions (allow_shuffle === 0) at their fixed indices.
+ */
+function shuffleQuestionsRespectingPins(questions) {
+  const result = new Array(questions.length);
+  const movable = [];
+  const movableIndices = [];
+
+  questions.forEach((q, idx) => {
+    if (q.allow_shuffle === 0) {
+      result[idx] = q;
+    } else {
+      movable.push(q);
+      movableIndices.push(idx);
+    }
+  });
+
+  const shuffledMovable = shuffleArray(movable);
+  movableIndices.forEach((targetIdx, i) => {
+    result[targetIdx] = shuffledMovable[i];
+  });
+  return result;
+}
+
+/**
+ * Determines whether options for a question are safe to shuffle.
+ */
+function shouldShuffleOptions(quiz, question) {
+  if (!quiz.shuffle_options) return false;
+  if (question.shuffle_options_override === 0) return false;
+  if (question.question_type === 'TRUE_FALSE') return false;
+
+  const opts = question.options || [];
+  const anchorRegex = /\b(both\s+a\s+and\s+b|all\s+of\s+the\s+above|none\s+of\s+the\s+above|both\s+of\s+the\s+above)\b/i;
+  if (opts.some(o => anchorRegex.test(String(o.option_text || '')))) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Checks if results are visible to a student based on quiz result_visibility policy.
+ */
+function areResultsReleased(quiz, requesterRole) {
+  const role = (requesterRole || '').toUpperCase();
+  if (['TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role)) {
+    return true;
+  }
+  const vis = (quiz?.result_visibility || 'IMMEDIATE').toUpperCase();
+  if (vis === 'IMMEDIATE') return true;
+  if (vis === 'AFTER_DEADLINE') {
+    return !quiz.end_at || new Date() >= new Date(quiz.end_at);
+  }
+  if (vis === 'MANUAL_PUBLISH') {
+    return !!quiz.results_published_at;
+  }
+  return true;
+}
+
+/**
+ * Resolves optional balanced Question Bank pool rules into attempt questions.
+ */
+async function resolveQuestionPoolForQuiz(quiz, fallbackQuestions) {
+  if (!quiz.question_pool_rules) return { questions: fallbackQuestions, poolSnapshot: null };
+  let rules;
+  try {
+    rules = typeof quiz.question_pool_rules === 'string'
+      ? JSON.parse(quiz.question_pool_rules)
+      : quiz.question_pool_rules;
+  } catch {
+    return { questions: fallbackQuestions, poolSnapshot: null };
+  }
+  if (!rules || (!rules.easy && !rules.medium && !rules.hard)) {
+    return { questions: fallbackQuestions, poolSnapshot: null };
+  }
+
+  const category = rules.category || quiz.category;
+  const targets = [
+    { difficulty: 'EASY', count: Math.max(0, parseInt(rules.easy) || 0) },
+    { difficulty: 'MEDIUM', count: Math.max(0, parseInt(rules.medium) || 0) },
+    { difficulty: 'HARD', count: Math.max(0, parseInt(rules.hard) || 0) }
+  ];
+
+  const selected = [];
+  for (const t of targets) {
+    if (t.count <= 0) continue;
+    const bankRows = await dbAll(
+      `SELECT * FROM question_bank WHERE category = ? AND difficulty = ? AND creator_id = ?`,
+      [category, t.difficulty, quiz.creator_id]
+    );
+    const picked = shuffleArray(bankRows).slice(0, t.count);
+    for (const row of picked) {
+      let opts = [];
+      try { opts = JSON.parse(row.options_data || '[]'); } catch {}
+      const normalizedOpts = opts.map((o, idx) => ({
+        id: o.id || `${row.id}-opt-${idx}`,
+        option_key: o.option_key || String.fromCharCode(65 + idx),
+        option_text: o.option_text || '',
+        is_correct: o.is_correct ? 1 : 0,
+        sort_order: idx
+      }));
+      let ansList = [];
+      if (['FILL_BLANK', 'SHORT_ANSWER', 'NUMERICAL'].includes(row.question_type)) {
+        try {
+          const settings = JSON.parse(row.settings || '{}');
+          if (settings.expected_answer !== undefined) {
+            ansList = [{ accepted_text: String(settings.expected_answer), tolerance: settings.tolerance || 0, case_sensitive: settings.case_sensitive ? 1 : 0 }];
+          }
+        } catch {}
+      }
+      selected.push({
+        id: row.id,
+        quiz_id: quiz.id,
+        question_text: row.question_text || row.title,
+        question_type: row.question_type,
+        marks: Number(row.marks) || 1,
+        time_limit_sec: 30,
+        explanation: row.explanation || '',
+        sort_order: selected.length,
+        settings: row.settings || '{}',
+        topic: row.category,
+        allow_shuffle: 1,
+        options: normalizedOpts,
+        answers: ansList
+      });
+    }
+  }
+
+  if (selected.length === 0) {
+    return { questions: fallbackQuestions, poolSnapshot: null };
+  }
+  return { questions: selected, poolSnapshot: selected };
+}
+
+/**
  * Reconstructs exact presented order of questions and options using persisted IDs
  */
 function applyOrderToQuestions(questions, displayedQuestionOrder, displayedOptionOrder) {
@@ -201,6 +335,22 @@ router.post('/start', authenticateToken, async (req, res, next) => {
       });
     }
 
+    // 1b. Enforce quiz availability window (start_at / end_at / late_due_date)
+    const now = new Date();
+    if (quiz.start_at && now < new Date(quiz.start_at)) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_QUIZ_NOT_STARTED', message: `This quiz opens at ${new Date(quiz.start_at).toISOString()}.` }
+      });
+    }
+    const effectiveHardDeadline = quiz.late_due_date || quiz.end_at;
+    if (effectiveHardDeadline && now > new Date(effectiveHardDeadline)) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_QUIZ_EXPIRED', message: 'The availability window for this quiz has closed.' }
+      });
+    }
+
     // 2. Check for an existing in-progress attempt to resume
     const existingAttempt = await dbGet(
       `SELECT * FROM quiz_attempts WHERE quiz_id = ? AND user_id = ? AND status = 'IN_PROGRESS' ORDER BY started_at DESC LIMIT 1`,
@@ -213,7 +363,16 @@ router.post('/start', authenticateToken, async (req, res, next) => {
         await dbRun(`UPDATE quiz_attempts SET status = 'EXPIRED' WHERE id = ?`, [existingAttempt.id]);
       } else {
         // Return existing in-progress attempt
-        const { questions } = await getQuizVersionQuestions(quizId, existingAttempt.quiz_version);
+        let questions;
+        if (existingAttempt.pool_snapshot) {
+          try {
+            questions = JSON.parse(existingAttempt.pool_snapshot);
+          } catch {
+            ({ questions } = await getQuizVersionQuestions(quizId, existingAttempt.quiz_version));
+          }
+        } else {
+          ({ questions } = await getQuizVersionQuestions(quizId, existingAttempt.quiz_version));
+        }
         const orderedResumedQuestions = applyOrderToQuestions(
           questions,
           existingAttempt.displayed_question_order,
@@ -269,7 +428,7 @@ router.post('/start', authenticateToken, async (req, res, next) => {
       }
     }
 
-    // 3. Check max attempts: default is 1 attempt unless configured otherwise (0 = unlimited)
+    // 3. Check max attempts & cooldown: default is 1 attempt unless configured otherwise (0 = unlimited)
     const effectiveQuizMax = (quiz.max_attempts !== null && quiz.max_attempts !== undefined) ? quiz.max_attempts : 1;
     if (effectiveQuizMax > 0) {
       const attemptsCountRow = await dbGet(
@@ -284,6 +443,26 @@ router.post('/start', authenticateToken, async (req, res, next) => {
             message: `You have reached the maximum allowed attempts (${effectiveQuizMax}) for this quiz.`
           }
         });
+      }
+    }
+
+    if (quiz.attempt_cooldown_sec && quiz.attempt_cooldown_sec > 0) {
+      const lastAttempt = await dbGet(
+        `SELECT submitted_at FROM quiz_attempts WHERE quiz_id = ? AND user_id = ? AND status = 'COMPLETED' ORDER BY submitted_at DESC LIMIT 1`,
+        [quizId, userId]
+      );
+      if (lastAttempt?.submitted_at) {
+        const elapsedSec = (Date.now() - new Date(lastAttempt.submitted_at).getTime()) / 1000;
+        if (elapsedSec < quiz.attempt_cooldown_sec) {
+          const waitSec = Math.ceil(quiz.attempt_cooldown_sec - elapsedSec);
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: 'ERR_ATTEMPT_COOLDOWN',
+              message: `Please wait ${waitSec}s before starting another attempt.`
+            }
+          });
+        }
       }
     }
 
@@ -368,19 +547,26 @@ router.post('/start', authenticateToken, async (req, res, next) => {
 
     const attemptId = generateUUID();
 
-    // 1. Shuffle questions if quiz settings dictate (using Fisher-Yates)
-    let orderedQuestions = [...questions];
+    // 0. Resolve optional Question Bank pool rules (if configured)
+    const { questions: resolvedQuestions, poolSnapshot } = await resolveQuestionPoolForQuiz(quiz, questions);
+    const effectiveTotalQuestions = resolvedQuestions.length;
+    const effectiveMaxScore = poolSnapshot
+      ? resolvedQuestions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0)
+      : maxScore;
+
+    // 1. Shuffle questions safely (respecting allow_shuffle === 0 pins)
+    let orderedQuestions = [...resolvedQuestions];
     if (quiz.shuffle_questions) {
-      orderedQuestions = shuffleArray(orderedQuestions);
+      orderedQuestions = shuffleQuestionsRespectingPins(orderedQuestions);
     }
     const displayedQuestionOrder = orderedQuestions.map(q => q.id);
 
-    // 2. Shuffle options per question if quiz settings dictate (using Fisher-Yates with stable IDs)
+    // 2. Shuffle options safely per question
     const displayedOptionOrder = {};
     orderedQuestions = orderedQuestions.map(q => {
       if (Array.isArray(q.options) && q.options.length > 0) {
         let opts = [...q.options];
-        if (quiz.shuffle_options) {
+        if (shouldShuffleOptions(quiz, q)) {
           opts = shuffleArray(opts);
         }
         displayedOptionOrder[q.id] = opts.map(o => o.id);
@@ -393,22 +579,23 @@ router.post('/start', authenticateToken, async (req, res, next) => {
       `INSERT INTO quiz_attempts (
         id, quiz_id, quiz_version, user_id, status, score, max_score, 
         total_questions, time_limit_sec, started_at, expires_at,
-        assignment_id, recipient_id, displayed_question_order, displayed_option_order, flagged_question_ids
-      ) VALUES (?, ?, ?, ?, 'IN_PROGRESS', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]')`,
+        assignment_id, recipient_id, displayed_question_order, displayed_option_order, flagged_question_ids, pool_snapshot
+      ) VALUES (?, ?, ?, ?, 'IN_PROGRESS', 0.0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)`,
       [
         attemptId,
         quizId,
         currentVersion,
         userId,
-        maxScore,
-        totalQuestions,
+        effectiveMaxScore,
+        effectiveTotalQuestions,
         quizTimeLimit,
         startedAt.toISOString(),
         expiresAt ? expiresAt.toISOString() : null,
         assignmentRecip?.assignment_id || null,
         assignmentRecip?.id || null,
         JSON.stringify(displayedQuestionOrder),
-        JSON.stringify(displayedOptionOrder)
+        JSON.stringify(displayedOptionOrder),
+        poolSnapshot ? JSON.stringify(poolSnapshot) : null
       ]
     );
 
@@ -593,6 +780,55 @@ router.get('/quiz/:quizId', authenticateToken, requireRole('TEACHER', 'CREATOR',
         }
       }
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 2c. GET /api/v1/attempts/pending-evaluations - Examiner Queue
+// -------------------------------------------------------------
+router.get('/pending-evaluations', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+  try {
+    const role = (req.user.role || '').toUpperCase();
+    const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN';
+    const isOrgAdmin = role === 'ORG_ADMIN';
+
+    let whereClause = `aa.evaluation_status = 'PENDING_REVIEW' AND qa.status = 'COMPLETED'`;
+    const params = [];
+
+    if (isOrgAdmin) {
+      const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      if (!caller?.organization_id) {
+        return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Organization Admin account is not bound to an organization.' } });
+      }
+      whereClause += ` AND cu.organization_id = ?`;
+      params.push(caller.organization_id);
+    } else if (!isSuperAdmin) {
+      whereClause += ` AND q.creator_id = ?`;
+      params.push(req.user.id);
+    }
+
+    const rows = await dbAll(`
+      SELECT
+        aa.id AS answer_id, aa.attempt_id, aa.question_id, aa.user_answer, aa.max_marks,
+        aa.earned_score, aa.manual_score, aa.evaluator_feedback, aa.evaluation_status,
+        qa.quiz_id, qa.submitted_at,
+        q.title AS quiz_title,
+        qu.question_text, qu.question_type,
+        su.name AS student_name, su.email AS student_email
+      FROM attempt_answers aa
+      JOIN quiz_attempts qa ON aa.attempt_id = qa.id
+      JOIN quizzes q ON qa.quiz_id = q.id
+      JOIN users cu ON q.creator_id = cu.id
+      JOIN users su ON qa.user_id = su.id
+      LEFT JOIN questions qu ON aa.question_id = qu.id
+      WHERE ${whereClause}
+      ORDER BY qa.submitted_at ASC
+      LIMIT 100
+    `, params);
+
+    res.json({ success: true, data: { pendingEvaluations: rows } });
   } catch (err) {
     next(err);
   }
@@ -842,23 +1078,24 @@ router.put('/:id/answers', authenticateToken, async (req, res, next) => {
       const serializedAnswer = typeof item.answer === 'object'
         ? JSON.stringify(item.answer)
         : String(item.answer ?? '');
+      const timeSpentSec = Math.max(0, parseInt(item.timeSpentSec ?? item.time_spent_sec) || 0);
 
       // Upsert answer
       const existing = await dbGet(
-        `SELECT id FROM attempt_answers WHERE attempt_id = ? AND question_id = ?`,
+        `SELECT id, time_spent_sec FROM attempt_answers WHERE attempt_id = ? AND question_id = ?`,
         [id, questionId]
       );
 
       if (existing) {
         await dbRun(
-          `UPDATE attempt_answers SET user_answer = ?, saved_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          [serializedAnswer, existing.id]
+          `UPDATE attempt_answers SET user_answer = ?, time_spent_sec = CASE WHEN ? > 0 THEN ? ELSE time_spent_sec END, saved_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          [serializedAnswer, timeSpentSec, timeSpentSec, existing.id]
         );
       } else {
         await dbRun(
-          `INSERT INTO attempt_answers (id, attempt_id, question_id, question_type, user_answer)
-           VALUES (?, ?, ?, 'UNKNOWN', ?)`,
-          [generateUUID(), id, questionId, serializedAnswer]
+          `INSERT INTO attempt_answers (id, attempt_id, question_id, question_type, user_answer, time_spent_sec)
+           VALUES (?, ?, ?, 'UNKNOWN', ?, ?)`,
+          [generateUUID(), id, questionId, serializedAnswer, timeSpentSec]
         );
       }
     }
@@ -936,7 +1173,16 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
 
     // Fetch snapshot questions and quiz details
     const quiz = await dbGet(`SELECT * FROM quizzes WHERE id = ?`, [attempt.quiz_id]);
-    const { questions } = await getQuizVersionQuestions(attempt.quiz_id, attempt.quiz_version);
+    let questions;
+    if (attempt.pool_snapshot) {
+      try {
+        questions = JSON.parse(attempt.pool_snapshot);
+      } catch {
+        ({ questions } = await getQuizVersionQuestions(attempt.quiz_id, attempt.quiz_version));
+      }
+    } else {
+      ({ questions } = await getQuizVersionQuestions(attempt.quiz_id, attempt.quiz_version));
+    }
 
     // Fetch all saved user answers
     const userAnswers = await dbAll(`SELECT * FROM attempt_answers WHERE attempt_id = ?`, [id]);
@@ -964,15 +1210,19 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
       const hasAnswer = rawUserAns !== undefined && rawUserAns !== null && String(rawUserAns).trim() !== '';
 
       const evalResult = evaluateQuestionAnswer(q, rawUserAns);
-      const isCorrect = evalResult.isCorrect;
-      const earnedScore = evalResult.earnedScore;
-      const notes = evalResult.notes;
+      const isOpenDescriptive = q.question_type === 'SHORT_ANSWER' && (!q.answers || q.answers.length === 0);
+      const isPendingReview = isOpenDescriptive && hasAnswer;
+
+      const isCorrect = isPendingReview ? 0 : evalResult.isCorrect;
+      const earnedScore = isPendingReview ? 0 : evalResult.earnedScore;
+      const notes = isPendingReview ? 'Pending manual examiner evaluation' : evalResult.notes;
+      const evalStatus = isPendingReview ? 'PENDING_REVIEW' : 'AUTO_GRADED';
       const correctAnswerDisplay = evalResult.correctAnswerDisplay;
       const displayUserAnswer = evalResult.userAnswerDisplay;
 
       if (!hasAnswer) {
         unansweredCount++;
-      } else {
+      } else if (!isPendingReview) {
         if (isCorrect === 1) {
           correctCount++;
         } else {
@@ -990,22 +1240,23 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
             is_correct = ?, 
             earned_score = ?, 
             max_marks = ?, 
-            is_evaluated = 1, 
+            is_evaluated = ?, 
+            evaluation_status = ?,
             evaluation_notes = ?
            WHERE id = ?`,
-          [q.question_type, isCorrect, earnedScore, qMarks, notes, userAnsObj.id]
+          [q.question_type, isCorrect, earnedScore, qMarks, isPendingReview ? 0 : 1, evalStatus, notes, userAnsObj.id]
         );
       } else {
         await dbRun(
           `INSERT INTO attempt_answers (
-            id, attempt_id, question_id, question_type, user_answer, is_correct, earned_score, max_marks, is_evaluated, evaluation_notes
-          ) VALUES (?, ?, ?, ?, '', ?, ?, ?, 1, ?)`,
-          [generateUUID(), id, q.id, q.question_type, isCorrect, earnedScore, qMarks, notes]
+            id, attempt_id, question_id, question_type, user_answer, is_correct, earned_score, max_marks, is_evaluated, evaluation_status, evaluation_notes
+          ) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)`,
+          [generateUUID(), id, q.id, q.question_type, isCorrect, earnedScore, qMarks, isPendingReview ? 0 : 1, evalStatus, notes]
         );
       }
 
-      // If answered incorrectly, record in Mistake Notebook
-      if (isCorrect === 0 && hasAnswer) {
+      // If answered incorrectly (and not pending manual review), record in Mistake Notebook
+      if (!isPendingReview && isCorrect === 0 && hasAnswer) {
         mistakesToRecord.push({
           userId,
           attemptId: id,
@@ -1190,7 +1441,16 @@ router.get('/:id/summary', authenticateToken, async (req, res, next) => {
     }
 
     const quiz = await dbGet(`SELECT * FROM quizzes WHERE id = ?`, [attempt.quiz_id]);
-    const { questions } = await getQuizVersionQuestions(attempt.quiz_id, attempt.quiz_version);
+    let questions;
+    if (attempt.pool_snapshot) {
+      try {
+        questions = JSON.parse(attempt.pool_snapshot);
+      } catch {
+        ({ questions } = await getQuizVersionQuestions(attempt.quiz_id, attempt.quiz_version));
+      }
+    } else {
+      ({ questions } = await getQuizVersionQuestions(attempt.quiz_id, attempt.quiz_version));
+    }
     const orderedQuestions = applyOrderToQuestions(
       questions,
       attempt.displayed_question_order,
@@ -1203,8 +1463,9 @@ router.get('/:id/summary', authenticateToken, async (req, res, next) => {
       answerMap[a.question_id] = a;
     });
 
+    const resultsPublished = areResultsReleased(quiz, req.user.role);
     const showExplanations = quiz?.show_explanations || 'AFTER_SUBMIT';
-    const canSeeExplanations = (quiz?.show_correct_answers !== 0) && (showExplanations === 'ALWAYS' || showExplanations === 'AFTER_SUBMIT');
+    const canSeeExplanations = resultsPublished && (quiz?.show_correct_answers !== 0) && (showExplanations === 'ALWAYS' || showExplanations === 'AFTER_SUBMIT');
 
     const reviewQuestions = orderedQuestions.map(q => {
       const userAns = answerMap[q.id];
@@ -1217,8 +1478,10 @@ router.get('/:id/summary', authenticateToken, async (req, res, next) => {
         question_text: q.question_text,
         question_type: q.question_type,
         marks: q.marks,
-        earned_score: earnedScore,
-        is_correct: isCorrect,
+        earned_score: resultsPublished ? earnedScore : null,
+        is_correct: resultsPublished ? isCorrect : null,
+        evaluation_status: userAns?.evaluation_status || 'AUTO_GRADED',
+        evaluator_feedback: resultsPublished ? (userAns?.evaluator_feedback || '') : '',
         user_answer: rawUserAns,
         unanswered: !rawUserAns
       };
@@ -1243,16 +1506,18 @@ router.get('/:id/summary', authenticateToken, async (req, res, next) => {
     res.json({
       success: true,
       data: {
+        resultsPublished,
+        resultVisibility: quiz?.result_visibility || 'IMMEDIATE',
         attempt: {
           id: attempt.id,
           quizId: attempt.quiz_id,
           status: attempt.status,
-          score: attempt.score,
+          score: resultsPublished ? attempt.score : null,
           maxScore: attempt.max_score,
-          scorePercentage: attempt.score_percentage,
-          isPassed: attempt.is_passed === 1,
+          scorePercentage: resultsPublished ? attempt.score_percentage : null,
+          isPassed: resultsPublished ? attempt.is_passed === 1 : null,
           totalQuestions: attempt.total_questions,
-          correctAnswers: attempt.correct_answers,
+          correctAnswers: resultsPublished ? attempt.correct_answers : null,
           incorrectAnswers: attempt.incorrect_answers,
           unansweredCount: attempt.unanswered_count,
           timeTakenSec: attempt.time_taken_sec,
@@ -1344,6 +1609,98 @@ router.put('/:id/flag', authenticateToken, async (req, res, next) => {
 router.post('/:id/flag', authenticateToken, async (req, res, next) => {
   req.method = 'PUT';
   router.handle(req, res, next);
+});
+
+// -------------------------------------------------------------
+// 8. PATCH /api/v1/attempts/:attemptId/answers/:answerId/evaluate - Manual Descriptive Evaluation
+// -------------------------------------------------------------
+router.patch('/:attemptId/answers/:answerId/evaluate', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+  try {
+    const { attemptId, answerId } = req.params;
+    const { manualScore, feedback = '' } = req.body;
+
+    const attempt = await dbGet(`SELECT * FROM quiz_attempts WHERE id = ?`, [attemptId]);
+    if (!attempt) {
+      return res.status(404).json({ success: false, error: { code: 'ERR_NOT_FOUND', message: 'Attempt not found' } });
+    }
+
+    const quiz = await dbGet(`SELECT q.*, u.organization_id as creator_org_id FROM quizzes q LEFT JOIN users u ON q.creator_id = u.id WHERE q.id = ?`, [attempt.quiz_id]);
+    const role = (req.user.role || '').toUpperCase();
+    let authorized = ['SUPER_ADMIN', 'ADMIN'].includes(role) || (quiz && quiz.creator_id === req.user.id);
+    if (!authorized && role === 'ORG_ADMIN' && quiz) {
+      const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      authorized = !!(caller?.organization_id && caller.organization_id === quiz.creator_org_id);
+    }
+    if (!authorized) {
+      return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Not authorized to evaluate this attempt' } });
+    }
+
+    const ans = await dbGet(`SELECT * FROM attempt_answers WHERE id = ? AND attempt_id = ?`, [answerId, attemptId]);
+    if (!ans) {
+      return res.status(404).json({ success: false, error: { code: 'ERR_NOT_FOUND', message: 'Answer record not found' } });
+    }
+
+    const maxMarks = Number(ans.max_marks) || 1;
+    const numericScore = Number(manualScore);
+    if (Number.isNaN(numericScore) || numericScore < 0 || numericScore > maxMarks) {
+      return res.status(400).json({ success: false, error: { code: 'ERR_VALIDATION', message: `manualScore must be between 0 and ${maxMarks}` } });
+    }
+
+    const prevScore = Number(ans.earned_score) || 0;
+    const isCorrect = numericScore >= maxMarks * 0.5 ? 1 : 0;
+
+    await dbRun(
+      `UPDATE attempt_answers SET
+        manual_score = ?,
+        earned_score = ?,
+        is_correct = ?,
+        is_evaluated = 1,
+        evaluation_status = 'EVALUATED',
+        evaluator_feedback = ?,
+        evaluated_by = ?,
+        evaluated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [numericScore, numericScore, isCorrect, feedback, req.user.id, answerId]
+    );
+
+    const allAns = await dbAll(`SELECT earned_score, is_correct FROM attempt_answers WHERE attempt_id = ?`, [attemptId]);
+    const newTotalScore = allAns.reduce((sum, r) => sum + (Number(r.earned_score) || 0), 0);
+    const newCorrectCount = allAns.filter(r => r.is_correct === 1).length;
+    const maxScore = Number(attempt.max_score) || 1;
+    const newPercentage = Math.round((newTotalScore / maxScore) * 1000) / 10;
+    const passThreshold = Number(quiz?.passing_percentage) || 60;
+    const newIsPassed = newPercentage >= passThreshold ? 1 : 0;
+
+    await dbRun(
+      `UPDATE quiz_attempts SET score = ?, score_percentage = ?, correct_answers = ?, is_passed = ? WHERE id = ?`,
+      [newTotalScore, newPercentage, newCorrectCount, newIsPassed, attemptId]
+    );
+
+    if (attempt.recipient_id) {
+      await dbRun(
+        `UPDATE assignment_recipients SET score = ?, is_passed = ? WHERE id = ?`,
+        [newPercentage, newIsPassed, attempt.recipient_id]
+      );
+    }
+
+    await dbRun(
+      `INSERT INTO audit_logs (user_id, action, details) VALUES (?, 'ANSWER_EVALUATED', ?)`,
+      [req.user.id, `Evaluated answer ${answerId} on attempt ${attemptId}: score ${prevScore} -> ${numericScore}/${maxMarks}`]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        answerId,
+        manualScore: numericScore,
+        attemptScore: newTotalScore,
+        scorePercentage: newPercentage,
+        isPassed: newIsPassed === 1
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 module.exports = router;

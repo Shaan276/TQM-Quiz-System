@@ -1,9 +1,55 @@
 const express = require('express');
 const { dbGet, dbAll } = require('../database');
-const { authenticateToken, requireRole } = require('../middleware/auth');
+const { authenticateToken, requireRole, normalizeRole } = require('../middleware/auth');
 const { formatCorrectAnswer } = require('../services/scoringEngine');
 
 const router = express.Router();
+
+/**
+ * Helper: Resolve organization ID for ORG_ADMIN (throws 403 if unbound).
+ * Returns null for SUPER_ADMIN (platform-wide scope).
+ */
+async function resolveAdminOrgId(req) {
+  const role = normalizeRole(req.user.role);
+  if (role === 'SUPER_ADMIN') return null;
+  if (role === 'ORG_ADMIN') {
+    const user = req.user.organization_id
+      ? { organization_id: req.user.organization_id }
+      : await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+    if (!user?.organization_id) {
+      const err = new Error('Organization Admin account is not bound to an organization.');
+      err.status = 403;
+      throw err;
+    }
+    return user.organization_id;
+  }
+  return null;
+}
+
+/**
+ * Helper: Fetch quizzes accessible to TEACHER, ORG_ADMIN (org-scoped), or SUPER_ADMIN (all).
+ */
+async function getScopedQuizzesForActor(req, columns = 'q.id') {
+  const role = normalizeRole(req.user.role);
+  if (role === 'SUPER_ADMIN') {
+    return dbAll(`SELECT ${columns} FROM quizzes q WHERE q.status != 'ARCHIVED' ORDER BY q.title ASC`);
+  }
+  if (role === 'ORG_ADMIN') {
+    const orgId = await resolveAdminOrgId(req);
+    return dbAll(
+      `SELECT ${columns} FROM quizzes q JOIN users u ON q.creator_id = u.id WHERE u.organization_id = ? AND q.status != 'ARCHIVED' ORDER BY q.title ASC`,
+      [orgId]
+    );
+  }
+  return dbAll(
+    `SELECT DISTINCT ${columns}
+     FROM quizzes q
+     LEFT JOIN assignments a ON q.id = a.quiz_id AND a.teacher_id = ?
+     WHERE (q.creator_id = ? OR a.id IS NOT NULL) AND q.status != 'ARCHIVED'
+     ORDER BY q.title ASC`,
+    [req.user.id, req.user.id]
+  );
+}
 
 // -------------------------------------------------------------
 // 1. GET /api/v1/analytics/student - Student learning analytics
@@ -194,9 +240,19 @@ router.get('/teacher', authenticateToken, requireRole('TEACHER', 'CREATOR', 'SUP
 router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const isOrgAdmin = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
+    const role = normalizeRole(req.user.role);
+    const isSuperAdmin = role === 'SUPER_ADMIN';
+    const isOrgAdmin = role === 'ORG_ADMIN';
+    const orgId = isOrgAdmin ? await resolveAdminOrgId(req) : null;
 
-    // 1. Live Battles hosted by teacher
+    // 1. Live Battles hosted by teacher (or org / platform)
+    const liveWhere = isSuperAdmin
+      ? ''
+      : isOrgAdmin
+        ? 'JOIN users hu ON qs.host_id = hu.id WHERE hu.organization_id = ?'
+        : 'WHERE qs.host_id = ?';
+    const liveParams = isSuperAdmin ? [] : [isOrgAdmin ? orgId : userId];
+
     const liveSessionsRaw = await dbAll(`
       SELECT 
         qs.id, qs.join_code, qs.status, qs.total_questions, qs.created_at, qs.ended_at,
@@ -207,11 +263,11 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
       FROM quiz_sessions qs
       JOIN quizzes q ON qs.quiz_id = q.id
       LEFT JOIN session_participants sp ON qs.id = sp.session_id
-      ${isOrgAdmin ? '' : 'WHERE qs.host_id = ?'}
+      ${liveWhere}
       GROUP BY qs.id
       ORDER BY qs.created_at DESC
       LIMIT 50
-    `, isOrgAdmin ? [] : [userId]);
+    `, liveParams);
 
     // Attach participants drilldown for each live session
     const liveBattles = await Promise.all(liveSessionsRaw.map(async (sess) => {
@@ -232,7 +288,14 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
       };
     }));
 
-    // 2. Self-Paced Attempts on teacher's quizzes
+    // 2. Self-Paced Attempts on teacher's (or org's) quizzes
+    const attemptWhere = isSuperAdmin
+      ? "WHERE qa.status = 'COMPLETED'"
+      : isOrgAdmin
+        ? "JOIN users cu ON q.creator_id = cu.id WHERE cu.organization_id = ? AND qa.status = 'COMPLETED'"
+        : "WHERE q.creator_id = ? AND qa.status = 'COMPLETED'";
+    const attemptParams = isSuperAdmin ? [] : [isOrgAdmin ? orgId : userId];
+
     const selfPacedAttempts = await dbAll(`
       SELECT 
         qa.id, qa.quiz_id, qa.quiz_version, qa.status, qa.score, qa.max_score,
@@ -247,12 +310,19 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
       JOIN users u ON qa.user_id = u.id
       LEFT JOIN student_enrollments se ON qa.user_id = se.user_id AND se.status = 'ACTIVE'
       LEFT JOIN sections s ON se.section_id = s.id
-      ${isOrgAdmin ? "WHERE qa.status = 'COMPLETED'" : "WHERE q.creator_id = ? AND qa.status = 'COMPLETED'"}
+      ${attemptWhere}
       ORDER BY qa.submitted_at DESC
       LIMIT 100
-    `, isOrgAdmin ? [] : [userId]);
+    `, attemptParams);
 
-    // 3. Scheduled Assignments authored by teacher
+    // 3. Scheduled Assignments authored by teacher (or org)
+    const assignWhere = isSuperAdmin
+      ? ''
+      : isOrgAdmin
+        ? 'WHERE a.organization_id = ?'
+        : 'WHERE a.teacher_id = ?';
+    const assignParams = isSuperAdmin ? [] : [isOrgAdmin ? orgId : userId];
+
     const assignmentsRaw = await dbAll(`
       SELECT 
         a.id, a.title, a.instructions, a.scope_type, a.due_date, a.time_limit_sec,
@@ -266,11 +336,11 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
       FROM assignments a
       JOIN quizzes q ON a.quiz_id = q.id
       LEFT JOIN assignment_recipients ar ON a.id = ar.assignment_id
-      ${isOrgAdmin ? '' : 'WHERE a.teacher_id = ?'}
+      ${assignWhere}
       GROUP BY a.id
       ORDER BY a.created_at DESC
       LIMIT 50
-    `, isOrgAdmin ? [] : [userId]);
+    `, assignParams);
 
     // Attach student recipient breakdown for each assignment
     const scheduledAssignments = await Promise.all(assignmentsRaw.map(async (assign) => {
@@ -380,18 +450,7 @@ router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER
     const { quizId, sectionId, startDate, endDate, studentId } = req.query;
 
     // 1. Determine scoped quizzes
-    let teacherQuizzes = [];
-    if (isSuperOrOrgAdmin) {
-      teacherQuizzes = await dbAll(`SELECT id, title, category, passing_percentage FROM quizzes WHERE status != 'ARCHIVED' ORDER BY title ASC`);
-    } else {
-      teacherQuizzes = await dbAll(`
-        SELECT DISTINCT q.id, q.title, q.category, q.passing_percentage
-        FROM quizzes q
-        LEFT JOIN assignments a ON q.id = a.quiz_id AND a.teacher_id = ?
-        WHERE (q.creator_id = ? OR a.id IS NOT NULL) AND q.status != 'ARCHIVED'
-        ORDER BY q.title ASC
-      `, [userId, userId]);
-    }
+    const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id, q.title, q.category, q.passing_percentage');
 
     const quizIds = teacherQuizzes.map(q => q.id);
     if (quizIds.length === 0) {
@@ -539,8 +598,20 @@ router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER
     let sections = [];
     let departments = [];
     if (isSuperOrOrgAdmin) {
-      sections = await dbAll(`SELECT id, name, class_id FROM sections WHERE is_active = 1 ORDER BY name ASC`);
-      departments = await dbAll(`SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name ASC`);
+      const adminOrgId = await resolveAdminOrgId(req);
+      if (adminOrgId) {
+        sections = await dbAll(
+          `SELECT s.id, s.name, s.class_id FROM sections s JOIN classes c ON s.class_id = c.id WHERE c.organization_id = ? AND s.is_archived = 0 ORDER BY s.name ASC`,
+          [adminOrgId]
+        );
+        departments = await dbAll(
+          `SELECT id, name FROM departments WHERE organization_id = ? AND is_archived = 0 ORDER BY name ASC`,
+          [adminOrgId]
+        );
+      } else {
+        sections = await dbAll(`SELECT id, name, class_id FROM sections WHERE is_archived = 0 ORDER BY name ASC`);
+        departments = await dbAll(`SELECT id, name FROM departments WHERE is_archived = 0 ORDER BY name ASC`);
+      }
     } else {
       sections = await dbAll(`
         SELECT s.id, s.name, s.class_id
@@ -599,17 +670,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
     const { quizId, sortBy = 'lowest_accuracy', difficulty, type } = req.query;
 
     // 1. Get authorized quiz IDs
-    let teacherQuizzes = [];
-    if (isSuperOrOrgAdmin) {
-      teacherQuizzes = await dbAll(`SELECT id, title FROM quizzes WHERE status != 'ARCHIVED'`);
-    } else {
-      teacherQuizzes = await dbAll(`
-        SELECT DISTINCT q.id, q.title
-        FROM quizzes q
-        LEFT JOIN assignments a ON q.id = a.quiz_id AND a.teacher_id = ?
-        WHERE (q.creator_id = ? OR a.id IS NOT NULL) AND q.status != 'ARCHIVED'
-      `, [userId, userId]);
-    }
+    const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id, q.title');
 
     const quizIds = teacherQuizzes.map(q => q.id);
     if (quizIds.length === 0) {
@@ -660,7 +721,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       `, [q.id]);
 
       const attemptAnswers = await dbAll(`
-        SELECT aa.user_answer, aa.is_correct, aa.earned_score
+        SELECT aa.user_answer, aa.is_correct, aa.earned_score, aa.evaluation_status, aa.time_spent_sec, qa.score_percentage
         FROM attempt_answers aa
         JOIN quiz_attempts qa ON aa.attempt_id = qa.id
         WHERE aa.question_id = ? AND qa.status = 'COMPLETED'
@@ -674,15 +735,22 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       let correctCount = 0;
       let incorrectCount = 0;
       let skippedCount = 0;
+      let pendingReviewCount = 0;
       let attemptedCount = 0;
+      let totalTimeSec = 0;
+      let timedCount = 0;
 
       const optionCounts = {};
       options.forEach(o => { optionCounts[o.id] = 0; });
+
+      const gradedSamples = [];
 
       attemptAnswers.forEach(ans => {
         const rawAns = ans.user_answer !== undefined && ans.user_answer !== null ? String(ans.user_answer).trim() : '';
         if (!rawAns) {
           skippedCount++;
+        } else if (ans.evaluation_status === 'PENDING_REVIEW') {
+          pendingReviewCount++;
         } else {
           attemptedCount++;
           if (ans.is_correct === 1) {
@@ -690,6 +758,14 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
           } else {
             incorrectCount++;
           }
+          if (Number(ans.time_spent_sec) > 0) {
+            totalTimeSec += Number(ans.time_spent_sec);
+            timedCount++;
+          }
+          gradedSamples.push({
+            isCorrect: ans.is_correct === 1 ? 1 : 0,
+            totalScore: Number(ans.score_percentage) || 0
+          });
 
           let selectedIds = [];
           if (rawAns.startsWith('[') && rawAns.endsWith(']')) {
@@ -710,13 +786,37 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       skippedCount += missingFromAnswers;
 
       const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
-      
-      let realizedDifficulty = 'Medium';
+      const avgResponseTimeSec = timedCount > 0 ? Math.round(totalTimeSec / timedCount) : 0;
+
+      // 5-tier Difficulty Index
+      let realizedDifficulty = 'Moderate';
+      let difficultyBand = 'Moderate (40-64%)';
       if (attemptedCount > 0) {
-        if (accuracy >= 75) realizedDifficulty = 'Easy';
-        else if (accuracy >= 40) realizedDifficulty = 'Medium';
-        else realizedDifficulty = 'Hard';
+        if (accuracy >= 80) { realizedDifficulty = 'Very Easy'; difficultyBand = 'Very Easy (80-100%)'; }
+        else if (accuracy >= 65) { realizedDifficulty = 'Easy'; difficultyBand = 'Easy (65-79%)'; }
+        else if (accuracy >= 40) { realizedDifficulty = 'Moderate'; difficultyBand = 'Moderate (40-64%)'; }
+        else if (accuracy >= 20) { realizedDifficulty = 'Difficult'; difficultyBand = 'Difficult (20-39%)'; }
+        else { realizedDifficulty = 'Very Difficult'; difficultyBand = 'Very Difficult (0-19%)'; }
       }
+
+      // Upper 27% vs Lower 27% Discrimination Index (requires n >= 10)
+      let discriminationIndex = null;
+      let discriminationInsight = 'Insufficient sample size (need at least 10 graded responses).';
+      if (gradedSamples.length >= 10) {
+        const sorted = [...gradedSamples].sort((a, b) => b.totalScore - a.totalScore);
+        const groupSize = Math.max(2, Math.round(sorted.length * 0.27));
+        const upper = sorted.slice(0, groupSize);
+        const lower = sorted.slice(-groupSize);
+        const pUpper = upper.reduce((s, x) => s + x.isCorrect, 0) / upper.length;
+        const pLower = lower.reduce((s, x) => s + x.isCorrect, 0) / lower.length;
+        discriminationIndex = Math.round((pUpper - pLower) * 100) / 100;
+        if (discriminationIndex >= 0.3) discriminationInsight = 'Strong positive discrimination: high-scoring students answered correctly much more often.';
+        else if (discriminationIndex >= 0.1) discriminationInsight = 'Moderate discrimination between higher- and lower-scoring students.';
+        else if (discriminationIndex >= 0) discriminationInsight = 'Low discrimination: nearly everyone performed similarly on this question.';
+        else discriminationInsight = 'Negative discrimination: lower-scoring students outperformed top scorers — review wording or answer key.';
+      }
+
+      const needsReview = attemptedCount >= 3 && (accuracy < 20 || (discriminationIndex !== null && discriminationIndex < 0));
 
       const optionDistribution = options.map(o => ({
         id: o.id,
@@ -742,6 +842,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
         quizId: q.quiz_id,
         quizTitle: q.quiz_title,
         quizCategory: q.quiz_category,
+        topic: q.topic || q.quiz_category || 'General',
         questionText: q.question_text,
         questionType: q.question_type,
         marks: q.marks,
@@ -751,8 +852,16 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
         correctCount,
         incorrectCount,
         skippedCount,
+        pendingReviewCount,
         accuracy,
+        difficultyIndex: accuracy,
         realizedDifficulty,
+        difficultyBand,
+        avgResponseTimeSec,
+        discriminationIndex,
+        discriminationInsight,
+        sampleSize: gradedSamples.length,
+        needsReview,
         optionDistribution,
         mostCommonDistractor,
         correctAnswerText
@@ -774,10 +883,29 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       filteredQuestions.sort((a, b) => b.skippedCount - a.skippedCount);
     }
 
+    // Topic-wise aggregation
+    const topicMap = {};
+    questionsAnalysis.forEach(q => {
+      const t = q.topic || 'General';
+      if (!topicMap[t]) {
+        topicMap[t] = { topic: t, questionCount: 0, correct: 0, incorrect: 0, skipped: 0, attempted: 0 };
+      }
+      topicMap[t].questionCount++;
+      topicMap[t].correct += q.correctCount;
+      topicMap[t].incorrect += q.incorrectCount;
+      topicMap[t].skipped += q.skippedCount;
+      topicMap[t].attempted += q.attemptedCount;
+    });
+    const topicBreakdown = Object.values(topicMap).map(t => ({
+      ...t,
+      accuracy: t.attempted > 0 ? Math.round((t.correct / t.attempted) * 100) : 0
+    })).sort((a, b) => a.accuracy - b.accuracy);
+
     res.json({
       success: true,
       data: {
         questions: filteredQuestions,
+        topicBreakdown,
         totalQuestions: filteredQuestions.length
       }
     });
@@ -795,17 +923,7 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
     const isSuperOrOrgAdmin = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
     const { quizId, sectionId, search } = req.query;
 
-    let teacherQuizzes = [];
-    if (isSuperOrOrgAdmin) {
-      teacherQuizzes = await dbAll(`SELECT id FROM quizzes WHERE status != 'ARCHIVED'`);
-    } else {
-      teacherQuizzes = await dbAll(`
-        SELECT DISTINCT q.id
-        FROM quizzes q
-        LEFT JOIN assignments a ON q.id = a.quiz_id AND a.teacher_id = ?
-        WHERE (q.creator_id = ? OR a.id IS NOT NULL) AND q.status != 'ARCHIVED'
-      `, [userId, userId]);
-    }
+    const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id');
 
     const quizIds = teacherQuizzes.map(q => q.id);
     if (quizIds.length === 0) {
@@ -901,26 +1019,111 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
 });
 
 // -------------------------------------------------------------
-// 7. GET /api/v1/analytics/teacher/insights/sections - Section Performance Comparison
+// 7. GET /api/v1/analytics/teacher/insights/matrix - Student x Question Matrix
+// -------------------------------------------------------------
+router.get('/teacher/insights/matrix', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+  try {
+    const { quizId } = req.query;
+    if (!quizId) {
+      return res.status(400).json({ success: false, error: { code: 'ERR_VALIDATION', message: 'quizId is required' } });
+    }
+
+    const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id, q.title');
+    if (!teacherQuizzes.some(q => q.id === quizId)) {
+      return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Unauthorized access to this quiz' } });
+    }
+
+    const questions = await dbAll(
+      `SELECT id, question_text, question_type, marks, sort_order FROM questions WHERE quiz_id = ? ORDER BY sort_order ASC`,
+      [quizId]
+    );
+
+    const attempts = await dbAll(`
+      SELECT qa.id as attempt_id, qa.user_id, qa.score, qa.max_score, qa.score_percentage, qa.submitted_at,
+             u.name as student_name, u.email as student_email
+      FROM quiz_attempts qa
+      JOIN users u ON qa.user_id = u.id
+      WHERE qa.quiz_id = ? AND qa.status = 'COMPLETED'
+      ORDER BY qa.score_percentage DESC, u.name ASC
+      LIMIT 100
+    `, [quizId]);
+
+    const matrix = await Promise.all(attempts.map(async (att) => {
+      const answers = await dbAll(
+        `SELECT id, question_id, user_answer, is_correct, earned_score, max_marks, evaluation_status FROM attempt_answers WHERE attempt_id = ?`,
+        [att.attempt_id]
+      );
+      const ansMap = new Map(answers.map(a => [a.question_id, a]));
+
+      const cells = questions.map(q => {
+        const a = ansMap.get(q.id);
+        const raw = a?.user_answer !== undefined && a?.user_answer !== null ? String(a.user_answer).trim() : '';
+        let status = 'SKIPPED';
+        if (raw) {
+          if (a.evaluation_status === 'PENDING_REVIEW') status = 'PENDING_REVIEW';
+          else status = a.is_correct === 1 ? 'CORRECT' : 'INCORRECT';
+        }
+        return {
+          questionId: q.id,
+          answerId: a?.id || null,
+          status,
+          earnedScore: a?.earned_score ?? 0,
+          maxMarks: q.marks,
+          userAnswer: raw
+        };
+      });
+
+      return {
+        attemptId: att.attempt_id,
+        studentId: att.user_id,
+        studentName: att.student_name,
+        studentEmail: att.student_email,
+        scorePercentage: att.score_percentage,
+        submittedAt: att.submitted_at,
+        cells
+      };
+    }));
+
+    res.json({ success: true, data: { questions, matrix } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 8. GET /api/v1/analytics/teacher/insights/sections - Section / Class / Dept Comparison
 // -------------------------------------------------------------
 router.get('/teacher/insights/sections', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const isSuperOrOrgAdmin = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
+    const role = normalizeRole(req.user.role);
+    const isSuperAdmin = role === 'SUPER_ADMIN';
+    const isOrgAdmin = role === 'ORG_ADMIN';
+    const groupBy = ['section', 'class', 'department', 'semester'].includes(req.query.groupBy) ? req.query.groupBy : 'section';
 
     let sections = [];
-    if (isSuperOrOrgAdmin) {
+    if (isSuperAdmin) {
       sections = await dbAll(`
-        SELECT s.id, s.name as section_name, c.name as class_name, d.name as department_name
+        SELECT s.id, s.name as section_name, s.semester, c.id as class_id, c.name as class_name, d.id as department_id, d.name as department_name
         FROM sections s
         JOIN classes c ON s.class_id = c.id
         JOIN departments d ON c.department_id = d.id
-        WHERE s.is_active = 1
+        WHERE s.is_archived = 0
         ORDER BY d.name ASC, c.name ASC, s.name ASC
       `);
+    } else if (isOrgAdmin) {
+      const orgId = await resolveAdminOrgId(req);
+      sections = await dbAll(`
+        SELECT s.id, s.name as section_name, s.semester, c.id as class_id, c.name as class_name, d.id as department_id, d.name as department_name
+        FROM sections s
+        JOIN classes c ON s.class_id = c.id
+        JOIN departments d ON c.department_id = d.id
+        WHERE c.organization_id = ? AND s.is_archived = 0
+        ORDER BY d.name ASC, c.name ASC, s.name ASC
+      `, [orgId]);
     } else {
       sections = await dbAll(`
-        SELECT DISTINCT s.id, s.name as section_name, c.name as class_name, d.name as department_name
+        SELECT DISTINCT s.id, s.name as section_name, s.semester, c.id as class_id, c.name as class_name, d.id as department_id, d.name as department_name
         FROM teacher_assignments ta
         JOIN sections s ON ta.section_id = s.id
         JOIN classes c ON s.class_id = c.id
@@ -959,7 +1162,10 @@ router.get('/teacher/insights/sections', authenticateToken, requireRole('TEACHER
       return {
         sectionId: sec.id,
         sectionName: sec.section_name,
+        semester: sec.semester || 1,
+        classId: sec.class_id,
         className: sec.class_name,
+        departmentId: sec.department_id,
         departmentName: sec.department_name,
         enrolledStudents: enrollRow?.student_count || 0,
         totalAssigned: assignedCount,
@@ -972,11 +1178,45 @@ router.get('/teacher/insights/sections', authenticateToken, requireRole('TEACHER
       };
     }));
 
+    // Optional cohort aggregation (class / department / semester)
+    let grouped = sectionMetrics;
+    if (groupBy !== 'section') {
+      const map = new Map();
+      for (const m of sectionMetrics) {
+        const key = groupBy === 'class' ? m.classId : groupBy === 'department' ? m.departmentId : `sem-${m.semester}`;
+        const label = groupBy === 'class' ? `${m.departmentName} — ${m.className}` : groupBy === 'department' ? m.departmentName : `Semester ${m.semester}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            groupKey: key,
+            groupLabel: label,
+            enrolledStudents: 0,
+            totalAssigned: 0,
+            submittedCount: 0,
+            scoreWeightedSum: 0,
+            passedWeightedSum: 0
+          });
+        }
+        const g = map.get(key);
+        g.enrolledStudents += m.enrolledStudents;
+        g.totalAssigned += m.totalAssigned;
+        g.submittedCount += m.submittedCount;
+        g.scoreWeightedSum += m.averageScore * m.submittedCount;
+        g.passedWeightedSum += (m.passRate / 100) * m.submittedCount;
+      }
+      grouped = Array.from(map.values()).map(g => ({
+        ...g,
+        averageScore: g.submittedCount > 0 ? Math.round((g.scoreWeightedSum / g.submittedCount) * 10) / 10 : 0,
+        passRate: g.submittedCount > 0 ? Math.round((g.passedWeightedSum / g.submittedCount) * 100) : 0
+      }));
+    }
+
     res.json({
       success: true,
       data: {
+        groupBy,
         sections: sectionMetrics,
-        total: sectionMetrics.length
+        comparisons: grouped,
+        total: grouped.length
       }
     });
   } catch (err) {
