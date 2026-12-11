@@ -123,7 +123,7 @@ const ROLE_CONFIGS = {
 export default function LoginView({ setActiveRoute }) {
   const { setSession } = useAuth();
   
-  const isDevLoginsEnabled = !import.meta.env.PROD || import.meta.env.VITE_ENABLE_DEV_LOGINS === 'true';
+  const isDevLoginsEnabled = import.meta.env.VITE_DISABLE_DEV_LOGINS !== 'true';
 
   // Login Mode: 'INDIVIDUAL' vs 'INSTITUTIONAL'
   const [loginMode, setLoginMode] = useState('INDIVIDUAL');
@@ -753,6 +753,37 @@ export default function LoginView({ setActiveRoute }) {
                 Create an Account &rarr;
               </button>
             </div>
+
+            {isDevLoginsEnabled && (
+              <div className="pt-4 border-t border-[#1B2A44] space-y-2.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8] flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-[#34D399]" />
+                  1-Click Quick Stakeholder Login
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {Object.values(ROLE_CONFIGS).map(role => {
+                    const Icon = role.icon;
+                    const isBusy = quickLoadingRole === role.key;
+                    return (
+                      <button
+                        key={role.key}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleQuickLogin(role.key)}
+                        className={`px-2.5 py-2 rounded-xl border text-left transition-all flex items-center gap-2 text-[11px] font-bold ${role.bgColor} ${role.borderColor}/50 hover:${role.borderColor} text-white disabled:opacity-50`}
+                      >
+                        {isBusy ? (
+                          <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
+                        ) : (
+                          <Icon size={14} className={`${role.textColor} shrink-0`} />
+                        )}
+                        <span className="truncate">{role.title.split('/')[0].trim()}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
           </div>
         </div>
