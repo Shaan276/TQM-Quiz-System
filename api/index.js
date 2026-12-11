@@ -1,3 +1,4 @@
+const { initSqlJsDatabase } = require('../server/src/database');
 const { createApp } = require('../server/src/server');
 const { runMigrations } = require('../server/src/database/migrations');
 const { seedDemoAccounts } = require('../server/src/database/seeds');
@@ -9,9 +10,12 @@ async function getInitializedApp() {
   if (appInstance) return appInstance;
   if (!initPromise) {
     initPromise = (async () => {
-      const app = createApp();
-      await runMigrations();
-      await seedDemoAccounts();
+      const db = await initSqlJsDatabase('/tmp/quiz_system.db');
+      db.setPersistEnabled(false);
+      const app = createApp(db);
+      await runMigrations(db);
+      await seedDemoAccounts(db);
+      db.setPersistEnabled(true);
       appInstance = app;
       return app;
     })().catch((err) => {
