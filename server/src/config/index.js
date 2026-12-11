@@ -58,7 +58,11 @@ const config = {
   
   db: {
     type: process.env.DATABASE_TYPE || 'sqlite',
-    path: path.resolve(__dirname, '../../', process.env.DATABASE_PATH || './data/quiz_system.db')
+    path: process.env.DATABASE_PATH
+      ? path.resolve(__dirname, '../../', process.env.DATABASE_PATH)
+      : process.env.VERCEL
+        ? '/tmp/quiz_system.db'
+        : path.resolve(__dirname, '../../', './data/quiz_system.db')
   },
   
   jwt: {
