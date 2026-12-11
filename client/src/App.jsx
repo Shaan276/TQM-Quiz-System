@@ -37,7 +37,7 @@ export default function App() {
   const [activeLiveSessionId, setActiveLiveSessionId] = useState(() => sessionStorage.getItem('quiz_active_live_session_id') || null);
   const [activeLivePin, setActiveLivePin] = useState(() => sessionStorage.getItem('quiz_active_live_pin') || '');
   
-  // Valid routes supported in Qubix
+  // Valid routes supported in Qubeix
   const VALID_ROUTES = [
     'landing', 'register', 'login', 'forgot-password', 'reset-password',
     'verify-email', 'profile', 'creator-dashboard', 'quiz-studio',

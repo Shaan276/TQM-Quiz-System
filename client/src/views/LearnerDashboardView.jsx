@@ -69,7 +69,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
   const [enrollment, setEnrollment] = useState(null);
 
   // Enrollment Request Modal & Dismissal State
-  const [isBannerDismissed, setIsBannerDismissed] = useState(() => localStorage.getItem('qubix_dismiss_enroll_banner') === 'true');
+  const [isBannerDismissed, setIsBannerDismissed] = useState(() => localStorage.getItem('qubeix_dismiss_enroll_banner') === 'true');
   const [showEnrollModal, setShowEnrollModal] = useState(false);
   const [collegesList, setCollegesList] = useState([]);
   const [collegeSearch, setCollegeSearch] = useState('');
@@ -538,7 +538,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
             <button
               onClick={() => {
                 setIsBannerDismissed(true);
-                localStorage.setItem('qubix_dismiss_enroll_banner', 'true');
+                localStorage.setItem('qubeix_dismiss_enroll_banner', 'true');
               }}
               className="text-[#64748B] hover:text-white p-1 rounded-lg hover:bg-white/5 transition-colors font-bold text-base leading-none"
               title="Close and dismiss this card"

@@ -26,7 +26,7 @@ const ROLE_CONFIGS = {
     key: 'STUDENT',
     title: 'Student / Learner',
     badge: 'Learner Arena',
-    email: 'student1@qubix.com',
+    email: 'student1@qubeix.com',
     password: 'Password123!',
     icon: GraduationCap,
     color: '#10B981',
@@ -42,7 +42,7 @@ const ROLE_CONFIGS = {
     key: 'TEACHER',
     title: 'Teacher / Instructor',
     badge: 'Creator Studio',
-    email: 'teacher1@qubix.com',
+    email: 'teacher1@qubeix.com',
     password: 'Password123!',
     icon: FolderKanban,
     color: '#8B5CF6',
@@ -58,7 +58,7 @@ const ROLE_CONFIGS = {
     key: 'SUPER_ADMIN',
     title: 'Super Admin',
     badge: 'Command Center',
-    email: 'admin@qubix.com',
+    email: 'admin@qubeix.com',
     password: 'Password123!',
     icon: ShieldCheck,
     color: '#F59E0B',
@@ -74,7 +74,7 @@ const ROLE_CONFIGS = {
     key: 'ORG_ADMIN',
     title: 'Organization Admin',
     badge: 'Enterprise Hub',
-    email: 'orgadmin@qubix.com',
+    email: 'orgadmin@qubeix.com',
     password: 'Password123!',
     icon: Building2,
     color: '#38BDF8',
@@ -90,7 +90,7 @@ const ROLE_CONFIGS = {
     key: 'HOD',
     title: 'HOD / Coordinator',
     badge: 'Dept Lead',
-    email: 'hod@qubix.com',
+    email: 'hod@qubeix.com',
     password: 'Password123!',
     icon: ShieldCheck,
     color: '#EC4899',
@@ -106,7 +106,7 @@ const ROLE_CONFIGS = {
     key: 'SUPPORT',
     title: 'Support / Proctor',
     badge: 'Exam Support',
-    email: 'support@qubix.com',
+    email: 'support@qubeix.com',
     password: 'Password123!',
     icon: Zap,
     color: '#14B8A6',
@@ -325,10 +325,10 @@ export default function LoginView({ setActiveRoute }) {
       <div className="text-center space-y-2">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#121D32] border border-[#1F304E] text-xs font-mono text-[#34D399]">
           <Zap size={14} className="fill-current" />
-          Qubix Dual Authentication Gateway
+          Qubeix Dual Authentication Gateway
         </div>
         <h1 className="text-3xl font-extrabold text-white tracking-wide">
-          Sign In to Qubix
+          Sign In to Qubeix
         </h1>
         <p className="text-xs text-[#94A3B8] max-w-md mx-auto">
           Choose between Individual self-paced access or your verified School / College portal.

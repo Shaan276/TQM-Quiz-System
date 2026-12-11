@@ -18,46 +18,46 @@ async function seedDemoAccounts(customDb = null) {
   const passwordHash = await bcrypt.hash(password, salt);
 
   const demoAccounts = [
-    // Primary Qubix Platform Accounts
+    // Primary Qubeix Platform Accounts
     {
-      id: 'qubix-admin-uuid',
-      email: 'admin@qubix.com',
+      id: 'qubeix-admin-uuid',
+      email: 'admin@qubeix.com',
       name: 'Piyush SuperAdmin',
       role: 'SUPER_ADMIN'
     },
     {
-      id: 'qubix-orgadmin-uuid',
-      email: 'orgadmin@qubix.com',
+      id: 'qubeix-orgadmin-uuid',
+      email: 'orgadmin@qubeix.com',
       name: 'Jordan Taylor',
       role: 'ORG_ADMIN'
     },
     {
-      id: 'qubix-teacher1-uuid',
-      email: 'teacher1@qubix.com',
+      id: 'qubeix-teacher1-uuid',
+      email: 'teacher1@qubeix.com',
       name: 'Prof. Sarah Jenkins',
       role: 'TEACHER'
     },
     {
-      id: 'qubix-teacher2-uuid',
-      email: 'teacher2@qubix.com',
+      id: 'qubeix-teacher2-uuid',
+      email: 'teacher2@qubeix.com',
       name: 'Prof. Alan Turing',
       role: 'TEACHER'
     },
     {
-      id: 'qubix-student1-uuid',
-      email: 'student1@qubix.com',
+      id: 'qubeix-student1-uuid',
+      email: 'student1@qubeix.com',
       name: 'Alex Rivera',
       role: 'STUDENT'
     },
     {
-      id: 'qubix-student2-uuid',
-      email: 'student2@qubix.com',
+      id: 'qubeix-student2-uuid',
+      email: 'student2@qubeix.com',
       name: 'Grace Hopper',
       role: 'STUDENT'
     },
     {
-      id: 'qubix-student3-uuid',
-      email: 'student3@qubix.com',
+      id: 'qubeix-student3-uuid',
+      email: 'student3@qubeix.com',
       name: 'Leonardo Euler',
       role: 'STUDENT'
     },
@@ -87,15 +87,15 @@ async function seedDemoAccounts(customDb = null) {
       role: 'ORG_ADMIN'
     },
     {
-      id: 'qubix-hod-uuid',
-      email: 'hod@qubix.com',
+      id: 'qubeix-hod-uuid',
+      email: 'hod@qubeix.com',
       name: 'Dr. Elena Vance (HOD)',
       role: 'TEACHER',
       permissions: ['enrollment:approve', 'analytics:org_view']
     },
     {
-      id: 'qubix-support-uuid',
-      email: 'support@qubix.com',
+      id: 'qubeix-support-uuid',
+      email: 'support@qubeix.com',
       name: 'Samira Patel (Support & Proctor)',
       role: 'TEACHER',
       permissions: ['live:host', 'challenge:resolve', 'enrollment:approve']
@@ -111,7 +111,7 @@ async function seedDemoAccounts(customDb = null) {
         [acc.id, acc.email, passwordHash, acc.name, acc.role, permsJson],
         db
       );
-      console.log(`[Seeds] Created Qubix account: ${acc.email} (${acc.role})`);
+      console.log(`[Seeds] Created Qubeix account: ${acc.email} (${acc.role})`);
     } else {
       // Ensure role & delegated permissions are up-to-date, verified, and approved
       await dbRun(
@@ -334,7 +334,7 @@ async function seedDemoAccounts(customDb = null) {
   }
 
   // Update demo accounts to have organization_id
-  await dbRun(`UPDATE users SET organization_id = 'demo-org-uuid' WHERE id IN ('demo-student-uuid', 'demo-teacher-uuid', 'demo-orgadmin-uuid', 'qubix-student1-uuid', 'qubix-teacher1-uuid', 'qubix-orgadmin-uuid')`, [], db);
+  await dbRun(`UPDATE users SET organization_id = 'demo-org-uuid' WHERE id IN ('demo-student-uuid', 'demo-teacher-uuid', 'demo-orgadmin-uuid', 'qubeix-student1-uuid', 'qubeix-teacher1-uuid', 'qubeix-orgadmin-uuid')`, [], db);
 
   const existingSec = await dbGet(`SELECT id FROM sections WHERE id = 'demo-sec-a'`, [], db);
   if (!existingSec) {
@@ -385,7 +385,7 @@ async function seedDemoAccounts(customDb = null) {
       INSERT OR IGNORE INTO student_enrollments (id, user_id, organization_id, academic_year_id, department_id, class_id, section_id, roll_number, status)
       VALUES 
         ('demo-enroll-student', 'demo-student-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a', '2410301049', 'ACTIVE'),
-        ('qubix-enroll-student1', 'qubix-student1-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a', 'QUB-2026-001', 'ACTIVE')
+        ('qubeix-enroll-student1', 'qubeix-student1-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a', 'QUB-2026-001', 'ACTIVE')
     `, [ayId, ayId], db);
 
     // 8. Teacher Allocation (Prof. Sarah Jenkins teaches TQM-301 to Section A)
@@ -393,7 +393,7 @@ async function seedDemoAccounts(customDb = null) {
       INSERT OR IGNORE INTO teacher_assignments (id, teacher_id, organization_id, academic_year_id, department_id, subject_id, class_id, section_id, is_active)
       VALUES 
         ('demo-alloc-teacher', 'demo-teacher-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-sub-tqm', 'demo-class-btech', 'demo-sec-a', 1),
-        ('qubix-alloc-teacher1', 'qubix-teacher1-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-sub-tqm', 'demo-class-btech', 'demo-sec-a', 1)
+        ('qubeix-alloc-teacher1', 'qubeix-teacher1-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-sub-tqm', 'demo-class-btech', 'demo-sec-a', 1)
     `, [ayId, ayId], db);
 
     // 9. Initial Assignment for Alex Rivera & student1: Assign the sample TQM quiz to Section A
@@ -405,7 +405,7 @@ async function seedDemoAccounts(customDb = null) {
           id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions,
           scope_type, target_sections, target_students, due_date, time_limit_sec, max_attempts, status
         ) VALUES (
-          ?, 'demo-org-uuid', ?, 1, 'qubix-teacher1-uuid', 'TQM Module 1 Midterm Assessment',
+          ?, 'demo-org-uuid', ?, 1, 'qubeix-teacher1-uuid', 'TQM Module 1 Midterm Assessment',
           'Please complete this comprehensive TQM evaluation within 10 minutes. Ensure full screen is maintained.',
           'SECTION', '["demo-sec-a"]', '[]', DATETIME('now', '+7 days'), 600, 2, 'PUBLISHED'
         )
@@ -417,7 +417,7 @@ async function seedDemoAccounts(customDb = null) {
           id, assignment_id, student_id, section_id, source, status
         ) VALUES 
           ('demo-recip-student', ?, 'demo-student-uuid', 'demo-sec-a', 'SECTION', 'ASSIGNED'),
-          ('qubix-recip-student1', ?, 'qubix-student1-uuid', 'demo-sec-a', 'SECTION', 'ASSIGNED')
+          ('qubeix-recip-student1', ?, 'qubeix-student1-uuid', 'demo-sec-a', 'SECTION', 'ASSIGNED')
       `, [assignmentId, assignmentId], db);
     }
 

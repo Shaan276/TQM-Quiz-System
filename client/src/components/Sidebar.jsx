@@ -54,7 +54,7 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
           </div>
           <div>
             <span className="font-black text-xl tracking-wider text-white">
-              QUBIX
+              QUBEIX
             </span>
             <p className="text-[10px] text-[#34D399] font-bold tracking-widest uppercase">
               ASSESSMENT OS

@@ -19,8 +19,8 @@ async function sendViaBrevo({ to, subject, html, text }) {
   const brevoApiKey = process.env.BREVO_API_KEY;
   if (!brevoApiKey) return null;
 
-  const senderEmail = process.env.BREVO_SENDER_EMAIL || process.env.BREVO_SENDER || 'notifications@qubix.com';
-  const senderName = process.env.BREVO_SENDER_NAME || 'Qubix Platform';
+  const senderEmail = process.env.BREVO_SENDER_EMAIL || process.env.BREVO_SENDER || 'notifications@qubeix.com';
+  const senderName = process.env.BREVO_SENDER_NAME || 'Qubeix Platform';
 
   try {
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
@@ -84,7 +84,7 @@ async function sendEmail({ to, subject, html, text }) {
   }
 
   console.log(`\n======================================================`);
-  console.log(`📧 [QUBIX EMAIL DISPATCHED] (Development Mode)`);
+  console.log(`📧 [QUBEIX EMAIL DISPATCHED] (Development Mode)`);
   console.log(`To: ${to}`);
   console.log(`Subject: ${subject}`);
   console.log(`Content:\n${text}`);
@@ -95,18 +95,18 @@ async function sendEmail({ to, subject, html, text }) {
 
 async function sendVerificationEmail(email, token, name) {
   const verifyUrl = `${config.cors.origin}/verify-email?token=${token}`;
-  const subject = 'Verify your email address - Qubix';
-  const text = `Hello ${name},\n\nPlease verify your email for Qubix by clicking the link below (valid for 24 hours):\n${verifyUrl}\n\nIf you did not create an account, you can safely ignore this email.`;
-  const html = `<p>Hello <strong>${name}</strong>,</p><p>Please verify your email for <strong>Qubix</strong> by clicking below (valid for 24 hours):</p><p><a href="${verifyUrl}">Verify Email Address</a></p>`;
+  const subject = 'Verify your email address - Qubeix';
+  const text = `Hello ${name},\n\nPlease verify your email for Qubeix by clicking the link below (valid for 24 hours):\n${verifyUrl}\n\nIf you did not create an account, you can safely ignore this email.`;
+  const html = `<p>Hello <strong>${name}</strong>,</p><p>Please verify your email for <strong>Qubeix</strong> by clicking below (valid for 24 hours):</p><p><a href="${verifyUrl}">Verify Email Address</a></p>`;
 
   return sendEmail({ to: email, subject, text, html });
 }
 
 async function sendPasswordResetEmail(email, token, name) {
   const resetUrl = `${config.cors.origin}/reset-password?token=${token}`;
-  const subject = 'Reset your password - Qubix';
-  const text = `Hello ${name},\n\nYou requested a password reset for Qubix. Use the link below to set a new password (valid for 1 hour):\n${resetUrl}\n\nIf you did not request this, please ensure your account is secure.`;
-  const html = `<p>Hello <strong>${name}</strong>,</p><p>You requested a password reset for <strong>Qubix</strong>. Click below to proceed (valid for 1 hour):</p><p><a href="${resetUrl}">Reset Password</a></p>`;
+  const subject = 'Reset your password - Qubeix';
+  const text = `Hello ${name},\n\nYou requested a password reset for Qubeix. Use the link below to set a new password (valid for 1 hour):\n${resetUrl}\n\nIf you did not request this, please ensure your account is secure.`;
+  const html = `<p>Hello <strong>${name}</strong>,</p><p>You requested a password reset for <strong>Qubeix</strong>. Click below to proceed (valid for 1 hour):</p><p><a href="${resetUrl}">Reset Password</a></p>`;
 
   return sendEmail({ to: email, subject, text, html });
 }

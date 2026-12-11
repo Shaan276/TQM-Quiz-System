@@ -263,7 +263,7 @@ export default function RegisterView({ setActiveRoute }) {
       {/* Header */}
       <div className="text-center space-y-1">
         <h2 className="text-2xl font-black text-white tracking-wide">
-          Create Your Qubix Account
+          Create Your Qubeix Account
         </h2>
         <p className="text-xs text-[#94A3B8]">
           Choose between Individual self-paced access or an official Institutional profile.

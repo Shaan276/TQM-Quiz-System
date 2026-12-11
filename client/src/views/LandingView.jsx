@@ -111,7 +111,7 @@ export default function LandingView({ setActiveRoute }) {
           <h1 className="text-3xl sm:text-5xl font-black text-white leading-tight tracking-tight">
             Next-Generation Examination &amp; <br />
             <span className="text-[#38BDF8]">
-              Assessment OS: QUBIX
+              Assessment OS: QUBEIX
             </span>
           </h1>
 
@@ -157,7 +157,7 @@ export default function LandingView({ setActiveRoute }) {
                   onClick={() => setActiveRoute('login')}
                   className="btn-secondary text-sm py-3 px-6 font-bold hover:bg-[#1B2A44]"
                 >
-                  Sign In to Qubix
+                  Sign In to Qubeix
                 </button>
 
                 {/* Request College to Register CTA */}
@@ -273,26 +273,26 @@ export default function LandingView({ setActiveRoute }) {
           
           <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
             <span className="text-[10px] font-bold text-[#F59E0B] uppercase">Super Admin</span>
-            <p className="font-mono text-white select-all">admin@qubix.com</p>
+            <p className="font-mono text-white select-all">admin@qubeix.com</p>
             <p className="text-[11px] text-[#64748B]">Full platform &amp; user control</p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
             <span className="text-[10px] font-bold text-[#38BDF8] uppercase">Organization Admin</span>
-            <p className="font-mono text-white select-all">orgadmin@qubix.com</p>
+            <p className="font-mono text-white select-all">orgadmin@qubeix.com</p>
             <p className="text-[11px] text-[#64748B]">Hierarchy &amp; teacher approvals</p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
             <span className="text-[10px] font-bold text-[#8B5CF6] uppercase">Instructors / Teachers</span>
-            <p className="font-mono text-white select-all">teacher1@qubix.com</p>
-            <p className="text-[11px] text-[#64748B]">Also teacher2@qubix.com</p>
+            <p className="font-mono text-white select-all">teacher1@qubeix.com</p>
+            <p className="text-[11px] text-[#64748B]">Also teacher2@qubeix.com</p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
             <span className="text-[10px] font-bold text-[#10B981] uppercase">Students / Learners</span>
-            <p className="font-mono text-white select-all">student1@qubix.com</p>
-            <p className="text-[11px] text-[#64748B]">Also student2 &amp; student3@qubix.com</p>
+            <p className="font-mono text-white select-all">student1@qubeix.com</p>
+            <p className="text-[11px] text-[#64748B]">Also student2 &amp; student3@qubeix.com</p>
           </div>
 
         </div>
@@ -334,7 +334,7 @@ export default function LandingView({ setActiveRoute }) {
             ) : (
               <form onSubmit={handleSubmitCollegeRequest} className="space-y-4">
                 <p className="text-xs text-[#94A3B8] leading-relaxed">
-                  Is your campus not yet listed on Qubix? Submit your college details below. We verify and onboard colleges rapidly so your department can launch quizzes.
+                  Is your campus not yet listed on Qubeix? Submit your college details below. We verify and onboard colleges rapidly so your department can launch quizzes.
                 </p>
 
                 {requestError && (
@@ -450,7 +450,7 @@ export default function LandingView({ setActiveRoute }) {
                   </label>
                   <textarea
                     rows={2}
-                    placeholder="e.g. We have 4 departments interested in using Qubix for mid-term exams."
+                    placeholder="e.g. We have 4 departments interested in using Qubeix for mid-term exams."
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     className="input-field text-xs py-2 w-full bg-[#080E18] resize-none"
