@@ -1244,13 +1244,37 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                   </button>
                 </div>
 
-                {/* Question Bank Status (Compulsory Auto-Synced) */}
-                <div className="flex items-center gap-1.5 text-xs text-[#34D399] font-semibold bg-[#10B981]/10 px-2.5 py-1 rounded-lg border border-[#10B981]/25">
-                  <CheckCircle2 size={13} />
-                  <span>Question Bank Synced</span>
-                  <span className="font-mono text-[10px] text-[#A7F3D0]">
-                    ({q.question_code || formatQuestionCode(quiz.category, q.question_type, quiz.difficulty, qIdx + 1)})
-                  </span>
+                {/* Question Bank Status & Per-Question Shuffle Controls */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#94A3B8] hover:text-white cursor-pointer bg-[#121D32] px-2 py-1 rounded-lg border border-[#1F304E]" title="Keep this question in its fixed position even when Shuffle Questions is enabled">
+                    <input
+                      type="checkbox"
+                      checked={q.allow_shuffle === 0 || q.allow_shuffle === false}
+                      onChange={(e) => handleUpdateQuestion(qIdx, { allow_shuffle: e.target.checked ? 0 : 1 })}
+                      className="rounded bg-[#0B111D]"
+                    />
+                    <span>Pin Order</span>
+                  </label>
+
+                  {['MCQ_SINGLE', 'MCQ_MULTI'].includes(q.question_type) && (
+                    <label className="flex items-center gap-1.5 text-[11px] text-[#94A3B8] hover:text-white cursor-pointer bg-[#121D32] px-2 py-1 rounded-lg border border-[#1F304E]" title="Keep this question's options in fixed order even when Shuffle Options is enabled">
+                      <input
+                        type="checkbox"
+                        checked={q.shuffle_options_override === 0 || q.shuffle_options_override === false}
+                        onChange={(e) => handleUpdateQuestion(qIdx, { shuffle_options_override: e.target.checked ? 0 : null })}
+                        className="rounded bg-[#0B111D]"
+                      />
+                      <span>Lock Options</span>
+                    </label>
+                  )}
+
+                  <div className="flex items-center gap-1.5 text-xs text-[#34D399] font-semibold bg-[#10B981]/10 px-2.5 py-1 rounded-lg border border-[#10B981]/25">
+                    <CheckCircle2 size={13} />
+                    <span>Question Bank Synced</span>
+                    <span className="font-mono text-[10px] text-[#A7F3D0]">
+                      ({q.question_code || formatQuestionCode(quiz.category, q.question_type, quiz.difficulty, qIdx + 1)})
+                    </span>
+                  </div>
                 </div>
               </div>
 

@@ -50,8 +50,33 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
   const [focusMode, setFocusMode] = useState(true); // One-question-at-a-time default
   const [showPaletteDrawer, setShowPaletteDrawer] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false); // Muted by default (opt-in)
+  const [isReadingAloud, setIsReadingAloud] = useState(false);
+  const [confidenceMap, setConfidenceMap] = useState({}); // { [questionId]: 'HIGH' | 'LOW' }
   const [qRemainingSec, setQRemainingSec] = useState(null);
   const audioCtxRef = useRef(null);
+
+  const toggleReadAloud = () => {
+    try {
+      if (!('speechSynthesis' in window)) return;
+      if (isReadingAloud) {
+        window.speechSynthesis.cancel();
+        setIsReadingAloud(false);
+        return;
+      }
+      const q = questions[currentIndex];
+      if (!q?.question_text) return;
+      const optText = Array.isArray(q.options)
+        ? q.options.map((o, i) => `Option ${o.option_key || String.fromCharCode(65 + i)}: ${o.option_text}`).join('. ')
+        : '';
+      const utter = new SpeechSynthesisUtterance(`${q.question_text}. ${optText}`);
+      utter.rate = 0.98;
+      utter.onend = () => setIsReadingAloud(false);
+      utter.onerror = () => setIsReadingAloud(false);
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utter);
+      setIsReadingAloud(true);
+    } catch {}
+  };
 
   const playChime = (freq = 520, duration = 0.08) => {
     if (!soundEnabled) return;
@@ -259,6 +284,8 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
 
   // Per-question slider timer reset & tick (must stay above early returns)
   useEffect(() => {
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch {}
+    setIsReadingAloud(false);
     const activeQ = questions[currentIndex];
     const qLimit = Number(activeQ?.time_limit_sec) || 0;
     if (qLimit > 0) {
@@ -664,9 +691,44 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
               </div>
             </div>
 
-            {/* Question Text */}
-            <div className="text-base md:text-lg font-medium text-white leading-relaxed">
-              {currentQ.question_text}
+            {/* Question Text + Read Aloud & Confidence */}
+            <div className="space-y-3">
+              <div className="text-base md:text-lg font-medium text-white leading-relaxed">
+                {currentQ.question_text}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={toggleReadAloud}
+                  className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 font-semibold transition-all ${
+                    isReadingAloud
+                      ? 'bg-[#38BDF8]/20 text-[#38BDF8] border-[#38BDF8]/40'
+                      : 'bg-[#121D32] text-[#94A3B8] border-[#1F304E] hover:text-white'
+                  }`}
+                  title="Read question aloud (Text-to-Speech)"
+                >
+                  <Volume2 size={13} />
+                  <span>{isReadingAloud ? 'Stop Reading' : 'Read Aloud'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setConfidenceMap(prev => ({ ...prev, [currentQ.id]: prev[currentQ.id] === 'HIGH' ? null : 'HIGH' }))}
+                  className={`px-2.5 py-1 rounded-lg border font-semibold transition-all ${
+                    confidenceMap[currentQ.id] === 'HIGH'
+                      ? 'bg-[#10B981]/20 text-[#34D399] border-[#10B981]/40'
+                      : 'bg-[#121D32] text-[#94A3B8] border-[#1F304E] hover:text-white'
+                  }`}
+                >
+                  {confidenceMap[currentQ.id] === 'HIGH' ? '✓ Confident' : 'Mark Confident'}
+                </button>
+
+                {answeredCount >= 2 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30 font-bold">
+                    🔥 {answeredCount}/{totalQuestions} Answered Momentum
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Question Media if exists */}

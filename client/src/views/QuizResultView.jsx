@@ -173,8 +173,17 @@ export default function QuizResultView({ attemptId, onRetake, onReviewMistakes, 
           )}
 
           <button
+            type="button"
+            onClick={() => window.print()}
+            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-[#FBBF24] border-[#F59E0B]/30 print:hidden"
+          >
+            <Award size={14} />
+            Print / PDF Certificate
+          </button>
+
+          <button
             onClick={onReviewMistakes}
-            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-[#34D399] border-[#34D399]/30"
+            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-[#34D399] border-[#34D399]/30 print:hidden"
           >
             <BookMarked size={14} />
             Mistake Notebook
@@ -276,6 +285,15 @@ export default function QuizResultView({ attemptId, onRetake, onReviewMistakes, 
         ) : (
           <div className="p-2.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 flex items-center justify-center gap-2 text-xs text-[#34D399] max-w-md mx-auto">
             <span>🛡️</span> Clean Attempt: Zero tab-switch or exit warnings logged.
+          </div>
+        )}
+
+        {isPassed && (
+          <div className="max-w-lg mx-auto mt-4 p-4 rounded-2xl border border-[#F59E0B]/40 bg-gradient-to-r from-[#F59E0B]/10 via-[#10B981]/10 to-[#38BDF8]/10 text-center space-y-1">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#FBBF24]">Certificate of Completion</p>
+            <p className="text-xs text-[#CBD5E1]">
+              Awarded for achieving <strong className="text-white">{attempt.scorePercentage}%</strong> on <strong className="text-white">{quiz.title}</strong>.
+            </p>
           </div>
         )}
 
