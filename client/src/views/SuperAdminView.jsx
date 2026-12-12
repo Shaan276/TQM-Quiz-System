@@ -367,8 +367,9 @@ export default function SuperAdminView({ setActiveRoute }) {
       fetchAdminData();
       fetchInstitutionData();
       fetchPendingApprovals();
+      if (isSuperAdmin) fetchColleges();
     }
-  }, [accessToken, search, roleFilter, page]);
+  }, [accessToken, search, roleFilter, page, isSuperAdmin]);
 
   const handleTransferStudent = async (e) => {
     e.preventDefault();
@@ -534,10 +535,12 @@ export default function SuperAdminView({ setActiveRoute }) {
         <div>
           <h1 className="text-3xl font-extrabold text-white tracking-tight flex items-center gap-3">
             <ShieldCheck className="text-[#F59E0B]" size={28} />
-            Superadmin Command Center
+            {isSuperAdmin ? 'Superadmin Command Center' : 'Organization Admin Console'}
           </h1>
           <p className="text-sm text-[#94A3B8] mt-1.5">
-            Global administrative controls, role promotion, user management, and system metrics.
+            {isSuperAdmin
+              ? 'Global administrative controls, role promotion, user management, and system metrics.'
+              : 'Manage your organization users, delegated permissions, academic hierarchy, and approvals.'}
           </p>
         </div>
 

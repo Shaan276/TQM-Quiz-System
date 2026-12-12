@@ -200,7 +200,7 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
                     }`}
                   >
                     <ShieldCheck size={15} className="text-[#FBBF24]" />
-                    Colleges &amp; User Control
+                    {isSuperAdmin ? 'Colleges & User Control' : 'Users & Cohorts'}
                   </button>
                 </div>
               )}

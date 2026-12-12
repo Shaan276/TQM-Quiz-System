@@ -498,7 +498,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
           <div className="flex items-center gap-3.5 flex-wrap">
             <div className="px-3.5 py-1.5 rounded-xl bg-[#14233D] border border-[#233B66] text-[#38BDF8] font-bold text-xs flex items-center gap-2">
               <GraduationCap size={15} />
-              <span>{enrollment.class_name} &bull; {enrollment.semester ? `Semester ${enrollment.semester} • ` : ''}Section {enrollment.section_name}</span>
+              <span>{enrollment.class_name} &bull; {enrollment.semester ? `Semester ${enrollment.semester} • ` : ''}{String(enrollment.section_name || '').toLowerCase().startsWith('section') ? enrollment.section_name : `Section ${enrollment.section_name}`}</span>
             </div>
             {enrollment.roll_number && (
               <div className="px-3.5 py-1.5 rounded-xl bg-[#09111E] border border-[#1E2E4A] font-mono text-xs text-[#A7F3D0] font-bold">

@@ -126,8 +126,8 @@ async function seedDemoAccounts(customDb = null) {
   const existingQuiz = await dbGet(`SELECT id FROM quizzes WHERE title = 'TQM Quality Standards & Six Sigma'`, [], db);
   if (!existingQuiz) {
     const quizId = generateUUID();
-    const teacher = await dbGet(`SELECT id FROM users WHERE email = 'teacher@quizsystem.com'`, [], db);
-    const teacherId = teacher?.id || 'demo-teacher-uuid';
+    const teacher = await dbGet(`SELECT id FROM users WHERE email = 'teacher1@qubeix.com'`, [], db);
+    const teacherId = teacher?.id || 'qubeix-teacher1-uuid';
 
     await dbRun(
       `INSERT INTO quizzes (

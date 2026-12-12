@@ -676,7 +676,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
 
           <button
             onClick={handleOpenBankModal}
-            className="h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold bg-[#132238] hover:bg-[#1E293B] text-[#38BDF8] border border-[#2D436B] transition-all"
+            className="h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold bg-[#132238] hover:bg-[#1E293B] text-[#38BDF8] border border-[#2D436B] transition-all whitespace-nowrap shrink-0"
             title="Import whole quiz or questions from Bank"
           >
             <FolderInput size={14} />
@@ -685,7 +685,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
 
           <button
             onClick={() => onOpenPreview(quizId)}
-            className="h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold bg-[#132238] hover:bg-[#1E293B] text-[#94A3B8] hover:text-white border border-[#1F304E] transition-all"
+            className="h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold bg-[#132238] hover:bg-[#1E293B] text-[#94A3B8] hover:text-white border border-[#1F304E] transition-all whitespace-nowrap shrink-0"
             title="Preview as Student"
           >
             <Eye size={14} />
@@ -694,7 +694,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
 
           <button
             onClick={() => setShowSettings(true)}
-            className="h-9 w-9 inline-flex items-center justify-center rounded-xl bg-[#132238] hover:bg-[#1E293B] text-[#94A3B8] hover:text-white border border-[#1F304E] transition-all"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-xl bg-[#132238] hover:bg-[#1E293B] text-[#94A3B8] hover:text-white border border-[#1F304E] transition-all shrink-0"
             title="Quiz Settings"
           >
             <Settings size={15} />
@@ -702,13 +702,14 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
 
           <button
             onClick={handleTogglePublish}
-            className={`h-9 px-3.5 inline-flex items-center justify-center rounded-xl text-xs font-bold transition-all ${
+            disabled={saveStatus === 'SAVING'}
+            className={`h-9 px-3.5 inline-flex items-center justify-center rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-wait ${
               quiz.status === 'PUBLISHED'
                 ? 'bg-[#1F293D] text-[#F43F5E] hover:bg-[#F43F5E]/15 border border-[#F43F5E]/30'
                 : 'bg-[#047857] hover:bg-[#065F46] text-white border border-[#10B981]/40 shadow-sm'
             }`}
           >
-            {quiz.status === 'PUBLISHED' ? 'Unpublish' : 'Publish Quiz'}
+            {saveStatus === 'SAVING' ? 'Saving...' : quiz.status === 'PUBLISHED' ? 'Unpublish' : 'Publish Quiz'}
           </button>
         </div>
       </div>
@@ -1348,7 +1349,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
       {/* Settings Modal */}
       {showSettings && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="dashboard-card max-w-xl w-full p-6 space-y-4 animate-fadeIn">
+          <div className="dashboard-card max-w-xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4 animate-fadeIn">
             <div className="flex items-center justify-between pb-3 border-b border-[#1B2A44]">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Settings size={18} className="text-[#34D399]" />

@@ -485,10 +485,12 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
 
             <div className="dashboard-card p-4 space-y-1 border border-[#1B2A44]">
               <p className="text-[10px] uppercase font-bold text-[#64748B]">Score Range</p>
-              <p className="text-2xl font-black text-white">
-                {overviewData?.highestScore ?? 0}<span className="text-xs font-normal">%</span>
+              <p className="text-xl font-black text-white font-mono">
+                {overviewData?.lowestScore ?? 0}% – {overviewData?.highestScore ?? 0}%
               </p>
-              <span className="text-[10px] text-[#64748B]">Min: {overviewData?.lowestScore ?? 0}%</span>
+              <span className="text-[10px] text-[#64748B]">
+                Spread: {Math.round(((overviewData?.highestScore ?? 0) - (overviewData?.lowestScore ?? 0)) * 10) / 10}%
+              </span>
             </div>
 
             <div className="dashboard-card p-4 space-y-1 border border-[#1B2A44]">

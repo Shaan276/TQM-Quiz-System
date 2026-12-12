@@ -275,7 +275,7 @@ export default function QuizResultView({ attemptId, onRetake, onReviewMistakes, 
           </div>
         ) : (
           <div className="p-2.5 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 flex items-center justify-center gap-2 text-xs text-[#34D399] max-w-md mx-auto">
-            <span>🛡️</span> Verified Clean Attempt: Fullscreen maintained with zero tab switches.
+            <span>🛡️</span> Clean Attempt: Zero tab-switch or exit warnings logged.
           </div>
         )}
 

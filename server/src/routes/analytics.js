@@ -465,7 +465,7 @@ router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER
           highestScore: 0,
           lowestScore: 0,
           passRate: 0,
-          completionRate: 100,
+          completionRate: 0,
           averageTimeSec: 0,
           totalQuestionsAnswered: 0,
           overallAccuracy: 0,
@@ -547,7 +547,7 @@ router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER
 
     const passedCount = completedAttempts.filter(a => a.is_passed === 1).length;
     const passRate = totalAttempts > 0 ? Math.round((passedCount / totalAttempts) * 100) : 0;
-    const completionRate = startedAttempts > 0 ? Math.round((totalAttempts / startedAttempts) * 100) : 100;
+    const completionRate = startedAttempts > 0 ? Math.round((totalAttempts / startedAttempts) * 100) : 0;
 
     const totalTimeSec = completedAttempts.reduce((sum, a) => sum + (Number(a.time_taken_sec) || 0), 0);
     const averageTimeSec = totalAttempts > 0 ? Math.round(totalTimeSec / totalAttempts) : 0;

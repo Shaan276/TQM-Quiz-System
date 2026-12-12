@@ -14,7 +14,12 @@ import {
   HelpCircle,
   Hash,
   FileText,
-  Flag
+  Flag,
+  Maximize2,
+  Minimize2,
+  Volume2,
+  VolumeX,
+  LayoutGrid
 } from 'lucide-react';
 
 export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, onComplete, onExit }) {
@@ -40,6 +45,45 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
   const [violationModal, setViolationModal] = useState(null); // { action, count, isFlagged, message }
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
   const violationCooldownRef = useRef(false);
+
+  // Kahoot/Quizizz Focus Mode, Slider Timer & Sound State
+  const [focusMode, setFocusMode] = useState(true); // One-question-at-a-time default
+  const [showPaletteDrawer, setShowPaletteDrawer] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false); // Muted by default (opt-in)
+  const [qRemainingSec, setQRemainingSec] = useState(null);
+  const audioCtxRef = useRef(null);
+
+  const playChime = (freq = 520, duration = 0.08) => {
+    if (!soundEnabled) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtxRef.current) audioCtxRef.current = new Ctx();
+      const ctx = audioCtxRef.current;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + duration);
+    } catch {}
+  };
+
+  // Helper to toggle fullscreen explicitly
+  const toggleFullscreen = () => {
+    try {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else {
+        enterFullscreen();
+      }
+    } catch (e) {}
+  };
 
   // Helper to enter fullscreen
   const enterFullscreen = () => {
@@ -372,6 +416,67 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
 
   const isLowTime = remainingSec !== null && remainingSec < 60;
 
+  // Per-question slider timer reset & tick
+  useEffect(() => {
+    const qLimit = Number(currentQ?.time_limit_sec) || 0;
+    if (qLimit > 0) {
+      setQRemainingSec(qLimit);
+    } else {
+      setQRemainingSec(null);
+    }
+  }, [currentIndex, currentQ?.id, currentQ?.time_limit_sec]);
+
+  useEffect(() => {
+    if (qRemainingSec === null || qRemainingSec <= 0 || submitting || showSubmitModal) return;
+    const t = setInterval(() => {
+      setQRemainingSec(prev => {
+        if (prev === null || prev <= 1) return 0;
+        if (prev <= 6) playChime(660, 0.05);
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [qRemainingSec !== null && qRemainingSec > 0, submitting, showSubmitModal, soundEnabled]);
+
+  // Keyboard shortcuts: 1-4 / A-D select option, Enter next question, F flag
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = (e.target?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || showSubmitModal || violationModal) return;
+      if (!currentQ?.id) return;
+
+      const key = e.key.toLowerCase();
+      if (['mcq_single', 'true_false'].includes((currentQ.question_type || '').toLowerCase()) && Array.isArray(currentQ.options)) {
+        const idxMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
+        if (idxMap[key] !== undefined && currentQ.options[idxMap[key]]) {
+          e.preventDefault();
+          handleAnswerChange(currentQ.id, currentQ.options[idxMap[key]].id);
+          playChime(580, 0.06);
+          return;
+        }
+      }
+      if (key === 'enter' && currentIndex < totalQuestions - 1) {
+        e.preventDefault();
+        setCurrentIndex(prev => prev + 1);
+        playChime(480, 0.06);
+      } else if (key === 'f' && quiz?.allow_flagging !== 0) {
+        e.preventDefault();
+        handleToggleFlag(currentQ.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentQ, currentIndex, totalQuestions, showSubmitModal, violationModal, quiz, soundEnabled]);
+
+  const sliderTotal = Number(currentQ?.time_limit_sec) > 0
+    ? Number(currentQ.time_limit_sec)
+    : (Number(quiz?.time_limit_sec) > 0 ? Number(quiz.time_limit_sec) : 0);
+  const sliderCurrent = qRemainingSec !== null ? qRemainingSec : (remainingSec ?? 0);
+  const sliderPercent = sliderTotal > 0 ? Math.max(0, Math.min(100, (sliderCurrent / sliderTotal) * 100)) : progressPercent;
+  const sliderColor = sliderTotal > 0
+    ? (sliderPercent > 50 ? 'from-[#10B981] to-[#34D399]' : sliderPercent > 20 ? 'from-[#F59E0B] to-[#FBBF24]' : 'from-[#F43F5E] to-[#FB7185]')
+    : 'from-[#10B981] to-[#34D399]';
+
   return (
     <div className="max-w-6xl mx-auto space-y-4 pb-12">
       
@@ -413,8 +518,31 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
           </div>
         </div>
 
-        {/* Right: Timer & Submit Action */}
-        <div className="flex items-center gap-3">
+        {/* Right: Controls, Timer & Submit Action */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={() => setSoundEnabled(prev => !prev)}
+            className="p-2 rounded-xl bg-[#121D32] hover:bg-[#1A2942] border border-[#1F304E] text-[#94A3B8] hover:text-white transition-colors"
+            title={soundEnabled ? 'Mute sound chimes' : 'Enable sound chimes'}
+          >
+            {soundEnabled ? <Volume2 size={15} className="text-[#34D399]" /> : <VolumeX size={15} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowPaletteDrawer(prev => !prev)}
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-all ${
+              showPaletteDrawer || !focusMode
+                ? 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]/40'
+                : 'bg-[#121D32] text-[#94A3B8] border-[#1F304E] hover:text-white'
+            }`}
+            title="Toggle Question Palette"
+          >
+            <LayoutGrid size={14} />
+            <span className="hidden sm:inline">Palette</span>
+          </button>
+
           {/* Fullscreen & Anti-Cheat Indicator */}
           {isFlagged ? (
             <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-[#F43F5E]/20 text-[#FB7185] border border-[#F43F5E]/40 flex items-center gap-1.5 animate-pulse" title="Flagged: Multiple window exits or tab changes detected">
@@ -426,11 +554,12 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
             </span>
           ) : (
             <button
-              onClick={enterFullscreen}
-              className="px-2.5 py-1 rounded-xl text-xs font-medium bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30 flex items-center gap-1.5 hover:bg-[#10B981]/25 transition-all"
-              title="Fullscreen Mode Active"
+              onClick={toggleFullscreen}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30 flex items-center gap-1.5 hover:bg-[#10B981]/25 transition-all"
+              title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
             >
-              <span>🖥️</span> Fullscreen
+              {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Fullscreen'}</span>
             </button>
           )}
 
@@ -471,19 +600,25 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
         </div>
       )}
 
-      {/* Progress Bar */}
-      <div className="w-full bg-[#121D32] h-1.5 rounded-full overflow-hidden">
-        <div 
-          className="bg-gradient-to-r from-[#10B981] to-[#34D399] h-full transition-all duration-300" 
-          style={{ width: `${progressPercent}%` }}
-        />
+      {/* Animated Slider Timer / Progress Bar */}
+      <div className="space-y-1">
+        <div className="w-full bg-[#121D32] h-2.5 rounded-full overflow-hidden border border-[#1F304E]">
+          <div
+            className={`bg-gradient-to-r ${sliderColor} h-full transition-all duration-700 ease-linear`}
+            style={{ width: `${sliderPercent}%` }}
+          />
+        </div>
+        <div className="flex items-center justify-between text-[10px] text-[#64748B] font-mono px-0.5">
+          <span>{sliderTotal > 0 ? `Question Timer: ${sliderCurrent}s / ${sliderTotal}s` : `Progress: ${progressPercent}%`}</span>
+          <span>Shortcuts: 1–4 / A–D select &bull; Enter next &bull; F flag</span>
+        </div>
       </div>
 
-      {/* Main Runner Grid (Question Area + Question Palette) */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+      {/* Main Runner Grid (Focus Mode single centered card OR Question Area + Palette) */}
+      <div className={`grid grid-cols-1 gap-6 ${(!focusMode || showPaletteDrawer) ? 'lg:grid-cols-4' : 'max-w-3xl mx-auto'}`}>
 
-        {/* Question Runner Viewport (3 Columns) */}
-        <div className="lg:col-span-3 space-y-4">
+        {/* Question Runner Viewport */}
+        <div className={`${(!focusMode || showPaletteDrawer) ? 'lg:col-span-3' : 'w-full'} space-y-4`}>
           
           <div className="dashboard-card p-6 md:p-8 space-y-6">
             
@@ -687,14 +822,14 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
                 <div className="space-y-2 max-w-sm">
                   <label className="text-xs text-[#94A3B8]">Enter calculated numerical value:</label>
                   <div className="relative">
-                    <Hash size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]" />
+                    <Hash size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B] pointer-events-none" />
                     <input
                       type="number"
                       step="any"
                       value={currentAnswer || ''}
                       onChange={(e) => handleAnswerChange(currentQ.id, e.target.value)}
                       placeholder="e.g. 11.5"
-                      className="input-field pl-10 text-sm font-mono font-medium py-3"
+                      className="input-field !pl-11 text-sm font-mono font-medium py-3"
                       autoFocus
                     />
                   </div>
@@ -750,7 +885,8 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
 
         </div>
 
-        {/* Question Palette Sidebar (1 Column) */}
+        {/* Question Palette Sidebar (Shown when toggled or outside Focus Mode) */}
+        {(!focusMode || showPaletteDrawer) && (
         <div className="lg:col-span-1 space-y-4">
           
           <div className="dashboard-card p-5 space-y-4">
@@ -830,6 +966,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
           </div>
 
         </div>
+        )}
 
       </div>
 

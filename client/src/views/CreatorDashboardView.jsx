@@ -2148,7 +2148,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
       {/* SCOPED ASSIGNMENT CREATION MODAL (PHASE P6) */}
       {assignmentModalQuiz && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="dashboard-card max-w-2xl w-full p-6 space-y-5 border border-[#1B2A44] shadow-2xl animate-in fade-in max-h-[90vh] overflow-y-auto">
+          <div className="dashboard-card max-w-2xl w-full p-6 space-y-5 border border-[#1B2A44] shadow-2xl animate-in fade-in max-h-[82vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#1B2A44]">
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
