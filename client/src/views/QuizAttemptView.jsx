@@ -257,6 +257,60 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
     return () => clearInterval(timer);
   }, [remainingSec]);
 
+  // Per-question slider timer reset & tick (must stay above early returns)
+  useEffect(() => {
+    const activeQ = questions[currentIndex];
+    const qLimit = Number(activeQ?.time_limit_sec) || 0;
+    if (qLimit > 0) {
+      setQRemainingSec(qLimit);
+    } else {
+      setQRemainingSec(null);
+    }
+  }, [currentIndex, questions]);
+
+  useEffect(() => {
+    if (qRemainingSec === null || qRemainingSec <= 0 || submitting || showSubmitModal) return;
+    const t = setInterval(() => {
+      setQRemainingSec(prev => {
+        if (prev === null || prev <= 1) return 0;
+        if (prev <= 6) playChime(660, 0.05);
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [qRemainingSec !== null && qRemainingSec > 0, submitting, showSubmitModal, soundEnabled]);
+
+  // Keyboard shortcuts: 1-4 / A-D select option, Enter next question, F flag
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = (e.target?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || showSubmitModal || violationModal) return;
+      const activeQ = questions[currentIndex];
+      if (!activeQ?.id) return;
+
+      const key = e.key.toLowerCase();
+      if (['mcq_single', 'true_false'].includes((activeQ.question_type || '').toLowerCase()) && Array.isArray(activeQ.options)) {
+        const idxMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
+        if (idxMap[key] !== undefined && activeQ.options[idxMap[key]]) {
+          e.preventDefault();
+          handleAnswerChange(activeQ.id, activeQ.options[idxMap[key]].id);
+          playChime(580, 0.06);
+          return;
+        }
+      }
+      if (key === 'enter' && currentIndex < questions.length - 1) {
+        e.preventDefault();
+        setCurrentIndex(prev => prev + 1);
+        playChime(480, 0.06);
+      } else if (key === 'f' && quiz?.allow_flagging !== 0) {
+        e.preventDefault();
+        handleToggleFlag(activeQ.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [questions, currentIndex, showSubmitModal, violationModal, quiz, soundEnabled]);
+
   // Debounced autosave
   const persistAnswerToServer = async (qId, ansVal) => {
     if (!attemptId) return;
@@ -415,58 +469,6 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
   };
 
   const isLowTime = remainingSec !== null && remainingSec < 60;
-
-  // Per-question slider timer reset & tick
-  useEffect(() => {
-    const qLimit = Number(currentQ?.time_limit_sec) || 0;
-    if (qLimit > 0) {
-      setQRemainingSec(qLimit);
-    } else {
-      setQRemainingSec(null);
-    }
-  }, [currentIndex, currentQ?.id, currentQ?.time_limit_sec]);
-
-  useEffect(() => {
-    if (qRemainingSec === null || qRemainingSec <= 0 || submitting || showSubmitModal) return;
-    const t = setInterval(() => {
-      setQRemainingSec(prev => {
-        if (prev === null || prev <= 1) return 0;
-        if (prev <= 6) playChime(660, 0.05);
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [qRemainingSec !== null && qRemainingSec > 0, submitting, showSubmitModal, soundEnabled]);
-
-  // Keyboard shortcuts: 1-4 / A-D select option, Enter next question, F flag
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      const tag = (e.target?.tagName || '').toUpperCase();
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || showSubmitModal || violationModal) return;
-      if (!currentQ?.id) return;
-
-      const key = e.key.toLowerCase();
-      if (['mcq_single', 'true_false'].includes((currentQ.question_type || '').toLowerCase()) && Array.isArray(currentQ.options)) {
-        const idxMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
-        if (idxMap[key] !== undefined && currentQ.options[idxMap[key]]) {
-          e.preventDefault();
-          handleAnswerChange(currentQ.id, currentQ.options[idxMap[key]].id);
-          playChime(580, 0.06);
-          return;
-        }
-      }
-      if (key === 'enter' && currentIndex < totalQuestions - 1) {
-        e.preventDefault();
-        setCurrentIndex(prev => prev + 1);
-        playChime(480, 0.06);
-      } else if (key === 'f' && quiz?.allow_flagging !== 0) {
-        e.preventDefault();
-        handleToggleFlag(currentQ.id);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentQ, currentIndex, totalQuestions, showSubmitModal, violationModal, quiz, soundEnabled]);
 
   const sliderTotal = Number(currentQ?.time_limit_sec) > 0
     ? Number(currentQ.time_limit_sec)
