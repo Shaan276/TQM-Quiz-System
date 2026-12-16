@@ -20,6 +20,18 @@ const ROLE_DEFAULT_PERMISSIONS = {
     'challenge:resolve',
     'analytics:teacher_view'
   ],
+  HOD: [
+    'analytics:org_view',
+    'analytics:dept_view',
+    'enrollment:approve',
+    'oversight:view'
+  ],
+  SUPPORT: [
+    'support:tickets',
+    'support:user_lookup',
+    'support:org_lookup',
+    'support:escalate'
+  ],
   ORG_ADMIN: [
     'quiz:create',
     'quiz:edit',
@@ -143,7 +155,28 @@ function authenticateToken(req, res, next) {
   if (req.user && req.user.role) {
     req.user.normalizedRole = normalizeRole(req.user.role);
   }
+  if (req.user) {
+    req.user.workspaceType = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase();
+    req.user.organizationId = req.user.organizationId || null;
+  }
   next();
+}
+
+function requireWorkspace(...allowedWorkspaces) {
+  const allowed = allowedWorkspaces.flat().map(w => String(w).toUpperCase());
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({ success: false, error: { code: 'ERR_UNAUTHORIZED', message: 'Authentication required' } });
+    }
+    const ws = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase();
+    if (!allowed.includes(ws)) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_WORKSPACE_FORBIDDEN', message: `This operation is not available in ${ws} workspace.` }
+      });
+    }
+    next();
+  };
 }
 
 // Role-Based Authorization Guard Middleware
@@ -237,6 +270,7 @@ module.exports = {
   authenticateToken,
   requireRole,
   requirePermission,
+  requireWorkspace,
   getEffectivePermissions,
   parseUserPermissions,
   ROLE_DEFAULT_PERMISSIONS,

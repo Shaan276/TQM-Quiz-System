@@ -97,15 +97,15 @@ const ROLE_CONFIGS = {
     bgColor: 'bg-[#EC4899]/15',
     borderColor: 'border-[#EC4899]',
     textColor: 'text-[#F472B6]',
-    primaryRoute: 'creator-dashboard',
-    description: 'Department lead with delegated enrollment approval and organization-wide analytics visibility.',
-    features: ['Approve Student Enrollments', 'Org & Dept Insights', 'Quiz Studio & Assignments', 'Section Comparisons'],
-    restricted: ['Platform User Deletion']
+    primaryRoute: 'hod-dashboard',
+    description: 'Department head monitoring and oversight across faculty assessments, section comparisons, and evaluation completion.',
+    features: ['Department Overview', 'Section & Class Insights', 'Teacher Oversight', 'Semester & Dept Reports'],
+    restricted: ['Quiz Studio Creation', 'Platform User Deletion']
   },
   SUPPORT: {
     key: 'SUPPORT',
-    title: 'Support / Proctor',
-    badge: 'Exam Support',
+    title: 'Support',
+    badge: 'Helpdesk',
     email: 'support@qubeix.com',
     password: 'Password123!',
     icon: Zap,
@@ -113,10 +113,10 @@ const ROLE_CONFIGS = {
     bgColor: 'bg-[#14B8A6]/15',
     borderColor: 'border-[#14B8A6]',
     textColor: 'text-[#2DD4BF]',
-    primaryRoute: 'creator-dashboard',
-    description: 'Exam operations, live session proctoring, student question challenge resolution, and enrollment helpdesk.',
-    features: ['Host & Proctor Live Sessions', 'Resolve Question Challenges', 'Assist Enrollment Approvals', 'Descriptive Grading Queue'],
-    restricted: ['Org Structure Deletion', 'Global Admin Console']
+    primaryRoute: 'support-dashboard',
+    description: 'Technical and account helpdesk for registration, login, PIN joining, submission recovery, and ticket escalations.',
+    features: ['Ticket Inbox & Escalations', 'User & Institution Lookup', 'Technical Issue Tracking', 'Knowledge Base & History'],
+    restricted: ['Modify Assessment Marks', 'View Confidential Quiz Keys']
   }
 };
 
@@ -181,29 +181,40 @@ export default function LoginView({ setActiveRoute }) {
     return Object.keys(errs).length === 0;
   };
 
-  const executeLogin = async (targetEmail, targetPassword, overrideRoute = null) => {
+  const executeLogin = async (targetEmail, targetPassword, overrideRoute = null, forcedMode = null) => {
     setErrorMsg('');
     setApprovalNotice(null);
     setLoading(true);
+    const activeMode = forcedMode || loginMode;
 
     try {
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail.trim(), password: targetPassword })
+        body: JSON.stringify({
+          email: targetEmail.trim(),
+          password: targetPassword,
+          loginMode: activeMode
+        })
       });
       const data = await res.json();
 
       if (data.success) {
         setSession(data.data.accessToken, data.data.refreshToken, data.data.user);
         
-        // Target landing page based on normalized role or override
+        // Target landing page based on workspace & normalized role or override
         if (overrideRoute) {
           setActiveRoute(overrideRoute);
+        } else if ((data.data.user.workspaceType || '').toUpperCase() === 'INDIVIDUAL') {
+          setActiveRoute('creator-dashboard');
         } else {
           const userRole = (data.data.user.role || '').toUpperCase();
           if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userRole === 'ORG_ADMIN') {
             setActiveRoute('admin-dashboard');
+          } else if (userRole === 'HOD') {
+            setActiveRoute('hod-dashboard');
+          } else if (userRole === 'SUPPORT') {
+            setActiveRoute('support-dashboard');
           } else if (userRole === 'TEACHER' || userRole === 'CREATOR') {
             setActiveRoute('creator-dashboard');
           } else {
@@ -341,10 +352,9 @@ export default function LoginView({ setActiveRoute }) {
           type="button"
           onClick={() => {
             setLoginMode('INDIVIDUAL');
-            setSelectedRole('STUDENT');
             if (isDevLoginsEnabled) {
-              setEmail(ROLE_CONFIGS.STUDENT.email);
-              setPassword(ROLE_CONFIGS.STUDENT.password);
+              setEmail('individual@qubeix.com');
+              setPassword('Password123!');
             }
             setErrorMsg('');
             setApprovalNotice(null);
@@ -514,32 +524,36 @@ export default function LoginView({ setActiveRoute }) {
 
               <div className="space-y-1.5 pt-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#34D399] block">
-                  Individual Features:
+                  Individual Workspace Capabilities:
                 </span>
                 <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
                   <CheckCircle2 size={13} className="text-[#34D399] shrink-0" />
-                  <span>Public & Self-Paced Quizzes</span>
+                  <span>Create &amp; Manage Personal Quizzes</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
                   <CheckCircle2 size={13} className="text-[#34D399] shrink-0" />
-                  <span>Interactive Study Flashcards</span>
+                  <span>Personal Question Bank &amp; Saved Questions</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
                   <CheckCircle2 size={13} className="text-[#34D399] shrink-0" />
-                  <span>Personal Mistake Notebook</span>
+                  <span>Host &amp; Join Quizzes via PIN or Link</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
                   <CheckCircle2 size={13} className="text-[#34D399] shrink-0" />
-                  <span>Affiliate with College Anytime</span>
+                  <span>Personal Analytics &amp; Assessment Calendar</span>
                 </div>
               </div>
 
-              {isDevLoginsEnabled && (
+              {isDevLoginsEnabled && loginMode === 'INSTITUTIONAL' && (
                 <div className="pt-3">
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => handleQuickLogin('STUDENT')}
+                    onClick={() => {
+                      setEmail('individual@qubeix.com');
+                      setPassword('Password123!');
+                      executeLogin('individual@qubeix.com', 'Password123!', 'creator-dashboard', 'INDIVIDUAL');
+                    }}
                     className="btn-emerald-primary w-full py-2.5 text-xs font-bold gap-2 shadow-lg shadow-[#10B981]/20"
                   >
                     <Sparkles size={14} />
@@ -754,7 +768,7 @@ export default function LoginView({ setActiveRoute }) {
               </button>
             </div>
 
-            {isDevLoginsEnabled && (
+            {isDevLoginsEnabled && loginMode === 'INSTITUTIONAL' && (
               <div className="pt-4 border-t border-[#1B2A44] space-y-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8] flex items-center gap-1.5">
                   <Sparkles size={13} className="text-[#34D399]" />

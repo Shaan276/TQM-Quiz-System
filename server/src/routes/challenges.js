@@ -23,7 +23,8 @@ router.post('/', authenticateToken, async (req, res, next) => {
       studentAnswer = '',
       officialAnswer = '',
       challengeReason,
-      studentNote = ''
+      studentNote = '',
+      requestType = 'INCORRECT_QUESTION'
     } = req.body;
 
     if (!quizId || !questionId || !challengeReason) {
@@ -50,12 +51,15 @@ router.post('/', authenticateToken, async (req, res, next) => {
       });
     }
 
+    const validReqType = ['INCORRECT_QUESTION', 'CLARIFICATION'].includes(String(requestType).toUpperCase())
+      ? String(requestType).toUpperCase()
+      : 'INCORRECT_QUESTION';
     const challengeId = generateUUID();
     await dbRun(
       `INSERT INTO question_challenges (
         id, quiz_id, quiz_version, question_id, student_id, attempt_id,
-        student_answer, official_answer, challenge_reason, student_note, status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
+        student_answer, official_answer, challenge_reason, student_note, request_type, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`,
       [
         challengeId,
         quizId,
@@ -66,7 +70,8 @@ router.post('/', authenticateToken, async (req, res, next) => {
         typeof studentAnswer === 'object' ? JSON.stringify(studentAnswer) : String(studentAnswer ?? ''),
         typeof officialAnswer === 'object' ? JSON.stringify(officialAnswer) : String(officialAnswer ?? ''),
         challengeReason,
-        studentNote
+        studentNote,
+        validReqType
       ]
     );
 

@@ -90,33 +90,69 @@ async function seedDemoAccounts(customDb = null) {
       id: 'qubeix-hod-uuid',
       email: 'hod@qubeix.com',
       name: 'Dr. Elena Vance (HOD)',
-      role: 'TEACHER',
+      role: 'HOD',
+      account_type: 'INSTITUTIONAL',
+      organization_id: 'demo-org-uuid',
       permissions: ['enrollment:approve', 'analytics:org_view']
     },
     {
       id: 'qubeix-support-uuid',
       email: 'support@qubeix.com',
-      name: 'Samira Patel (Support & Proctor)',
+      name: 'Samira Patel (Support)',
+      role: 'SUPPORT',
+      account_type: 'INSTITUTIONAL',
+      organization_id: 'demo-org-uuid',
+      permissions: []
+    },
+    {
+      id: 'qubeix-individual-uuid',
+      email: 'individual@qubeix.com',
+      name: 'Maya Lin (Individual)',
       role: 'TEACHER',
-      permissions: ['live:host', 'challenge:resolve', 'enrollment:approve']
+      account_type: 'INDIVIDUAL',
+      organization_id: null,
+      permissions: []
+    },
+    {
+      id: 'qubeix-dual-ind-uuid',
+      email: 'alex.dual@qubeix.com',
+      name: 'Alex Rivera (Personal)',
+      role: 'TEACHER',
+      account_type: 'INDIVIDUAL',
+      organization_id: null,
+      permissions: []
+    },
+    {
+      id: 'qubeix-dual-inst-uuid',
+      email: 'alex.dual@qubeix.com',
+      name: 'Alex Rivera (AITM Student)',
+      role: 'STUDENT',
+      account_type: 'INSTITUTIONAL',
+      organization_id: 'demo-org-uuid',
+      permissions: []
     }
   ];
 
   for (const acc of demoAccounts) {
     const permsJson = JSON.stringify(acc.permissions || []);
-    const existing = await dbGet(`SELECT id FROM users WHERE LOWER(email) = ?`, [acc.email], db);
+    const accType = acc.account_type || 'INSTITUTIONAL';
+    const orgId = acc.organization_id !== undefined ? acc.organization_id : 'demo-org-uuid';
+    const existing = await dbGet(
+      `SELECT id FROM users WHERE LOWER(email) = ? AND account_type = ? AND COALESCE(organization_id, '') = COALESCE(?, '')`,
+      [acc.email, accType, orgId || ''],
+      db
+    );
     if (!existing) {
       await dbRun(
-        `INSERT INTO users (id, email, password_hash, name, role, permissions, is_verified, approval_status, organization_id) VALUES (?, ?, ?, ?, ?, ?, 1, 'APPROVED', 'demo-org-uuid')`,
-        [acc.id, acc.email, passwordHash, acc.name, acc.role, permsJson],
+        `INSERT INTO users (id, email, password_hash, name, role, account_type, permissions, is_verified, approval_status, organization_id) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'APPROVED', ?)`,
+        [acc.id, acc.email, passwordHash, acc.name, acc.role, accType, permsJson, orgId],
         db
       );
-      console.log(`[Seeds] Created Qubeix account: ${acc.email} (${acc.role})`);
+      console.log(`[Seeds] Created Qubeix account: ${acc.email} (${accType}:${acc.role})`);
     } else {
-      // Ensure role & delegated permissions are up-to-date, verified, and approved
       await dbRun(
-        `UPDATE users SET role = ?, permissions = ?, is_verified = 1, approval_status = 'APPROVED', organization_id = 'demo-org-uuid' WHERE LOWER(email) = ?`,
-        [acc.role, permsJson, acc.email],
+        `UPDATE users SET name = ?, role = ?, account_type = ?, permissions = ?, is_verified = 1, approval_status = 'APPROVED', organization_id = ? WHERE id = ?`,
+        [acc.name, acc.role, accType, permsJson, orgId, existing.id],
         db
       );
     }
@@ -393,13 +429,24 @@ async function seedDemoAccounts(customDb = null) {
       WHERE id IN ('demo-teacher-uuid', 'qubeix-teacher1-uuid') AND department_id IS NULL
     `, [], db);
 
-    // Seed 3 practice-enabled Question Bank items for independent Student Practice Arena
     await dbRun(`
-      INSERT OR IGNORE INTO question_bank (id, creator_id, title, question_text, question_type, category, topic, difficulty, options_data, explanation, marks, is_practice_allowed)
-      VALUES
-        ('qb-practice-1', 'qubeix-teacher1-uuid', 'PDCA Cycle Meaning', 'What does the "P" in the PDCA (Deming) continuous improvement cycle stand for?', 'MCQ_SINGLE', 'TQM (Total Quality Management)', 'PDCA Cycle', 'EASY', '[{"option_key":"A","option_text":"Plan","is_correct":true},{"option_key":"B","option_text":"Produce","is_correct":false},{"option_key":"C","option_text":"Predict","is_correct":false},{"option_key":"D","option_text":"Prioritize","is_correct":false}]', 'PDCA stands for Plan-Do-Check-Act (or Adjust).', 1, 1),
-        ('qb-practice-2', 'qubeix-teacher1-uuid', 'Fishbone Diagram Tool', 'Which quality tool is also known as a Fishbone diagram?', 'MCQ_SINGLE', 'TQM (Total Quality Management)', 'Quality Tools', 'MEDIUM', '[{"option_key":"A","option_text":"Pareto Chart","is_correct":false},{"option_key":"B","option_text":"Ishikawa Cause-and-Effect Diagram","is_correct":true},{"option_key":"C","option_text":"Scatter Diagram","is_correct":false},{"option_key":"D","option_text":"Control Chart","is_correct":false}]', 'Kaoru Ishikawa introduced the cause-and-effect (fishbone) diagram to identify root causes of defects.', 1, 1),
-        ('qb-practice-3', 'qubeix-teacher1-uuid', 'DMAIC Acronym', 'In Six Sigma, DMAIC stands for Define, Measure, Analyze, Improve, and Control.', 'TRUE_FALSE', 'TQM (Total Quality Management)', 'Six Sigma', 'EASY', '[{"option_key":"A","option_text":"True","is_correct":true},{"option_key":"B","option_text":"False","is_correct":false}]', 'DMAIC is the core data-driven improvement cycle used in Six Sigma projects.', 1, 1)
+      UPDATE users SET department_id = 'demo-dept-tqm', faculty_school = 'School of Engineering & Technology', designation = 'Head of Department'
+      WHERE id = 'qubeix-hod-uuid'
+    `, [], db);
+
+    await dbRun(`
+      UPDATE users SET designation = 'Technical & Account Support Specialist'
+      WHERE id = 'qubeix-support-uuid'
+    `, [], db);
+
+    await dbRun(`
+      INSERT OR IGNORE INTO announcements (id, organization_id, author_id, title, body, audience_role, is_global)
+      VALUES ('ann-welcome-aitm', 'demo-org-uuid', 'qubeix-orgadmin-uuid', 'Midterm Assessment Schedule Published', 'TQM Module 1 Midterm Assessment is open for Section A students. Please check your Assessment Calendar for submission windows.', 'ALL', 0)
+    `, [], db);
+
+    await dbRun(`
+      INSERT OR IGNORE INTO support_tickets (id, requester_id, organization_id, workspace_scope, category, priority, status, subject, description)
+      VALUES ('ticket-demo-1', 'qubeix-student1-uuid', 'demo-org-uuid', 'INSTITUTIONAL', 'PIN_JOIN', 'MEDIUM', 'OPEN', 'Unable to verify session PIN on mobile', 'Requesting help verifying live session PIN join flow on campus Wi-Fi.')
     `, [], db);
 
     // 8. Teacher Allocation (Prof. Sarah Jenkins teaches TQM-301 to Section A)

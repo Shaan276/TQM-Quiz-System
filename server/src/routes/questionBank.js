@@ -27,8 +27,9 @@ router.get('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req, 
     } = req.query;
 
     const offset = (Math.max(1, parseInt(page)) - 1) * parseInt(limit);
-    const params = [userId];
-    let whereClauses = [`creator_id = ?`];
+    const wsScope = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase() === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'INSTITUTIONAL';
+    const params = [userId, wsScope];
+    let whereClauses = [`creator_id = ?`, `COALESCE(workspace_scope, 'INSTITUTIONAL') = ?`];
 
     if (search.trim()) {
       whereClauses.push(`(title LIKE ? OR question_text LIKE ? OR question_code LIKE ?)`);
@@ -162,14 +163,18 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
     }
 
     const id = generateUUID();
+    const wsScope = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase() === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'INSTITUTIONAL';
+    const orgScopeId = wsScope === 'INDIVIDUAL' ? null : (req.user.organizationId || null);
     await dbRun(
       `INSERT INTO question_bank (
-        id, creator_id, title, question_text, question_type, category,
+        id, creator_id, workspace_scope, organization_id, title, question_text, question_type, category,
         difficulty, tags, marks, explanation, options_data, settings, question_code
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         userId,
+        wsScope,
+        orgScopeId,
         title.trim() || 'Untitled Bank Question',
         question_text.trim(),
         question_type,

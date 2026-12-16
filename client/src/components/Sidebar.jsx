@@ -1,228 +1,268 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { 
-  Zap, 
-  LayoutDashboard, 
-  User, 
-  LogOut, 
-  ShieldCheck, 
-  GraduationCap, 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle,
+import {
+  Zap,
+  LayoutDashboard,
+  LogOut,
+  ShieldCheck,
+  GraduationCap,
   Database,
-  PlusCircle,
   FolderKanban,
   BookMarked,
   History,
-  Shield,
   Radio,
   BarChart3,
-  Target
+  Calendar,
+  Bookmark,
+  MessageSquare,
+  Megaphone,
+  LifeBuoy,
+  Building2,
+  Activity,
+  ChevronDown,
+  ChevronRight,
+  PlusCircle,
+  ClipboardCheck
 } from 'lucide-react';
 
 export default function Sidebar({ activeRoute, setActiveRoute }) {
   const { user, logout } = useAuth();
+  const [openGroups, setOpenGroups] = useState({ primary: true, insights: true, admin: true });
 
+  const toggleGroup = (key) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const wsType = (user?.workspaceType || user?.accountType || 'INSTITUTIONAL').toUpperCase();
+  const isIndividual = wsType === 'INDIVIDUAL';
   const role = (user?.role || '').toUpperCase();
-  const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN';
-  const isOrgAdmin = role === 'ORG_ADMIN';
-  const isTeacher = role === 'TEACHER' || role === 'CREATOR';
-  const isStudent = role === 'STUDENT' || role === 'LEARNER';
+  const isSuperAdmin = !isIndividual && (role === 'SUPER_ADMIN' || role === 'ADMIN');
+  const isOrgAdmin = !isIndividual && role === 'ORG_ADMIN';
+  const isHod = !isIndividual && role === 'HOD';
+  const isSupport = !isIndividual && role === 'SUPPORT';
+  const isTeacher = !isIndividual && (role === 'TEACHER' || role === 'CREATOR');
+  const isStudent = !isIndividual && (role === 'STUDENT' || role === 'LEARNER');
 
   const handleLogout = async () => {
     await logout();
-    setActiveRoute('landing');
+    setActiveRoute('login');
   };
+
+  const navBtn = (route, label, Icon, accent = 'emerald') => {
+    const active = activeRoute === route;
+    const activeClass =
+      accent === 'purple'
+        ? 'bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/40'
+        : accent === 'amber'
+        ? 'bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40'
+        : accent === 'cyan'
+        ? 'bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/40'
+        : 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/40';
+
+    return (
+      <button
+        key={`${route}-${label}`}
+        type="button"
+        onClick={() => setActiveRoute(route)}
+        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
+          active ? activeClass : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
+        }`}
+      >
+        <Icon size={14} className="shrink-0" />
+        <span className="truncate">{label}</span>
+      </button>
+    );
+  };
+
+  const groupHeader = (key, title, colorClass = 'text-[#34D399]') => (
+    <button
+      type="button"
+      onClick={() => toggleGroup(key)}
+      className={`w-full flex items-center justify-between text-[10px] font-bold tracking-wider uppercase px-3 py-1 ${colorClass} hover:opacity-80`}
+    >
+      <span>{title}</span>
+      {openGroups[key] ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+    </button>
+  );
 
   return (
     <aside className="w-64 bg-[#0B111D] border-r border-[#1B2A44] flex flex-col justify-between shrink-0 select-none h-screen sticky top-0 overflow-y-auto z-30">
-      
-      {/* Top Header & Brand */}
-      <div className="p-5 space-y-5">
-        
-        {/* Brand Logo */}
-        <div 
-          onClick={() => setActiveRoute('landing')}
-          className="flex items-center gap-3 cursor-pointer group"
-        >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#10B981]/20 to-[#06B6D4]/20 border border-[#34D399]/40 flex items-center justify-center text-[#34D399] shadow-lg shadow-[#10B981]/10 group-hover:scale-105 transition-transform">
-            <svg viewBox="0 0 24 24" className="w-6 h-6 fill-none stroke-current stroke-2 text-[#34D399]" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-              <line x1="12" y1="22.08" x2="12" y2="12" />
-            </svg>
+      <div>
+        {/* Brand Header */}
+        <div className="h-16 px-5 border-b border-[#1B2A44] flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#10B981] to-[#34D399] flex items-center justify-center text-[#042F2E] font-extrabold shadow-lg shadow-[#10B981]/20 shrink-0">
+            <Zap size={18} className="fill-current" />
           </div>
           <div>
-            <span className="font-black text-xl tracking-wider text-white">
+            <span className="text-base font-extrabold tracking-tight text-white block leading-none">
               QUBEIX
             </span>
-            <p className="text-[10px] text-[#34D399] font-bold tracking-widest uppercase">
-              ASSESSMENT OS
-            </p>
+            <span className="text-[10px] font-mono text-[#34D399] tracking-widest uppercase">
+              {isIndividual ? 'INDIVIDUAL' : 'ASSESSMENT OS'}
+            </span>
           </div>
         </div>
 
-        {/* User Role Status Pill */}
-        <div className="p-3 rounded-xl bg-[#121D32] border border-[#1F304E] flex items-center justify-between">
-          <div className="flex items-center gap-2 overflow-hidden">
-            <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 overflow-hidden ${
-              isSuperAdmin 
-                ? 'bg-[#F59E0B]/20 text-[#F59E0B] border border-[#F59E0B]/30' 
-                : isOrgAdmin
-                ? 'bg-[#38BDF8]/20 text-[#38BDF8] border border-[#38BDF8]/30'
-                : isTeacher
-                ? 'bg-[#8B5CF6]/20 text-[#8B5CF6] border border-[#8B5CF6]/30'
-                : 'bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/30'
-            }`}>
-              {user?.avatarUrl ? (
-                <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
-              ) : isSuperAdmin ? <ShieldCheck size={14} /> : isOrgAdmin ? <ShieldCheck size={14} /> : isTeacher ? <FolderKanban size={14} /> : <GraduationCap size={14} />}
-            </div>
-            <div className="overflow-hidden">
-              <p className="text-xs font-bold text-white truncate">{user?.name || 'Guest User'}</p>
-              <p className="text-[10px] text-[#64748B] font-semibold uppercase">{user?.role || 'NOT LOGGED IN'}</p>
+        {/* Workspace Identity Pill */}
+        {user && (
+          <div className="p-4 border-b border-[#1B2A44]">
+            <div className="p-3 rounded-xl bg-[#0F172A] border border-[#1E2E4A] flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#10B981]/20 text-[#34D399] flex items-center justify-center font-bold text-xs shrink-0">
+                {user.name ? user.name[0].toUpperCase() : 'U'}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold text-white truncate">{user.name}</p>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[#38BDF8] truncate">
+                  {isIndividual ? 'Personal Workspace' : user.role}
+                </p>
+              </div>
             </div>
           </div>
+        )}
 
-          {user?.isVerified ? (
-            <span title="Email Verified" className="text-[#34D399]"><CheckCircle2 size={16} /></span>
-          ) : user ? (
-            <span title="Email Unverified" className="text-[#F59E0B]"><AlertCircle size={16} /></span>
-          ) : null}
-        </div>
-
-        {/* Navigation Links Grouped Strictly by Role */}
-        <div className="space-y-4">
-          {user && (
+        {/* Navigation */}
+        <div className="p-3 space-y-4">
+          {!user ? (
+            <div className="space-y-1">
+              {navBtn('landing', 'Platform Home', LayoutDashboard)}
+            </div>
+          ) : (
             <>
-              {/* Student Role Exclusive Navigation */}
+              {/* 1. INDIVIDUAL WORKSPACE */}
+              {isIndividual && (
+                <>
+                  <div className="space-y-1">
+                    {groupHeader('primary', 'Individual Workspace', 'text-[#34D399]')}
+                    {openGroups.primary && (
+                      <div className="space-y-1">
+                        {navBtn('creator-dashboard', 'Dashboard & My Quizzes', LayoutDashboard)}
+                        {navBtn('quiz-studio', 'Create Quiz', PlusCircle)}
+                        {navBtn('question-bank', 'Question Bank', Database)}
+                        {navBtn('live-session', 'Join Quiz (PIN)', Radio)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1 pt-2 border-t border-[#1B2A44]">
+                    {groupHeader('insights', 'Records & Planning', 'text-[#38BDF8]')}
+                    {openGroups.insights && (
+                      <div className="space-y-1">
+                        {navBtn('saved-questions', 'Saved Questions', Bookmark, 'cyan')}
+                        {navBtn('attempt-history', 'Past Attempts & Scores', History, 'cyan')}
+                        {navBtn('teacher-insights', 'Performance Analytics', BarChart3, 'cyan')}
+                        {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
+                        {navBtn('questions-requests', 'Questions & Requests', MessageSquare, 'cyan')}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* 2. STUDENT (INSTITUTIONAL) */}
               {isStudent && (
-                <div className="space-y-1">
-                  <p className="text-[10px] font-bold tracking-wider text-[#34D399] uppercase px-3 mb-1 flex items-center gap-1.5">
-                    <GraduationCap size={13} />
-                    Learner Platform
-                  </p>
-
-                  <button
-                    onClick={() => setActiveRoute('learner-dashboard')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'learner-dashboard' ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <GraduationCap size={15} />
-                    Assessment Hub
-                  </button>
-
-                  <button
-                    onClick={() => setActiveRoute('mistake-notebook')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'mistake-notebook' ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <BookMarked size={15} />
-                    Mistake Notebook
-                  </button>
-
-                  <button
-                    onClick={() => setActiveRoute('attempt-history')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'attempt-history' ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <History size={15} />
-                    Past Attempts & Scores
-                  </button>
-
-                  <button
-                    onClick={() => setActiveRoute('practice-arena')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'practice-arena' ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <Target size={15} />
-                    Practice Arena
-                  </button>
-
-                  <button
-                    onClick={() => setActiveRoute('live-session')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'live-session' ? 'bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/50' : 'text-[#34D399] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <Radio size={15} className="animate-pulse" />
-                    Join Live Game (PIN)
-                  </button>
-                </div>
+                <>
+                  <div className="space-y-1">
+                    {groupHeader('primary', 'Learner Platform', 'text-[#34D399]')}
+                    {openGroups.primary && (
+                      <div className="space-y-1">
+                        {navBtn('learner-dashboard', 'Dashboard & Hub', GraduationCap)}
+                        {navBtn('assessment-calendar', 'Assessment Calendar', Calendar)}
+                        {navBtn('live-session', 'Join Live Game (PIN)', Radio)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1 pt-2 border-t border-[#1B2A44]">
+                    {groupHeader('insights', 'Review & Analytics', 'text-[#38BDF8]')}
+                    {openGroups.insights && (
+                      <div className="space-y-1">
+                        {navBtn('mistake-notebook', 'Mistake Notebook', BookMarked, 'cyan')}
+                        {navBtn('saved-questions', 'Saved Questions', Bookmark, 'cyan')}
+                        {navBtn('attempt-history', 'Past Attempts & Analytics', History, 'cyan')}
+                        {navBtn('questions-requests', 'Questions & Requests', MessageSquare, 'cyan')}
+                        {navBtn('announcements', 'Announcements', Megaphone, 'cyan')}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
 
-              {/* Teacher Role Exclusive Navigation */}
+              {/* 3. TEACHER (INSTITUTIONAL) */}
               {isTeacher && (
+                <>
+                  <div className="space-y-1">
+                    {groupHeader('primary', 'Teacher Studio', 'text-[#A78BFA]')}
+                    {openGroups.primary && (
+                      <div className="space-y-1">
+                        {navBtn('creator-dashboard', 'Dashboard & Quizzes', FolderKanban, 'purple')}
+                        {navBtn('quiz-studio', 'Quiz Studio', PlusCircle, 'purple')}
+                        {navBtn('question-bank', 'Question Bank', Database, 'purple')}
+                        {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'purple')}
+                      </div>
+                    )}
+                  </div>
+                  <div className="space-y-1 pt-2 border-t border-[#1B2A44]">
+                    {groupHeader('insights', 'Insights & Requests', 'text-[#38BDF8]')}
+                    {openGroups.insights && (
+                      <div className="space-y-1">
+                        {navBtn('teacher-insights', 'Question & Class Insights', BarChart3, 'cyan')}
+                        {navBtn('questions-requests', 'Student Requests', MessageSquare, 'cyan')}
+                        {navBtn('announcements', 'Announcements', Megaphone, 'cyan')}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* 4. HOD / COORDINATOR */}
+              {isHod && (
+                <>
+                  <div className="space-y-1">
+                    {groupHeader('primary', 'Department Oversight', 'text-[#F472B6]')}
+                    {openGroups.primary && (
+                      <div className="space-y-1">
+                        {navBtn('hod-dashboard', 'HOD Overview & Reports', ClipboardCheck, 'purple')}
+                        {navBtn('assessment-calendar', 'Dept Schedule', Calendar, 'cyan')}
+                        {navBtn('announcements', 'Announcements', Megaphone, 'cyan')}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {/* 5. SUPPORT */}
+              {isSupport && (
                 <div className="space-y-1">
-                  <p className="text-[10px] font-bold tracking-wider text-[#A78BFA] uppercase px-3 mb-1 flex items-center gap-1.5">
-                    <FolderKanban size={13} />
-                    Teacher Studio
-                  </p>
-
-                  <button
-                    onClick={() => setActiveRoute('creator-dashboard')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'creator-dashboard' || activeRoute === 'quiz-studio' ? 'bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <FolderKanban size={15} />
-                    Quiz Studio & Center
-                  </button>
-
-                  <button
-                    onClick={() => setActiveRoute('teacher-insights')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'teacher-insights' ? 'bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <BarChart3 size={15} />
-                    Assessment Insights
-                  </button>
-
-                  <button
-                    onClick={() => setActiveRoute('question-bank')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'question-bank' ? 'bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <Database size={15} />
-                    Question Bank
-                  </button>
+                  {groupHeader('primary', 'Support Helpdesk', 'text-[#2DD4BF]')}
+                  {openGroups.primary && (
+                    <div className="space-y-1">
+                      {navBtn('support-dashboard', 'Tickets & Lookup', LifeBuoy)}
+                      {navBtn('announcements', 'System Notices', Megaphone, 'cyan')}
+                    </div>
+                  )}
                 </div>
               )}
 
-              {/* Super Admin & Org Admin Exclusive Navigation */}
+              {/* 6. ORG ADMIN & SUPER ADMIN */}
               {(isSuperAdmin || isOrgAdmin) && (
-                <div className="space-y-1">
-                  <p className="text-[10px] font-bold tracking-wider text-[#FBBF24] uppercase px-3 mb-1 flex items-center gap-1.5">
-                    <ShieldCheck size={13} />
-                    {isSuperAdmin ? 'Superadmin Console' : 'Institutional Admin'}
-                  </p>
-
-                  <button
-                    onClick={() => setActiveRoute('admin-dashboard')}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                      activeRoute === 'admin-dashboard' ? 'bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                    }`}
-                  >
-                    <ShieldCheck size={15} className="text-[#FBBF24]" />
-                    {isSuperAdmin ? 'Colleges & User Control' : 'Users & Cohorts'}
-                  </button>
-                </div>
+                <>
+                  <div className="space-y-1">
+                    {groupHeader('admin', isSuperAdmin ? 'Platform Control' : 'Institutional Admin', 'text-[#FBBF24]')}
+                    {openGroups.admin && (
+                      <div className="space-y-1">
+                        {navBtn('admin-dashboard', isSuperAdmin ? 'Organizations & Control' : 'Members & Structure', ShieldCheck, 'amber')}
+                        {isSuperAdmin && navBtn('support-dashboard', 'Support Management', LifeBuoy, 'cyan')}
+                        {navBtn('announcements', isSuperAdmin ? 'System Announcements' : 'College Announcements', Megaphone, 'amber')}
+                        {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </>
           )}
-
         </div>
-
       </div>
 
-      {/* Bottom Auth Action Button */}
+      {/* Bottom Logout */}
       <div className="p-4 border-t border-[#1B2A44] bg-[#0A101A]">
         {user ? (
           <button
@@ -234,22 +274,15 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
           </button>
         ) : (
           <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => setActiveRoute('login')}
-              className="btn-secondary py-2 text-xs"
-            >
+            <button onClick={() => setActiveRoute('login')} className="btn-secondary py-2 text-xs">
               Sign In
             </button>
-            <button
-              onClick={() => setActiveRoute('register')}
-              className="btn-emerald-primary py-2 text-xs"
-            >
-              Register
+            <button onClick={() => setActiveRoute('register')} className="btn-emerald-primary py-2 text-xs">
+              Join Now
             </button>
           </div>
         )}
       </div>
-
     </aside>
   );
 }

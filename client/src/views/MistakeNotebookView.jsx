@@ -308,14 +308,6 @@ export default function MistakeNotebookView({ setActiveRoute }) {
             </select>
           )}
 
-          <button
-            type="button"
-            onClick={() => setActiveRoute('practice-arena')}
-            className="btn-emerald-primary text-xs py-2 px-3.5 font-bold shrink-0"
-          >
-            Practice Mistakes
-          </button>
-
         </div>
       </div>
 

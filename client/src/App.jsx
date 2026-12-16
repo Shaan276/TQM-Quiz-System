@@ -20,13 +20,18 @@ import QuizAttemptView from './views/QuizAttemptView';
 import QuizResultView from './views/QuizResultView';
 import MistakeNotebookView from './views/MistakeNotebookView';
 import AttemptHistoryView from './views/AttemptHistoryView';
-import PracticeArenaView from './views/PracticeArenaView';
+import SavedQuestionsView from './views/SavedQuestionsView';
+import AssessmentCalendarView from './views/AssessmentCalendarView';
+import QuestionsRequestsView from './views/QuestionsRequestsView';
+import AnnouncementsView from './views/AnnouncementsView';
+import HodDashboardView from './views/HodDashboardView';
+import SupportDashboardView from './views/SupportDashboardView';
 import SuperAdminView from './views/SuperAdminView';
 import LiveHostView from './views/LiveHostView';
 import LiveSessionView from './views/LiveSessionView';
 
 export default function App() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, workspaces, switchWorkspace } = useAuth();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [profileSection, setProfileSection] = useState('identity');
   const profileMenuRef = useRef(null);
@@ -47,8 +52,9 @@ export default function App() {
     'landing', 'register', 'login', 'forgot-password', 'reset-password',
     'verify-email', 'profile', 'creator-dashboard', 'quiz-studio',
     'question-bank', 'teacher-insights', 'learner-dashboard', 'quiz-attempt', 'quiz-result',
-    'mistake-notebook', 'attempt-history', 'practice-arena', 'admin-dashboard',
-    'live-host', 'live-session'
+    'mistake-notebook', 'attempt-history', 'saved-questions', 'assessment-calendar',
+    'questions-requests', 'announcements', 'hod-dashboard', 'support-dashboard',
+    'admin-dashboard', 'live-host', 'live-session'
   ];
 
   function resolvePathToRoute(pathname, currentUser = null) {
@@ -80,8 +86,12 @@ export default function App() {
         }
         return 'login';
       }
+      const wsType = (activeUser.workspaceType || activeUser.accountType || 'INSTITUTIONAL').toUpperCase();
+      if (wsType === 'INDIVIDUAL') return 'creator-dashboard';
       const role = (activeUser.role || '').toUpperCase();
       if (role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'ORG_ADMIN') return 'admin-dashboard';
+      if (role === 'HOD') return 'hod-dashboard';
+      if (role === 'SUPPORT') return 'support-dashboard';
       if (role === 'TEACHER' || role === 'CREATOR') return 'creator-dashboard';
       return 'learner-dashboard';
     }
@@ -187,22 +197,40 @@ export default function App() {
     }
   }, [loading, user, activeRoute, setActiveRoute]);
 
-  // Strict Role-Based View Guard
+  // Strict Role-Based & Workspace-Based View Guard
   useEffect(() => {
     if (!user) return;
+    const wsType = (user.workspaceType || user.accountType || 'INSTITUTIONAL').toUpperCase();
     const role = (user.role || '').toUpperCase();
     const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN';
     const isOrgAdmin = role === 'ORG_ADMIN';
+    const isHod = role === 'HOD';
+    const isSupport = role === 'SUPPORT';
     const isTeacher = role === 'TEACHER' || role === 'CREATOR';
     const isStudent = role === 'STUDENT' || role === 'LEARNER';
 
+    if (wsType === 'INDIVIDUAL' && ['admin-dashboard', 'hod-dashboard', 'support-dashboard', 'learner-dashboard'].includes(activeRoute)) {
+      setActiveRoute('creator-dashboard');
+      return;
+    }
+
+    if (isHod && ['creator-dashboard', 'quiz-studio', 'question-bank', 'admin-dashboard', 'learner-dashboard', 'support-dashboard'].includes(activeRoute)) {
+      setActiveRoute('hod-dashboard');
+      return;
+    }
+
+    if (isSupport && ['creator-dashboard', 'quiz-studio', 'question-bank', 'teacher-insights', 'admin-dashboard', 'learner-dashboard', 'hod-dashboard'].includes(activeRoute)) {
+      setActiveRoute('support-dashboard');
+      return;
+    }
+
     // Student blocked from Teacher Studio and Admin Console
-    if (isStudent && ['creator-dashboard', 'quiz-studio', 'question-bank', 'teacher-insights', 'admin-dashboard'].includes(activeRoute)) {
+    if (isStudent && ['creator-dashboard', 'quiz-studio', 'question-bank', 'teacher-insights', 'admin-dashboard', 'hod-dashboard', 'support-dashboard'].includes(activeRoute)) {
       setActiveRoute('learner-dashboard');
     }
 
     // Teacher blocked from Admin Console and Student platform
-    if (isTeacher && !isSuperAdmin && !isOrgAdmin && ['admin-dashboard', 'learner-dashboard'].includes(activeRoute)) {
+    if (isTeacher && !isSuperAdmin && !isOrgAdmin && ['admin-dashboard', 'learner-dashboard', 'hod-dashboard', 'support-dashboard'].includes(activeRoute)) {
       setActiveRoute('creator-dashboard');
     }
 
@@ -366,6 +394,44 @@ export default function App() {
                       <Key size={14} />
                       Change Password
                     </button>
+                    {workspaces && workspaces.length > 1 && (
+                      <div className="my-1 border-t border-[#1B2A44] pt-1.5 px-3 pb-1.5 space-y-1">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] px-1">
+                          Switch Workspace
+                        </p>
+                        {workspaces.map((ws) => (
+                          <button
+                            key={ws.id}
+                            type="button"
+                            disabled={ws.isCurrent}
+                            onClick={async () => {
+                              setProfileMenuOpen(false);
+                              const res = await switchWorkspace(ws.id);
+                              if (res.success && res.user) {
+                                if ((res.user.workspaceType || '').toUpperCase() === 'INDIVIDUAL') {
+                                  setActiveRoute('creator-dashboard');
+                                } else {
+                                  const r = (res.user.role || '').toUpperCase();
+                                  setActiveRoute(
+                                    r === 'HOD' ? 'hod-dashboard' :
+                                    r === 'SUPPORT' ? 'support-dashboard' :
+                                    ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes(r) ? 'admin-dashboard' :
+                                    ['TEACHER', 'CREATOR'].includes(r) ? 'creator-dashboard' : 'learner-dashboard'
+                                  );
+                                }
+                              }
+                            }}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                              ws.isCurrent
+                                ? 'bg-[#10B981]/15 text-[#34D399] cursor-default'
+                                : 'text-[#CBD5E1] hover:bg-[#132238] hover:text-white'
+                            }`}
+                          >
+                            {ws.label} {ws.isCurrent ? '(Active)' : ''}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <div className="my-1 border-t border-[#1B2A44]" />
                     <button
                       type="button"
@@ -508,12 +574,12 @@ export default function App() {
             />
           )}
 
-          {/* Practice Arena (Independent Learning) */}
-          {activeRoute === 'practice-arena' && (
-            <PracticeArenaView
-              setActiveRoute={setActiveRoute}
-            />
-          )}
+          {activeRoute === 'saved-questions' && <SavedQuestionsView />}
+          {activeRoute === 'assessment-calendar' && <AssessmentCalendarView onStartAttempt={handleStartAttempt} />}
+          {activeRoute === 'questions-requests' && <QuestionsRequestsView />}
+          {activeRoute === 'announcements' && <AnnouncementsView />}
+          {activeRoute === 'hod-dashboard' && <HodDashboardView />}
+          {activeRoute === 'support-dashboard' && <SupportDashboardView />}
 
           {/* Superadmin Console (P3) */}
           {activeRoute === 'admin-dashboard' && (

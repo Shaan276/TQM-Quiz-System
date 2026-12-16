@@ -75,12 +75,21 @@ router.post(
       const cleanEmail = email.trim().toLowerCase();
       const cleanName = name.trim();
 
-      // Check duplicate email
-      const existingUser = await dbGet(`SELECT id FROM users WHERE LOWER(email) = ?`, [cleanEmail]);
+      // Determine workspace accountType & role safely
+      const explicitIndividual = req.body.accountType === 'INDIVIDUAL';
+      const isInstitutional = !explicitIndividual && (req.body.accountType === 'INSTITUTIONAL' || !!req.body.organizationId);
+      const accountTypeVal = explicitIndividual ? 'INDIVIDUAL' : 'INSTITUTIONAL';
+      const targetOrgId = isInstitutional ? (req.body.organizationId || null) : null;
+
+      // Scoped duplicate check: same email may exist once in INDIVIDUAL and once per institution
+      const existingUser = await dbGet(
+        `SELECT id FROM users WHERE LOWER(email) = ? AND account_type = ? AND COALESCE(organization_id, '') = COALESCE(?, '')`,
+        [cleanEmail, accountTypeVal, targetOrgId || '']
+      );
       if (existingUser) {
         return res.status(409).json({
           success: false,
-          error: { code: 'ERR_DUPLICATE_EMAIL', message: 'An account with this email address already exists' }
+          error: { code: 'ERR_DUPLICATE_EMAIL', message: `An ${accountTypeVal.toLowerCase()} account with this email address already exists` }
         });
       }
 
@@ -89,35 +98,31 @@ router.post(
       const passwordHash = await bcrypt.hash(password, salt);
       const userId = crypto.randomUUID();
 
-      // Enforce role and account type
-      const isInstitutional = req.body.accountType === 'INSTITUTIONAL' || !!req.body.organizationId;
-      let assignedRole = 'STUDENT';
-      if (req.body.role) {
+      let assignedRole = explicitIndividual ? 'TEACHER' : 'STUDENT';
+      if (!explicitIndividual && req.body.role) {
         const requested = normalizeRole(req.body.role);
         if (['STUDENT', 'TEACHER'].includes(requested)) {
           assignedRole = requested;
         }
       }
 
-      // Institutional accounts (School / College) require Admin / Teacher approval before login
-      // Individual accounts are approved immediately for self-paced learning
-      const initialApproval = isInstitutional ? 'PENDING' : (assignedRole === 'TEACHER' ? 'PENDING' : 'APPROVED');
-      const targetOrgId = isInstitutional ? (req.body.organizationId || null) : null;
+      // Individual accounts are approved immediately; Institutional accounts require Admin / Teacher approval
+      const initialApproval = explicitIndividual
+        ? 'APPROVED'
+        : (isInstitutional ? 'PENDING' : (assignedRole === 'TEACHER' ? 'PENDING' : 'APPROVED'));
 
-      // OTP verification temporarily disabled as requested: new users can directly login!
-      // In automated test environments requiring token verification, honor x-require-verification header
       const isAutoVerify = req.headers['x-auto-verify'] === 'true'
         || (process.env.NODE_ENV !== 'test' && req.headers['x-require-verification'] !== 'true')
         || process.env.AUTO_VERIFY === 'true';
       const isVerifiedVal = isAutoVerify ? 1 : 0;
 
-      const teacherIdVal = assignedRole === 'TEACHER' ? (req.body.teacherId ? req.body.teacherId.trim() : null) : null;
-      const studentIdVal = assignedRole === 'STUDENT' ? ((req.body.studentId || req.body.rollNumber) ? (req.body.studentId || req.body.rollNumber).trim() : null) : null;
+      const teacherIdVal = !explicitIndividual && assignedRole === 'TEACHER' ? (req.body.teacherId ? req.body.teacherId.trim() : null) : null;
+      const studentIdVal = !explicitIndividual && assignedRole === 'STUDENT' ? ((req.body.studentId || req.body.rollNumber) ? (req.body.studentId || req.body.rollNumber).trim() : null) : null;
       const avatarUrlVal = req.body.avatarUrl || null;
 
       await dbRun(
-        `INSERT INTO users (id, email, password_hash, name, role, organization_id, is_verified, approval_status, avatar_url, teacher_id, student_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [userId, cleanEmail, passwordHash, cleanName, assignedRole, targetOrgId, isVerifiedVal, initialApproval, avatarUrlVal, teacherIdVal, studentIdVal]
+        `INSERT INTO users (id, email, password_hash, name, role, account_type, organization_id, is_verified, approval_status, avatar_url, teacher_id, student_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [userId, cleanEmail, passwordHash, cleanName, assignedRole, accountTypeVal, targetOrgId, isVerifiedVal, initialApproval, avatarUrlVal, teacherIdVal, studentIdVal]
       );
 
       // If registered under an academic section in institutional mode, record pending student enrollment
@@ -201,6 +206,7 @@ router.post(
             name: cleanName,
             email: cleanEmail,
             role: assignedRole,
+            workspaceType: accountTypeVal,
             isVerified: isVerifiedVal === 1
           },
           message: isAutoVerify
@@ -222,7 +228,7 @@ router.post(
   rateLimiter({ windowMs: 60 * 1000, maxRequests: 10, message: 'Too many login attempts. Please try again in a minute.' }),
   async (req, res, next) => {
     try {
-      const { email, password } = req.body;
+      const { email, password, loginMode, organizationId } = req.body;
 
       if (!email || !password) {
         return res.status(400).json({
@@ -232,17 +238,47 @@ router.post(
       }
 
       const cleanEmail = email.trim().toLowerCase();
-      const user = await dbGet(`SELECT * FROM users WHERE LOWER(email) = ?`, [cleanEmail]);
+      const candidates = await dbAll(`SELECT * FROM users WHERE LOWER(email) = ?`, [cleanEmail]);
 
-      if (!user) {
+      if (!candidates || candidates.length === 0) {
         return res.status(401).json({
           success: false,
           error: { code: 'ERR_INVALID_CREDENTIALS', message: 'Invalid email or password' }
         });
       }
 
-      const isMatch = await bcrypt.compare(password, user.password_hash);
-      if (!isMatch) {
+      let pool = candidates;
+      if (loginMode === 'INDIVIDUAL') {
+        pool = candidates.filter(u => (u.account_type || 'INSTITUTIONAL') === 'INDIVIDUAL');
+        if (pool.length === 0) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'ERR_WRONG_PORTAL', message: 'No Individual QUBEIX account found for this email. Use School / College Login or register an Individual account.' }
+          });
+        }
+      } else if (loginMode === 'INSTITUTIONAL') {
+        pool = candidates.filter(u => (u.account_type || 'INSTITUTIONAL') === 'INSTITUTIONAL');
+        if (organizationId) {
+          const orgFiltered = pool.filter(u => u.organization_id === organizationId);
+          if (orgFiltered.length > 0) pool = orgFiltered;
+        }
+        if (pool.length === 0) {
+          return res.status(401).json({
+            success: false,
+            error: { code: 'ERR_WRONG_PORTAL', message: 'No Institutional account found for this email. Use Individual Login or register under your college.' }
+          });
+        }
+      }
+
+      let user = null;
+      for (const candidate of pool) {
+        if (await bcrypt.compare(password, candidate.password_hash)) {
+          user = candidate;
+          break;
+        }
+      }
+
+      if (!user) {
         return res.status(401).json({
           success: false,
           error: { code: 'ERR_INVALID_CREDENTIALS', message: 'Invalid email or password' }
@@ -288,12 +324,16 @@ router.post(
         });
       }
 
+      const workspaceType = (user.account_type || 'INSTITUTIONAL').toUpperCase();
+
       // Generate JWT Access and Refresh Tokens
       const tokenPayload = {
         id: user.id,
         email: user.email,
         name: user.name,
         role: user.role,
+        workspaceType,
+        organizationId: user.organization_id || null,
         isVerified: user.is_verified === 1
       };
 
@@ -310,8 +350,8 @@ router.post(
 
       // Audit log
       await dbRun(
-        `INSERT INTO audit_logs (user_id, action, details) VALUES (?, 'USER_LOGIN', 'User successfully authenticated')`,
-        [user.id]
+        `INSERT INTO audit_logs (user_id, action, details) VALUES (?, 'USER_LOGIN', ?)`,
+        [user.id, `User authenticated in ${workspaceType} workspace`]
       );
 
       return res.json({
@@ -324,6 +364,8 @@ router.post(
             name: user.name,
             email: user.email,
             role: user.role,
+            workspaceType,
+            accountType: workspaceType,
             avatarUrl: user.avatar_url || null,
             teacherId: user.teacher_id || null,
             studentId: user.student_id || null,
@@ -781,6 +823,8 @@ router.post('/refresh', async (req, res, next) => {
       email: user.email,
       name: user.name,
       role: user.role,
+      workspaceType: (user.account_type || 'INSTITUTIONAL').toUpperCase(),
+      organizationId: user.organization_id || null,
       isVerified: user.is_verified === 1
     });
 
@@ -798,6 +842,114 @@ router.post('/refresh', async (req, res, next) => {
       data: {
         accessToken: newAccessToken,
         refreshToken: newRawRefreshToken
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 9. List Authorized Workspaces (GET /api/v1/auth/workspaces)
+// -------------------------------------------------------------
+router.get('/workspaces', authenticateToken, async (req, res, next) => {
+  try {
+    const cleanEmail = (req.user.email || '').trim().toLowerCase();
+    const accounts = await dbAll(
+      `SELECT u.id, u.name, u.email, u.role, u.account_type, u.organization_id, u.approval_status,
+              o.name as organization_name, o.code as organization_code
+       FROM users u
+       LEFT JOIN organizations o ON u.organization_id = o.id
+       WHERE LOWER(u.email) = ? AND u.approval_status = 'APPROVED'
+       ORDER BY CASE WHEN u.account_type = 'INDIVIDUAL' THEN 0 ELSE 1 END, o.name ASC`,
+      [cleanEmail]
+    );
+
+    const workspaces = accounts.map((acc) => {
+      const wsType = (acc.account_type || 'INSTITUTIONAL').toUpperCase();
+      return {
+        id: acc.id,
+        workspaceType: wsType,
+        role: acc.role,
+        organizationId: acc.organization_id || null,
+        organizationName: acc.organization_name || null,
+        organizationCode: acc.organization_code || null,
+        label: wsType === 'INDIVIDUAL'
+          ? 'Individual QUBEIX (Personal)'
+          : `${acc.organization_name || 'Institutional'} (${acc.role})`,
+        isCurrent: acc.id === req.user.id
+      };
+    });
+
+    res.json({ success: true, data: { workspaces } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 10. Switch Authorized Workspace (POST /api/v1/auth/switch-workspace)
+// -------------------------------------------------------------
+router.post('/switch-workspace', authenticateToken, async (req, res, next) => {
+  try {
+    const { workspaceUserId } = req.body || {};
+    if (!workspaceUserId) {
+      return res.status(400).json({ success: false, error: { message: 'workspaceUserId is required' } });
+    }
+
+    const cleanEmail = (req.user.email || '').trim().toLowerCase();
+    const target = await dbGet(
+      `SELECT * FROM users WHERE id = ? AND LOWER(email) = ? AND approval_status = 'APPROVED'`,
+      [workspaceUserId, cleanEmail]
+    );
+
+    if (!target) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_WORKSPACE_DENIED', message: 'You are not authorized to switch to this workspace.' }
+      });
+    }
+
+    const workspaceType = (target.account_type || 'INSTITUTIONAL').toUpperCase();
+    const accessToken = signAccessToken({
+      id: target.id,
+      email: target.email,
+      name: target.name,
+      role: target.role,
+      workspaceType,
+      organizationId: target.organization_id || null,
+      isVerified: target.is_verified === 1
+    });
+
+    const rawRefreshToken = generateSecureToken();
+    const refreshHash = hashToken(rawRefreshToken);
+    const refreshExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    await dbRun(
+      `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
+      [crypto.randomUUID(), target.id, refreshHash, refreshExpiresAt]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        accessToken,
+        refreshToken: rawRefreshToken,
+        user: {
+          id: target.id,
+          name: target.name,
+          email: target.email,
+          role: target.role,
+          workspaceType,
+          accountType: workspaceType,
+          avatarUrl: target.avatar_url || null,
+          teacherId: target.teacher_id || null,
+          studentId: target.student_id || null,
+          isVerified: target.is_verified === 1,
+          approvalStatus: target.approval_status || 'APPROVED',
+          organizationId: target.organization_id || null,
+          createdAt: target.created_at
+        }
       }
     });
   } catch (err) {

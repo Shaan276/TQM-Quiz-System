@@ -311,7 +311,7 @@ export default function RegisterView({ setActiveRoute }) {
             <div>
               <p className="font-bold text-white">Self-Paced Individual Access</p>
               <p className="text-[11px] text-[#94A3B8] mt-0.5">
-                Immediate access to quizzes, study flashcards, and personal mistake revision. Free and open to everyone.
+                Create personal quizzes, maintain your own question bank, and participate in assessments. Free and open to everyone.
               </p>
             </div>
           </>

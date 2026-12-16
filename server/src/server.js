@@ -25,6 +25,10 @@ const institutionRoutes = require('./routes/institutions');
 const assignmentRoutes = require('./routes/assignments');
 const notificationRoutes = require('./routes/notifications');
 const challengeRoutes = require('./routes/challenges');
+const savedQuestionsRoutes = require('./routes/savedQuestions');
+const announcementsRoutes = require('./routes/announcements');
+const supportTicketsRoutes = require('./routes/supportTickets');
+const monitoringRoutes = require('./routes/monitoring');
 const healthRoutes = require('./routes/health');
 
 function createApp(customDb = null) {
@@ -100,6 +104,10 @@ function createApp(customDb = null) {
   app.use('/api/v1/assignments', assignmentRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
   app.use('/api/v1/challenges', challengeRoutes);
+  app.use('/api/v1/saved-questions', savedQuestionsRoutes);
+  app.use('/api/v1/announcements', announcementsRoutes);
+  app.use('/api/v1/support-tickets', supportTicketsRoutes);
+  app.use('/api/v1/monitoring', monitoringRoutes);
 
   // 6. Serve production client build if exists
   const clientDist = path.resolve(__dirname, '../../client/dist');

@@ -4,9 +4,26 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [workspaces, setWorkspaces] = useState([]);
   const [accessToken, setAccessToken] = useState(() => localStorage.getItem('quiz_access_token'));
   const [refreshToken, setRefreshToken] = useState(() => localStorage.getItem('quiz_refresh_token'));
   const [loading, setLoading] = useState(true);
+
+  const loadWorkspaces = async (token) => {
+    if (!token) {
+      setWorkspaces([]);
+      return;
+    }
+    try {
+      const res = await fetch('/api/v1/auth/workspaces', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data?.workspaces)) {
+        setWorkspaces(data.data.workspaces);
+      }
+    } catch {}
+  };
 
   // Load user profile on initial mount if token present
   useEffect(() => {
@@ -19,6 +36,7 @@ export function AuthProvider({ children }) {
           const data = await res.json();
           if (data.success) {
             setUser(data.data.profile);
+            loadWorkspaces(accessToken);
           } else {
             // Attempt token refresh
             await refreshSession();
@@ -27,6 +45,8 @@ export function AuthProvider({ children }) {
           console.error('[AuthContext] Init error:', err);
           logout();
         }
+      } else {
+        setWorkspaces([]);
       }
       setLoading(false);
     }
@@ -83,14 +103,39 @@ export function AuthProvider({ children }) {
     setAccessToken(null);
     setRefreshToken(null);
     setUser(null);
+    setWorkspaces([]);
     localStorage.removeItem('quiz_access_token');
     localStorage.removeItem('quiz_refresh_token');
+  };
+
+  const switchWorkspace = async (workspaceUserId) => {
+    if (!accessToken || !workspaceUserId) return { success: false };
+    try {
+      const res = await fetch('/api/v1/auth/switch-workspace', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ workspaceUserId })
+      });
+      const data = await res.json();
+      if (data.success && data.data?.accessToken) {
+        setSession(data.data.accessToken, data.data.refreshToken, data.data.user);
+        return { success: true, user: data.data.user };
+      }
+      return { success: false, message: data.error?.message };
+    } catch {
+      return { success: false, message: 'Network error switching workspace' };
+    }
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        workspaces,
+        switchWorkspace,
         accessToken,
         refreshToken,
         loading,

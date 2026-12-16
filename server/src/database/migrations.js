@@ -1064,6 +1064,166 @@ const MIGRATIONS = [
       await dbRun('CREATE INDEX IF NOT EXISTS idx_college_req_created ON college_registration_requests(status, created_at DESC);', [], db);
       await dbRun('CREATE INDEX IF NOT EXISTS idx_question_bank_practice ON question_bank(is_practice_allowed, category, difficulty);', [], db);
     }
+  },
+  {
+    version: 19,
+    name: '019_dual_workspaces_roles_and_qms_modules',
+    up: async (db) => {
+      // 1. Safely rebuild users table to support HOD & SUPPORT roles + dual account_type + scoped email uniqueness
+      await dbRun('PRAGMA foreign_keys = OFF;', [], db);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS users_v19 (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          name TEXT NOT NULL,
+          role TEXT NOT NULL DEFAULT 'STUDENT' CHECK (role IN ('STUDENT', 'TEACHER', 'HOD', 'ORG_ADMIN', 'SUPPORT', 'SUPER_ADMIN', 'LEARNER', 'CREATOR', 'ADMIN')),
+          account_type TEXT NOT NULL DEFAULT 'INSTITUTIONAL' CHECK (account_type IN ('INDIVIDUAL', 'INSTITUTIONAL')),
+          organization_id TEXT NULL,
+          is_verified INTEGER NOT NULL DEFAULT 0,
+          approval_status TEXT NOT NULL DEFAULT 'APPROVED',
+          avatar_url TEXT NULL,
+          teacher_id TEXT NULL,
+          student_id TEXT NULL,
+          appeal_notes TEXT NULL,
+          appealed_at DATETIME NULL,
+          permissions TEXT NOT NULL DEFAULT '[]',
+          degree TEXT NULL,
+          stream TEXT NULL,
+          batch TEXT NULL,
+          admission_year INTEGER NULL,
+          faculty_school TEXT NULL,
+          designation TEXT NULL,
+          department_id TEXT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      await dbRun(`
+        INSERT INTO users_v19 (
+          id, email, password_hash, name, role, account_type, organization_id, is_verified,
+          approval_status, avatar_url, teacher_id, student_id, appeal_notes, appealed_at,
+          permissions, degree, stream, batch, admission_year, faculty_school, designation, department_id,
+          created_at, updated_at
+        )
+        SELECT
+          id, email, password_hash, name, role, 'INSTITUTIONAL', organization_id, is_verified,
+          approval_status, avatar_url, teacher_id, student_id, appeal_notes, appealed_at,
+          permissions, degree, stream, batch, admission_year, faculty_school, designation, department_id,
+          created_at, updated_at
+        FROM users;
+      `, [], db);
+
+      await dbRun('DROP TABLE users;', [], db);
+      await dbRun('ALTER TABLE users_v19 RENAME TO users;', [], db);
+      await dbRun('PRAGMA foreign_keys = ON;', [], db);
+
+      await dbRun("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_scope ON users(LOWER(email), account_type, COALESCE(organization_id, ''));", [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_users_org ON users(organization_id);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_users_approval ON users(role, approval_status);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_users_account_type ON users(account_type);', [], db);
+
+      // 2. Institutional Memberships table (supports multi-institution & role identity per org)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS institutional_memberships (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+          role TEXT NOT NULL CHECK (role IN ('STUDENT', 'TEACHER', 'HOD', 'ORG_ADMIN', 'SUPPORT')),
+          department_id TEXT NULL,
+          faculty_school TEXT NULL,
+          designation TEXT NULL,
+          member_code TEXT NULL,
+          status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'PENDING', 'SUSPENDED')),
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+      await dbRun('CREATE UNIQUE INDEX IF NOT EXISTS idx_inst_member_unique ON institutional_memberships(user_id, organization_id, role);', [], db);
+
+      // 3. Workspace Isolation columns on core QMS tables
+      const quizCols = (await dbAll('PRAGMA table_info(quizzes);', [], db)).map(c => c.name);
+      if (!quizCols.includes('workspace_scope')) await dbRun("ALTER TABLE quizzes ADD COLUMN workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL';", [], db);
+      if (!quizCols.includes('organization_id')) await dbRun('ALTER TABLE quizzes ADD COLUMN organization_id TEXT NULL;', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_quizzes_workspace_org ON quizzes(workspace_scope, organization_id);', [], db);
+
+      const qbCols = (await dbAll('PRAGMA table_info(question_bank);', [], db)).map(c => c.name);
+      if (!qbCols.includes('workspace_scope')) await dbRun("ALTER TABLE question_bank ADD COLUMN workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL';", [], db);
+      if (!qbCols.includes('organization_id')) await dbRun('ALTER TABLE question_bank ADD COLUMN organization_id TEXT NULL;', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_qb_workspace_org ON question_bank(workspace_scope, organization_id);', [], db);
+
+      const attCols = (await dbAll('PRAGMA table_info(quiz_attempts);', [], db)).map(c => c.name);
+      if (!attCols.includes('workspace_scope')) await dbRun("ALTER TABLE quiz_attempts ADD COLUMN workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL';", [], db);
+      if (!attCols.includes('organization_id')) await dbRun('ALTER TABLE quiz_attempts ADD COLUMN organization_id TEXT NULL;', [], db);
+
+      const mnCols = (await dbAll('PRAGMA table_info(mistake_notebook);', [], db)).map(c => c.name);
+      if (!mnCols.includes('workspace_scope')) await dbRun("ALTER TABLE mistake_notebook ADD COLUMN workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL';", [], db);
+
+      const notifCols = (await dbAll('PRAGMA table_info(notifications);', [], db)).map(c => c.name);
+      if (!notifCols.includes('workspace_scope')) await dbRun("ALTER TABLE notifications ADD COLUMN workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL';", [], db);
+      if (!notifCols.includes('organization_id')) await dbRun('ALTER TABLE notifications ADD COLUMN organization_id TEXT NULL;', [], db);
+
+      // 4. Saved Questions (Bookmarks strictly scoped by user + workspace + org)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS saved_questions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL' CHECK (workspace_scope IN ('INDIVIDUAL', 'INSTITUTIONAL')),
+          organization_id TEXT NULL,
+          question_id TEXT NULL,
+          quiz_id TEXT NULL,
+          subject TEXT NOT NULL DEFAULT 'General',
+          topic TEXT NULL,
+          question_text TEXT NOT NULL,
+          question_type TEXT NOT NULL DEFAULT 'MCQ_SINGLE',
+          notes TEXT NOT NULL DEFAULT '',
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_saved_questions_user_ws ON saved_questions(user_id, workspace_scope, organization_id);', [], db);
+
+      // 5. Announcements (Institution & Global System)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS announcements (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NULL,
+          author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          audience_role TEXT NOT NULL DEFAULT 'ALL',
+          is_global INTEGER NOT NULL DEFAULT 0,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_announcements_org ON announcements(is_global, organization_id, created_at DESC);', [], db);
+
+      // 6. Support Tickets (Technical / Account Support Role — strictly separated from grades)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS support_tickets (
+          id TEXT PRIMARY KEY,
+          requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          organization_id TEXT NULL,
+          workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL',
+          assigned_to TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+          category TEXT NOT NULL DEFAULT 'TECHNICAL' CHECK (category IN ('REGISTRATION', 'LOGIN', 'SUBMISSION', 'PIN_JOIN', 'ACCOUNT_LINK', 'COLLEGE_REQUEST', 'BUG', 'TECHNICAL')),
+          priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH', 'URGENT')),
+          status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'IN_PROGRESS', 'ESCALATED', 'RESOLVED', 'CLOSED')),
+          subject TEXT NOT NULL,
+          description TEXT NOT NULL,
+          resolution_notes TEXT NOT NULL DEFAULT '',
+          escalated_to_admin INTEGER NOT NULL DEFAULT 0,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_support_tickets_status ON support_tickets(status, priority, created_at DESC);', [], db);
+
+      // 7. Extend question_challenges for clarification requests & teacher responses
+      const chCols = (await dbAll('PRAGMA table_info(question_challenges);', [], db)).map(c => c.name);
+      if (!chCols.includes('request_type')) await dbRun("ALTER TABLE question_challenges ADD COLUMN request_type TEXT NOT NULL DEFAULT 'INCORRECT_QUESTION';", [], db);
+      if (!chCols.includes('teacher_response')) await dbRun('ALTER TABLE question_challenges ADD COLUMN teacher_response TEXT NULL;', [], db);
+    }
   }
 ];
 

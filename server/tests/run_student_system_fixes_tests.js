@@ -150,27 +150,10 @@ async function run() {
     console.log('✓ Test 3/6 PASS: Institutional identity & verified ID immutability');
     passed++;
 
-    // 4. Practice Arena isolation (only is_practice_allowed = 1, no answer keys leaked)
-    await dbRun(
-      `INSERT INTO question_bank (id, creator_id, title, question_text, question_type, category, difficulty, options_data, marks, is_practice_allowed)
-       VALUES ('qb-secret-exam', 'qubeix-teacher1-uuid', 'Secret Exam', 'Secret formal exam question?', 'MCQ_SINGLE', 'TQM (Total Quality Management)', 'HARD', '[{"option_key":"A","option_text":"SecretKey","is_correct":true}]', 2, 0)`
-    );
-    const pracRes = await request(server, 'GET', '/api/v1/quizzes/practice/questions?mode=topic', null, studentToken);
-    assert.strictEqual(pracRes.status, 200);
-    const qs = pracRes.body.data.questions;
-    assert(qs.length >= 3, 'Seeded practice questions should load');
-    assert(!qs.some(q => q.id.includes('qb-secret-exam')), 'Restricted exam question must never appear in Practice Arena');
-    assert(qs.every(q => q.correct_answer === undefined), 'Practice GET must not leak correct_answer');
-
-    const checkRes = await request(server, 'POST', '/api/v1/quizzes/practice/check', {
-      itemId: 'bank:qb-practice-1',
-      answer: 'Plan'
-    }, studentToken);
-    assert.strictEqual(checkRes.status, 200);
-    assert.strictEqual(checkRes.body.data.isCorrect, true);
-    const attemptCount = await dbGet(`SELECT COUNT(*) as c FROM quiz_attempts WHERE user_id = ?`, [profile.id]);
-    assert.strictEqual(attemptCount.c, 0, 'Practice check must not create formal quiz_attempts');
-    console.log('✓ Test 4/6 PASS: Practice Arena strict isolation & non-graded check');
+    // 4. Verify Practice Arena was removed (QMS-only)
+    const pracRes = await request(server, 'GET', '/api/v1/quizzes/practice/questions', null, studentToken);
+    assert.notStrictEqual(pracRes.status, 200, 'Practice Arena endpoint must be removed');
+    console.log(`✓ Test 4/6 PASS: Practice Arena removed per QMS-only vision (status ${pracRes.status})`);
     passed++;
 
     // 5. Mistake Notebook unreleased-answer guard + quizTitle filter

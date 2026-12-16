@@ -335,6 +335,27 @@ router.post('/start', authenticateToken, async (req, res, next) => {
       });
     }
 
+    // 1a. Enforce strict workspace & organization isolation
+    const userWs = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase();
+    const quizWs = (quiz.workspace_scope || 'INSTITUTIONAL').toUpperCase();
+    if (userWs !== quizWs) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'ERR_WORKSPACE_ISOLATION',
+          message: userWs === 'INDIVIDUAL'
+            ? 'Institutional quizzes cannot be accessed from an Individual QUBEIX account.'
+            : 'Personal individual quizzes cannot be accessed from an Institutional account.'
+        }
+      });
+    }
+    if (userWs === 'INSTITUTIONAL' && quiz.organization_id && req.user.organizationId && quiz.organization_id !== req.user.organizationId) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_ORG_ISOLATION', message: 'This quiz belongs to another institution.' }
+      });
+    }
+
     // 1b. Enforce quiz availability window (start_at / end_at / late_due_date)
     const now = new Date();
     if (quiz.start_at && now < new Date(quiz.start_at)) {

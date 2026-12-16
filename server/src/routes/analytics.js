@@ -57,8 +57,9 @@ async function getScopedQuizzesForActor(req, columns = 'q.id') {
 router.get('/student', authenticateToken, async (req, res, next) => {
   try {
     const userId = req.user.id;
+    const wsScope = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase() === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'INSTITUTIONAL';
 
-    // Overall attempt statistics
+    // Overall attempt statistics (strictly workspace-scoped)
     const attemptsSummary = await dbGet(
       `SELECT 
         COUNT(*) as total_attempts,
@@ -69,8 +70,8 @@ router.get('/student', authenticateToken, async (req, res, next) => {
         SUM(correct_answers) as total_correct,
         SUM(incorrect_answers) as total_incorrect
        FROM quiz_attempts 
-       WHERE user_id = ?`,
-      [userId]
+       WHERE user_id = ? AND COALESCE(workspace_scope, 'INSTITUTIONAL') = ?`,
+      [userId, wsScope]
     );
 
     // Mistakes stats
@@ -80,8 +81,8 @@ router.get('/student', authenticateToken, async (req, res, next) => {
         SUM(CASE WHEN is_resolved = 0 THEN 1 ELSE 0 END) as unresolved_mistakes,
         SUM(CASE WHEN is_resolved = 1 THEN 1 ELSE 0 END) as resolved_mistakes
        FROM mistake_notebook 
-       WHERE user_id = ?`,
-      [userId]
+       WHERE user_id = ? AND COALESCE(workspace_scope, 'INSTITUTIONAL') = ?`,
+      [userId, wsScope]
     );
 
     // Recent attempts (last 5)
@@ -92,10 +93,10 @@ router.get('/student', authenticateToken, async (req, res, next) => {
         q.title as quiz_title, q.category as subject
        FROM quiz_attempts a
        JOIN quizzes q ON a.quiz_id = q.id
-       WHERE a.user_id = ? AND a.status = 'COMPLETED'
+       WHERE a.user_id = ? AND a.status = 'COMPLETED' AND COALESCE(a.workspace_scope, 'INSTITUTIONAL') = ?
        ORDER BY a.submitted_at DESC
        LIMIT 5`,
-      [userId]
+      [userId, wsScope]
     );
 
     // Highest score & pending descriptive evaluation count (run in parallel)
