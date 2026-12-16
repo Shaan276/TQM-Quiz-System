@@ -11,6 +11,24 @@ function generateUUID() {
 }
 
 // -------------------------------------------------------------
+// 0. GET /api/v1/challenges/quiz-questions/:quizId - Safe question list for student requests
+// -------------------------------------------------------------
+router.get('/quiz-questions/:quizId', authenticateToken, async (req, res, next) => {
+  try {
+    const questions = await dbAll(
+      `SELECT id, sort_order, question_text, question_type
+       FROM questions
+       WHERE quiz_id = ?
+       ORDER BY sort_order ASC`,
+      [req.params.quizId]
+    );
+    res.json({ success: true, data: { questions } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
 // 1. POST /api/v1/challenges - Student submits question challenge
 // -------------------------------------------------------------
 router.post('/', authenticateToken, async (req, res, next) => {

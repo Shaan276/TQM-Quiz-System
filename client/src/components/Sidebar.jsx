@@ -262,17 +262,9 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
         </div>
       </div>
 
-      {/* Bottom Logout */}
-      <div className="p-4 border-t border-[#1B2A44] bg-[#0A101A]">
-        {user ? (
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-bold text-[#F43F5E] hover:bg-[#F43F5E]/10 border border-[#F43F5E]/20 transition-colors"
-          >
-            <LogOut size={15} />
-            Log Out
-          </button>
-        ) : (
+      {/* Bottom Auth CTA (Only when signed out; Logout lives in top-right Profile Dropdown) */}
+      {!user && (
+        <div className="p-4 border-t border-[#1B2A44] bg-[#0A101A]">
           <div className="grid grid-cols-2 gap-2">
             <button onClick={() => setActiveRoute('login')} className="btn-secondary py-2 text-xs">
               Sign In
@@ -281,8 +273,8 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
               Join Now
             </button>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </aside>
   );
 }

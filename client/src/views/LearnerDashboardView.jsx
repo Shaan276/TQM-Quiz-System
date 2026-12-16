@@ -832,7 +832,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                           <span className="text-xs font-bold text-white">{quiz.question_count || 0}</span>
                         </div>
                         <div className="p-2 rounded-xl bg-[#111A2E] border border-[#1C2C4A]">
-                          <span className="text-[11px] text-[#64748B] block">Points</span>
+                          <span className="text-[11px] text-[#64748B] block">Marks</span>
                           <span className="text-xs font-bold text-white">{quiz.total_marks || 0}</span>
                         </div>
                         <div className="p-2 rounded-xl bg-[#111A2E] border border-[#1C2C4A]">
@@ -858,22 +858,13 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                           Attempted ({quiz.user_attempt_count}/{quiz.max_attempts})
                         </button>
                       ) : (
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => handleOpenFlashcards(quiz)}
-                            className="btn-secondary text-xs py-2.5 px-3 font-semibold text-[#38BDF8] border-[#38BDF8]/40 hover:border-[#38BDF8] hover:bg-[#38BDF8]/10 shrink-0 transition-colors"
-                            title="Study as Flashcards"
-                          >
-                            🗂️ Cards
-                          </button>
-                          <button
-                            onClick={() => onStartAttempt(quiz.id)}
-                            className="flex-1 btn-emerald-primary text-xs py-2.5 font-bold gap-2 justify-center shadow-lg shadow-[#10B981]/20"
-                          >
-                            <Play size={14} className="fill-current" />
-                            Start Quiz
-                          </button>
-                        </div>
+                        <button
+                          onClick={() => onStartAttempt(quiz.id)}
+                          className="w-full btn-emerald-primary text-xs py-2.5 font-bold gap-2 justify-center shadow-lg shadow-[#10B981]/20"
+                        >
+                          <Play size={14} className="fill-current" />
+                          Start Quiz
+                        </button>
                       )}
                     </div>
                   </div>
@@ -952,7 +943,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                           <span className="text-xs font-bold text-white">{quiz.question_count || 0}</span>
                         </div>
                         <div className="p-2 rounded-xl bg-[#111A2E] border border-[#1C2C4A]">
-                          <span className="text-[11px] text-[#64748B] block">Points</span>
+                          <span className="text-[11px] text-[#64748B] block">Marks</span>
                           <span className="text-xs font-bold text-white">{quiz.total_marks || 0}</span>
                         </div>
                         <div className="p-2 rounded-xl bg-[#111A2E] border border-[#1C2C4A]">
@@ -978,22 +969,13 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                           Attempted ({quiz.user_attempt_count}/{quiz.max_attempts})
                         </button>
                       ) : (
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => handleOpenFlashcards(quiz)}
-                            className="btn-secondary text-xs py-2.5 px-3 font-semibold text-[#38BDF8] border-[#38BDF8]/40 hover:border-[#38BDF8] hover:bg-[#38BDF8]/10 shrink-0 transition-colors"
-                            title="Study as Flashcards"
-                          >
-                            🗂️ Cards
-                          </button>
-                          <button
-                            onClick={() => onStartAttempt(quiz.id)}
-                            className="flex-1 btn-emerald-primary text-xs py-2.5 font-bold gap-2 justify-center shadow-lg shadow-[#10B981]/20"
-                          >
-                            <Play size={14} className="fill-current" />
-                            Take Self-Paced
-                          </button>
-                        </div>
+                        <button
+                          onClick={() => onStartAttempt(quiz.id)}
+                          className="w-full btn-emerald-primary text-xs py-2.5 font-bold gap-2 justify-center shadow-lg shadow-[#10B981]/20"
+                        >
+                          <Play size={14} className="fill-current" />
+                          Take Self-Paced
+                        </button>
                       )}
                     </div>
                   </div>
