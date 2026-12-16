@@ -161,7 +161,7 @@ async function seedDemoAccounts(customDb = null) {
   // Check if sample published quiz exists
   const existingQuiz = await dbGet(`SELECT id FROM quizzes WHERE title = 'TQM Quality Standards & Six Sigma'`, [], db);
   if (!existingQuiz) {
-    const quizId = generateUUID();
+    const quizId = 'qubeix-demo-quiz-tqm-0001';
     const teacher = await dbGet(`SELECT id FROM users WHERE email = 'teacher1@qubeix.com'`, [], db);
     const teacherId = teacher?.id || 'qubeix-teacher1-uuid';
 
@@ -246,7 +246,7 @@ async function seedDemoAccounts(customDb = null) {
 
     for (let i = 0; i < questionsData.length; i++) {
       const qd = questionsData[i];
-      const qId = generateUUID();
+      const qId = `qubeix-demo-q-${i + 1}`;
 
       await dbRun(
         `INSERT INTO questions (
@@ -271,7 +271,7 @@ async function seedDemoAccounts(customDb = null) {
       if (qd.options) {
         for (let j = 0; j < qd.options.length; j++) {
           const opt = qd.options[j];
-          const optId = generateUUID();
+          const optId = `qubeix-demo-opt-${i + 1}-${j + 1}`;
           await dbRun(
             `INSERT INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
              VALUES (?, ?, ?, ?, ?, ?)`,
