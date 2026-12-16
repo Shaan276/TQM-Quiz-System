@@ -14,65 +14,77 @@ router.get('/', authenticateToken, async (req, res, next) => {
       page = 1,
       limit = 20,
       subject = '',
+      quizTitle = '',
       questionType = '',
       isResolved = '', // '0', '1', or empty for all
       search = ''
     } = req.query;
 
     const offset = (Math.max(1, parseInt(page)) - 1) * parseInt(limit);
-    let whereClauses = [`user_id = ?`];
+    let whereClauses = [`mn.user_id = ?`];
     const params = [userId];
 
     if (subject.trim()) {
-      whereClauses.push(`subject = ?`);
+      whereClauses.push(`mn.subject = ?`);
       params.push(subject.trim());
     }
 
+    if (quizTitle.trim()) {
+      whereClauses.push(`mn.quiz_title = ?`);
+      params.push(quizTitle.trim());
+    }
+
     if (questionType.trim()) {
-      whereClauses.push(`question_type = ?`);
+      whereClauses.push(`mn.question_type = ?`);
       params.push(questionType.trim());
     }
 
     if (isResolved !== '' && isResolved !== undefined) {
-      whereClauses.push(`is_resolved = ?`);
+      whereClauses.push(`mn.is_resolved = ?`);
       params.push(parseInt(isResolved) === 1 ? 1 : 0);
     }
 
     if (search.trim()) {
-      whereClauses.push(`(question_text LIKE ? OR quiz_title LIKE ? OR explanation LIKE ?)`);
+      whereClauses.push(`(mn.question_text LIKE ? OR mn.quiz_title LIKE ? OR mn.explanation LIKE ?)`);
       params.push(`%${search.trim()}%`, `%${search.trim()}%`, `%${search.trim()}%`);
     }
 
     const whereSQL = `WHERE ${whereClauses.join(' AND ')}`;
 
-    const countRow = await dbGet(`SELECT COUNT(*) as total FROM mistake_notebook ${whereSQL}`, params);
+    const countRow = await dbGet(`SELECT COUNT(*) as total FROM mistake_notebook mn ${whereSQL}`, params);
     const total = countRow?.total || 0;
 
     const mistakes = await dbAll(
-      `SELECT * FROM mistake_notebook 
+      `SELECT mn.*, q.result_visibility, q.results_published_at, q.end_at as quiz_end_at
+       FROM mistake_notebook mn
+       LEFT JOIN quizzes q ON mn.quiz_id = q.id
        ${whereSQL} 
-       ORDER BY is_resolved ASC, mistake_count DESC, created_at DESC 
+       ORDER BY mn.is_resolved ASC, mn.mistake_count DESC, mn.created_at DESC 
        LIMIT ? OFFSET ?`,
       [...params, parseInt(limit), offset]
     );
 
-    // Resolve any legacy UUIDs in user_answer to human-readable option text
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    for (const m of mistakes) {
-      if (m.user_answer && uuidRegex.test(m.user_answer.trim())) {
-        const optRow = await dbGet(`SELECT option_text FROM question_options WHERE id = ?`, [m.user_answer.trim()]);
-        if (optRow && optRow.option_text) {
-          m.user_answer = optRow.option_text;
-          // Asynchronously update in DB to keep storage clean
-          dbRun(`UPDATE mistake_notebook SET user_answer = ? WHERE id = ?`, [optRow.option_text, m.id]).catch(() => {});
-        }
-      }
-    }
+    const now = new Date();
+    const safeMistakes = mistakes.map((m) => {
+      const released =
+        !m.quiz_id ||
+        !m.result_visibility ||
+        m.result_visibility === 'IMMEDIATE' ||
+        (m.result_visibility === 'MANUAL' && !!m.results_published_at) ||
+        (m.result_visibility === 'AFTER_DUE_DATE' && m.quiz_end_at && new Date(m.quiz_end_at) <= now);
+
+      return {
+        ...m,
+        answersReleased: released,
+        correct_answer: released ? m.correct_answer : null,
+        explanation: released ? m.explanation : 'Answer key and explanation will appear once results are published.'
+      };
+    });
 
     res.json({
       success: true,
       data: {
-        mistakes,
+        mistakes: safeMistakes,
         pagination: {
           page: parseInt(page),
           limit: parseInt(limit),
@@ -106,13 +118,23 @@ router.get('/stats', authenticateToken, async (req, res, next) => {
       [userId]
     );
 
+    const quizBreakdown = await dbAll(
+      `SELECT quiz_title, COUNT(*) as count
+       FROM mistake_notebook
+       WHERE user_id = ? AND quiz_title IS NOT NULL AND quiz_title != ''
+       GROUP BY quiz_title
+       ORDER BY count DESC`,
+      [userId]
+    );
+
     res.json({
       success: true,
       data: {
         totalMistakes: totalRow?.count || 0,
         unresolvedCount: unresolvedRow?.count || 0,
         resolvedCount: resolvedRow?.count || 0,
-        subjectBreakdown
+        subjectBreakdown,
+        quizBreakdown
       }
     });
   } catch (err) {

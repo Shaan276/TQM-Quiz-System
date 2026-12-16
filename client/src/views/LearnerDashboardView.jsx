@@ -85,59 +85,8 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
   const [enrollSubmitting, setEnrollSubmitting] = useState(false);
   const [enrollSuccessMsg, setEnrollSuccessMsg] = useState('');
 
-  // Wayground / Kahoot Study Mode: Interactive Flashcards
-  const [showFlashcards, setShowFlashcards] = useState(false);
-  const [flashcardQuizTitle, setFlashcardQuizTitle] = useState('');
-  const [flashcardList, setFlashcardList] = useState([]);
-  const [currentCardIdx, setCurrentCardIdx] = useState(0);
-  const [isCardFlipped, setIsCardFlipped] = useState(false);
-  const [flashcardLoading, setFlashcardLoading] = useState(false);
-
-  const handleOpenFlashcards = async (quiz) => {
-    const targetQuiz = quiz || quizzes[0];
-    if (!targetQuiz) {
-      alert('Please select or wait for a quiz to load flashcards.');
-      return;
-    }
-    setFlashcardQuizTitle(targetQuiz.title || 'Assessment Practice');
-    setCurrentCardIdx(0);
-    setIsCardFlipped(false);
-    setShowFlashcards(true);
-    setFlashcardLoading(true);
-
-    try {
-      const res = await fetch(`/api/v1/quizzes/${targetQuiz.id}`, {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      const data = await res.json();
-      if (data.success && data.data?.quiz?.questions && data.data.quiz.questions.length > 0) {
-        setFlashcardList(data.data.quiz.questions);
-      } else {
-        setFlashcardList([
-          {
-            question_text: targetQuiz.title,
-            category: targetQuiz.category,
-            difficulty: targetQuiz.difficulty,
-            marks: targetQuiz.total_marks,
-            explanation: targetQuiz.description || 'Review the core topics of this assessment in your course materials.',
-            options: []
-          }
-        ]);
-      }
-    } catch (e) {
-      console.error('Failed to load flashcards', e);
-    } finally {
-      setFlashcardLoading(false);
-    }
-  };
-
-    const handleShuffleDeck = () => {
-    if (flashcardList.length <= 1) return;
-    const shuffled = [...flashcardList].sort(() => Math.random() - 0.5);
-    setFlashcardList(shuffled);
-    setCurrentCardIdx(0);
-    setIsCardFlipped(false);
-  };
+  // Assessment Hub Filter ('ALL' | 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | 'MISSED' | 'AWAITING_RESULTS')
+  const [assessmentFilter, setAssessmentFilter] = useState('ALL');
 
   const loadCollegeStructure = async (collegeId) => {
     if (!collegeId) return;
@@ -325,70 +274,37 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
     if (accessToken) loadSubjects();
   }, [accessToken]);
 
-  // Fetch learner analytics & discovered quizzes
+  // Fetch learner analytics & discovered quizzes in parallel
   const fetchDashboardData = async () => {
-    setLoading(true);
+    const isInitialLoad = !analytics && quizzes.length === 0;
+    if (isInitialLoad) setLoading(true);
     try {
-      // 1. Fetch Student Analytics
-      const aRes = await fetch('/api/v1/analytics/student', {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      const aData = await aRes.json();
-      if (aData.success) {
-        setAnalytics(aData.data);
-      }
-
-      // 2. Fetch Published Quizzes for Discovery
       let url = `/api/v1/quizzes/discover?search=${encodeURIComponent(search)}`;
       if (selectedSubject) url += `&category=${encodeURIComponent(selectedSubject)}`;
       if (selectedDifficulty) url += `&difficulty=${selectedDifficulty}`;
 
-      const qRes = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      const qData = await qRes.json();
-      if (qData.success) {
-        setQuizzes(qData.data.quizzes || []);
-      }
+      const headers = { 'Authorization': `Bearer ${accessToken}` };
+      const [aRes, qRes, lRes, asRes, enRes] = await Promise.all([
+        fetch('/api/v1/analytics/student', { headers }).catch(() => null),
+        fetch(url, { headers }).catch(() => null),
+        fetch('/api/v1/live-sessions/history/my', { headers }).catch(() => null),
+        fetch('/api/v1/assignments/my-assigned', { headers }).catch(() => null),
+        fetch('/api/v1/institutions/my-enrollment', { headers }).catch(() => null)
+      ]);
 
-      // 3. Fetch Live Multiplayer Battles History
-      try {
-        const lRes = await fetch('/api/v1/live-sessions/history/my', {
-          headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-        const lData = await lRes.json();
-        if (lData.success && lData.data?.participations) {
-          setLiveHistory(lData.data.participations);
-        }
-      } catch (e) {
-        console.error('Failed to load live sessions history', e);
-      }
+      const [aData, qData, lData, asData, enData] = await Promise.all([
+        aRes ? aRes.json().catch(() => null) : null,
+        qRes ? qRes.json().catch(() => null) : null,
+        lRes ? lRes.json().catch(() => null) : null,
+        asRes ? asRes.json().catch(() => null) : null,
+        enRes ? enRes.json().catch(() => null) : null
+      ]);
 
-      // 4. Fetch Assigned Assessments
-      try {
-        const asRes = await fetch('/api/v1/assignments/my-assigned', {
-          headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-        const asData = await asRes.json();
-        if (asData.success && asData.data?.assignments) {
-          setAssignedTests(asData.data.assignments);
-        }
-      } catch (e) {
-        console.error('Failed to load assigned tests', e);
-      }
-
-      // 5. Fetch Institutional Enrollment Details
-      try {
-        const enRes = await fetch('/api/v1/institutions/my-enrollment', {
-          headers: { 'Authorization': `Bearer ${accessToken}` }
-        });
-        const enData = await enRes.json();
-        if (enData.success && enData.data?.enrollment) {
-          setEnrollment(enData.data.enrollment);
-        }
-      } catch (e) {
-        console.error('Failed to load student enrollment', e);
-      }
+      if (aData?.success) setAnalytics(aData.data);
+      if (qData?.success) setQuizzes(qData.data.quizzes || []);
+      if (lData?.success && lData.data?.participations) setLiveHistory(lData.data.participations);
+      if (asData?.success && asData.data?.assignments) setAssignedTests(asData.data.assignments);
+      if (enData?.success && enData.data?.enrollment) setEnrollment(enData.data.enrollment);
     } catch (err) {
       console.error(err);
     } finally {
@@ -559,50 +475,72 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
         </div>
       )}
 
-      {/* Balanced 2-Column Hero Section: Reward Points + Live Multiplayer PIN */}
+      {/* Balanced 2-Column Hero Section: Academic Summary + Live Session PIN */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         
-        {/* Left Column (7 cols): Calm Reward Points & Progress */}
+        {/* Left Column (7 cols): Academic Overview & Quick Resume */}
         <div className="lg:col-span-7 dashboard-card p-6 border border-[#1E2D4A] bg-gradient-to-r from-[#0E172A] to-[#0A1220] flex flex-col justify-between space-y-4">
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#F59E0B] to-[#D97706] flex items-center justify-center text-white shadow-lg shadow-[#F59E0B]/20 shrink-0">
-                <Trophy size={26} className="fill-current" />
+              <div className="w-12 h-12 rounded-2xl bg-[#10B981]/15 border border-[#10B981]/30 flex items-center justify-center text-[#34D399] font-black text-lg overflow-hidden shrink-0">
+                {user?.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
+                ) : (
+                  (user?.name?.[0] || 'S').toUpperCase()
+                )}
               </div>
               <div>
-                <p className="text-xs font-bold text-[#F59E0B] tracking-wider uppercase">
-                  Total Reward Points
+                <p className="text-[11px] font-bold text-[#34D399] tracking-wider uppercase">
+                  Student Academic Workspace
                 </p>
-                <div className="flex items-baseline gap-2 mt-0.5">
-                  <h2 className="text-3xl font-black text-white font-mono">
-                    {(analytics?.totalPoints || 0).toLocaleString()}
-                  </h2>
-                  <span className="text-sm font-bold text-[#34D399]">PTS</span>
-                </div>
-                <p className="text-xs text-[#94A3B8] mt-1">
-                  Accumulated from completed quizzes and live session participation.
+                <h2 className="text-xl font-extrabold text-white mt-0.5">
+                  Welcome back, {user?.name || 'Student'}
+                </h2>
+                <p className="text-xs text-[#94A3B8] mt-0.5">
+                  {enrollment
+                    ? `${enrollment.college_name || 'College'} • ${enrollment.department_name || 'Department'} • ${enrollment.class_name || ''} (${enrollment.section_name || 'Section'})`
+                    : 'Complete your college enrollment or browse available assessments below.'}
                 </p>
               </div>
             </div>
+
+            {(() => {
+              const resumable = assignedTests.find(a => a.in_progress_attempt_id);
+              if (!resumable) return null;
+              return (
+                <button
+                  onClick={() => onStartAttempt(resumable.quiz_id)}
+                  className="btn-emerald-primary text-xs py-2 px-4 font-bold shrink-0"
+                >
+                  Continue Unfinished Attempt →
+                </button>
+              );
+            })()}
           </div>
 
-          <div className="grid grid-cols-3 gap-3 pt-3 border-t border-[#1E2D4A]/70">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[#1E2D4A]/70">
             <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
-              <span className="text-[11px] text-[#94A3B8] block">Self-Paced</span>
+              <span className="text-[11px] text-[#94A3B8] block">Assigned</span>
+              <span className="text-sm font-bold text-white font-mono mt-0.5 block">
+                {assignedTests.length}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
+              <span className="text-[11px] text-[#94A3B8] block">Highest Score</span>
+              <span className="text-sm font-bold text-[#34D399] font-mono mt-0.5 block">
+                {analytics?.highestScore ?? 0}%
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
+              <span className="text-[11px] text-[#94A3B8] block">Awaiting Eval</span>
+              <span className="text-sm font-bold text-[#FBBF24] font-mono mt-0.5 block">
+                {analytics?.pendingEvaluationCount ?? 0}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
+              <span className="text-[11px] text-[#94A3B8] block">Live Sessions</span>
               <span className="text-sm font-bold text-[#38BDF8] font-mono mt-0.5 block">
-                {(analytics?.selfPacedPoints || 0).toLocaleString()} pts
-              </span>
-            </div>
-            <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
-              <span className="text-[11px] text-[#94A3B8] block">Live Battles</span>
-              <span className="text-sm font-bold text-[#F59E0B] font-mono mt-0.5 block">
-                {(analytics?.liveBattlePoints || 0).toLocaleString()} pts
-              </span>
-            </div>
-            <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
-              <span className="text-[11px] text-[#94A3B8] block">Sessions Played</span>
-              <span className="text-sm font-bold text-[#10B981] font-mono mt-0.5 block">
-                {(analytics?.liveSessionsPlayed || 0)}
+                {analytics?.liveSessionsPlayed || 0}
               </span>
             </div>
           </div>
@@ -806,16 +744,6 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                   <option value="HARD">Hard</option>
                 </select>
               </div>
-
-              {/* Wayground / Quizlet Style Interactive Flashcard Mode CTA */}
-              <button
-                onClick={() => handleOpenFlashcards(quizzes[0])}
-                disabled={quizzes.length === 0}
-                className="btn-secondary text-xs py-2.5 px-4 font-bold flex items-center gap-2 text-[#38BDF8] border-[#38BDF8]/40 hover:border-[#38BDF8] shrink-0"
-                title="Practice terms and questions with interactive flip cards"
-              >
-                <span>🗂️ Flashcards</span>
-              </button>
 
               {(search || selectedSubject || selectedDifficulty) && (
                 <button
@@ -1221,14 +1149,14 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
         </div>
       )}
 
-      {/* SECTION 4: ASSESSMENTS & ASSIGNMENTS */}
+      {/* SECTION 4: ASSESSMENTS & ASSIGNMENTS (ASSESSMENT HUB) */}
       {learnerTab === 'assessments' && (
         <div className="space-y-4 animate-fadeIn">
-          <div className="flex items-center justify-between pb-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
             <div>
               <h2 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
                 <Calendar size={16} className="text-[#F59E0B]" />
-                Scheduled Assessments &amp; Assignments ({assignedTests.length})
+                Assessment Hub ({assignedTests.length})
               </h2>
               <p className="text-xs text-[#94A3B8] mt-0.5">
                 Official course evaluations and assigned cohort assessments from your instructors.
@@ -1236,21 +1164,66 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
             </div>
           </div>
 
+          {/* Assessment Hub Status Filter Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'ALL', label: 'All Assessments' },
+              { id: 'ACTIVE', label: 'Active' },
+              { id: 'UPCOMING', label: 'Upcoming' },
+              { id: 'COMPLETED', label: 'Completed' },
+              { id: 'MISSED', label: 'Missed' },
+              { id: 'AWAITING_RESULTS', label: 'Awaiting Results' }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setAssessmentFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  assessmentFilter === tab.id
+                    ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/40'
+                    : 'bg-[#0E1626] text-[#94A3B8] border border-[#1F304E] hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           {loading ? (
             <div className="text-center py-16 text-xs text-[#94A3B8] font-mono">
               Loading your assigned assessments...
             </div>
-          ) : assignedTests.length === 0 ? (
-            <div className="dashboard-card p-12 text-center space-y-3 border-dashed border-[#1F304E] max-w-md mx-auto">
-              <Calendar size={28} className="text-[#64748B] mx-auto" />
-              <h3 className="text-base font-bold text-white">No Scheduled Assessments</h3>
-              <p className="text-xs text-[#94A3B8]">
-                You currently have no pending homework or cohort assessments. Your teachers will assign assessments to your section or class.
-              </p>
-            </div>
-          ) : (
+          ) : (() => {
+            const filteredAssignments = assignedTests.filter((item) => {
+              const isSubmitted = item.recipient_status === 'SUBMITTED' || item.recipient_status === 'LATE';
+              const isMissed = item.isOverdue && !isSubmitted;
+              const isUpcoming = item.isUpcoming && !isSubmitted;
+              const isAwaiting = isSubmitted && !item.resultsReleased;
+              const isActive = !isSubmitted && !isMissed && !isUpcoming;
+
+              if (assessmentFilter === 'UPCOMING') return isUpcoming;
+              if (assessmentFilter === 'ACTIVE') return isActive;
+              if (assessmentFilter === 'COMPLETED') return isSubmitted;
+              if (assessmentFilter === 'MISSED') return isMissed;
+              if (assessmentFilter === 'AWAITING_RESULTS') return isAwaiting;
+              return true;
+            });
+
+            if (filteredAssignments.length === 0) {
+              return (
+                <div className="dashboard-card p-12 text-center space-y-3 border-dashed border-[#1F304E] max-w-md mx-auto">
+                  <Calendar size={28} className="text-[#64748B] mx-auto" />
+                  <h3 className="text-base font-bold text-white">No Assessments in This Category</h3>
+                  <p className="text-xs text-[#94A3B8]">
+                    Try another filter tab or check back as instructors publish new cohort assessments.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {assignedTests.map((item) => {
+              {filteredAssignments.map((item) => {
                 const timeLimitMins = item.time_limit_sec > 0 ? Math.round(item.time_limit_sec / 60) : 0;
                 const isSubmitted = item.recipient_status === 'SUBMITTED' || item.recipient_status === 'LATE';
                 const isOverdue = item.isOverdue && !isSubmitted;
@@ -1347,204 +1320,8 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                 );
               })}
             </div>
-          )}
-        </div>
-      )}
-
-            {/* Wayground / Quizlet Style Interactive Study Flashcards Modal */}
-      {showFlashcards && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#0B132B] border border-[#1E293B] rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-            
-            {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-[#1E293B] flex items-center justify-between bg-[#0F172A]/80">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#38BDF8]/15 border border-[#38BDF8]/30 flex items-center justify-center text-lg">
-                  🗂️
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-white line-clamp-1">
-                    Interactive Study Flashcards
-                  </h3>
-                  <p className="text-[11px] text-[#38BDF8] font-mono line-clamp-1">
-                    {flashcardQuizTitle}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setShowFlashcards(false)}
-                className="w-8 h-8 rounded-lg bg-[#1E293B]/60 hover:bg-[#1E293B] text-[#94A3B8] hover:text-white flex items-center justify-center transition-colors"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Deck Progress Bar */}
-            {flashcardList.length > 0 && (
-              <div className="w-full bg-[#1E293B] h-1.5">
-                <div 
-                  className="bg-gradient-to-r from-[#38BDF8] to-[#10B981] h-1.5 transition-all duration-300"
-                  style={{ width: `${((currentCardIdx + 1) / flashcardList.length) * 100}%` }}
-                />
-              </div>
-            )}
-
-            {/* Content Area */}
-            <div className="p-6 flex-1 overflow-y-auto flex flex-col items-center justify-center min-h-[380px]">
-              {flashcardLoading ? (
-                <div className="flex flex-col items-center gap-3 py-12 text-[#94A3B8]">
-                  <div className="w-8 h-8 border-2 border-[#38BDF8] border-t-transparent rounded-full animate-spin" />
-                  <p className="text-xs font-medium">Loading flashcards deck...</p>
-                </div>
-              ) : flashcardList.length === 0 ? (
-                <div className="text-center py-12 space-y-2">
-                  <p className="text-sm font-semibold text-white">No flashcard questions available for this quiz yet.</p>
-                  <p className="text-xs text-[#94A3B8]">Questions will appear as soon as the instructor adds them.</p>
-                </div>
-              ) : (
-                <div className="w-full max-w-lg space-y-4">
-                  {/* Card Flip Container */}
-                  <div 
-                    onClick={() => setIsCardFlipped(!isCardFlipped)}
-                    className="cursor-pointer transition-all duration-300 transform active:scale-[0.99] group"
-                  >
-                    <div className={`p-7 rounded-2xl border min-h-[260px] flex flex-col justify-between transition-all duration-300 shadow-xl ${
-                      isCardFlipped 
-                        ? 'bg-gradient-to-br from-[#064E3B]/40 via-[#0B1E2E] to-[#0A1628] border-[#10B981]/50 shadow-[#10B981]/10' 
-                        : 'bg-gradient-to-br from-[#1E293B]/70 via-[#0F172A] to-[#0A111E] border-[#38BDF8]/40 hover:border-[#38BDF8] shadow-[#38BDF8]/10'
-                    }`}>
-                      
-                      {/* Card Top Tag */}
-                      <div className="flex items-center justify-between text-[11px] pb-3 border-b border-white/10">
-                        <span className={`font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                          isCardFlipped ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#38BDF8]/20 text-[#38BDF8]'
-                        }`}>
-                          {isCardFlipped ? '✓ Answer & Solution' : `Card ${currentCardIdx + 1} of ${flashcardList.length}`}
-                        </span>
-                        <span className="text-[11px] text-[#94A3B8] flex items-center gap-1 font-mono">
-                          <RotateCw size={12} className="text-[#38BDF8] group-hover:rotate-180 transition-transform duration-500" />
-                          Click to {isCardFlipped ? 'view question' : 'flip answer'}
-                        </span>
-                      </div>
-
-                      {/* Card Center Content */}
-                      <div className="py-4 flex-1 flex flex-col justify-center">
-                        {!isCardFlipped ? (
-                          <div className="space-y-4">
-                            <h4 className="text-base font-bold text-white leading-relaxed">
-                              {flashcardList[currentCardIdx]?.question_text}
-                            </h4>
-                            {flashcardList[currentCardIdx]?.options && flashcardList[currentCardIdx].options.length > 0 && (
-                              <div className="space-y-1.5 pt-2">
-                                {flashcardList[currentCardIdx].options.map((opt, oIdx) => (
-                                  <div key={oIdx} className="text-xs py-1.5 px-3 rounded-lg bg-[#0F172A]/70 border border-[#1E293B] text-[#94A3B8]">
-                                    <span className="font-bold text-white mr-2">{String.fromCharCode(65 + oIdx)}.</span>
-                                    {opt.option_text || opt}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="space-y-3 animate-fadeIn">
-                            <div className="p-3 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30">
-                              <p className="text-xs font-bold text-[#34D399] uppercase tracking-wide">Correct Answer</p>
-                              <p className="text-sm font-semibold text-white mt-1">
-                                {(() => {
-                                  const card = flashcardList[currentCardIdx];
-                                  if (card?.options && card.options.length > 0) {
-                                    const correct = card.options.find(o => o.is_correct || o.isCorrect);
-                                    if (correct) return correct.option_text || correct;
-                                  }
-                                  return card?.correct_answer || 'Refer to explanation below';
-                                })()}
-                              </p>
-                            </div>
-                            {flashcardList[currentCardIdx]?.explanation && (
-                              <div className="pt-2">
-                                <p className="text-[11px] font-bold text-[#94A3B8] uppercase">Pedagogical Explanation:</p>
-                                <p className="text-xs text-[#CBD5E1] mt-1 leading-relaxed bg-[#0A111E]/60 p-3 rounded-xl border border-white/5">
-                                  {flashcardList[currentCardIdx].explanation}
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Card Bottom Meta */}
-                      <div className="pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-[#64748B]">
-                        <span>Category: <strong className="text-[#94A3B8]">{flashcardList[currentCardIdx]?.category || 'General'}</strong></span>
-                        <span>Marks: <strong className="text-[#10B981]">{flashcardList[currentCardIdx]?.marks || 1} pt</strong></span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Navigation Controls */}
-                  <div className="flex items-center justify-between gap-2 pt-2">
-                    <button
-                      onClick={() => {
-                        if (currentCardIdx > 0) {
-                          setCurrentCardIdx(currentCardIdx - 1);
-                          setIsCardFlipped(false);
-                        }
-                      }}
-                      disabled={currentCardIdx === 0}
-                      className="btn-secondary text-xs py-2 px-3.5 flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <ChevronLeft size={14} />
-                      <span>Prev</span>
-                    </button>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => setIsCardFlipped(!isCardFlipped)}
-                        className="btn-secondary text-xs py-2 px-3.5 flex items-center gap-1.5 text-[#38BDF8] border-[#38BDF8]/40 hover:border-[#38BDF8]"
-                      >
-                        <RotateCw size={13} />
-                        <span>Flip Card</span>
-                      </button>
-
-                      <button
-                        onClick={handleShuffleDeck}
-                        className="btn-secondary text-xs py-2 px-3 flex items-center gap-1 text-[#F59E0B] border-[#F59E0B]/30 hover:border-[#F59E0B]"
-                        title="Randomize card order"
-                      >
-                        <Shuffle size={13} />
-                        <span className="hidden sm:inline">Shuffle</span>
-                      </button>
-                    </div>
-
-                    <button
-                      onClick={() => {
-                        if (currentCardIdx < flashcardList.length - 1) {
-                          setCurrentCardIdx(currentCardIdx + 1);
-                          setIsCardFlipped(false);
-                        }
-                      }}
-                      disabled={currentCardIdx >= flashcardList.length - 1}
-                      className="btn-emerald-primary text-xs py-2 px-3.5 flex items-center gap-1.5 font-bold disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <span>Next</span>
-                      <ChevronRight size={14} />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="px-6 py-3 border-t border-[#1E293B] bg-[#0A111E] flex items-center justify-between text-xs text-[#94A3B8]">
-              <span>Wayground / Quizlet Style Practice</span>
-              <button
-                onClick={() => setShowFlashcards(false)}
-                className="btn-secondary text-xs py-1.5 px-3"
-              >
-                Done Practicing
-              </button>
-            </div>
-
-          </div>
+            );
+          })()}
         </div>
       )}
 

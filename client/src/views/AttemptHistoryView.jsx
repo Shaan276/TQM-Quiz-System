@@ -15,6 +15,7 @@ import {
 export default function AttemptHistoryView({ onViewResult, onResumeAttempt, setActiveRoute }) {
   const { accessToken } = useAuth();
   const [attempts, setAttempts] = useState([]);
+  const [studentStats, setStudentStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
@@ -26,13 +27,18 @@ export default function AttemptHistoryView({ onViewResult, onResumeAttempt, setA
       let url = `/api/v1/attempts/history/my?page=${page}&limit=10`;
       if (statusFilter) url += `&status=${statusFilter}`;
 
-      const res = await fetch(url, {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
+      const [res, aRes] = await Promise.all([
+        fetch(url, { headers: { 'Authorization': `Bearer ${accessToken}` } }),
+        fetch('/api/v1/analytics/student', { headers: { 'Authorization': `Bearer ${accessToken}` } }).catch(() => null)
+      ]);
       const data = await res.json();
       if (data.success) {
         setAttempts(data.data.attempts || []);
         setPagination(data.data.pagination || { total: 0, totalPages: 1 });
+      }
+      if (aRes) {
+        const aData = await aRes.json().catch(() => null);
+        if (aData?.success) setStudentStats(aData.data);
       }
     } catch (err) {
       console.error('Failed to load attempt history:', err);
@@ -69,6 +75,72 @@ export default function AttemptHistoryView({ onViewResult, onResumeAttempt, setA
           Explore More Quizzes
         </button>
       </div>
+
+      {/* Performance Overview & Subject/Topic Breakdown */}
+      {studentStats && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="dashboard-card p-4 border border-[#1E2D4A]">
+              <p className="text-[11px] text-[#94A3B8] font-bold uppercase">Completed</p>
+              <p className="text-2xl font-black text-white font-mono mt-1">{studentStats.completedAttempts || 0}</p>
+            </div>
+            <div className="dashboard-card p-4 border border-[#1E2D4A]">
+              <p className="text-[11px] text-[#94A3B8] font-bold uppercase">Average Score</p>
+              <p className="text-2xl font-black text-[#38BDF8] font-mono mt-1">{studentStats.averageScore ?? 0}%</p>
+            </div>
+            <div className="dashboard-card p-4 border border-[#10B981]/30">
+              <p className="text-[11px] text-[#34D399] font-bold uppercase">Highest Score</p>
+              <p className="text-2xl font-black text-[#34D399] font-mono mt-1">{studentStats.highestScore ?? 0}%</p>
+            </div>
+            <div className="dashboard-card p-4 border border-[#F59E0B]/30">
+              <p className="text-[11px] text-[#FBBF24] font-bold uppercase">Pending Eval</p>
+              <p className="text-2xl font-black text-[#FBBF24] font-mono mt-1">{studentStats.pendingEvaluationCount ?? 0}</p>
+            </div>
+          </div>
+
+          {(studentStats.subjectPerformance?.length > 0 || studentStats.topicPerformance?.length > 0) && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {studentStats.subjectPerformance?.length > 0 && (
+                <div className="dashboard-card p-5 border border-[#1E2D4A] space-y-3">
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">Subject-Wise Performance</h3>
+                  <div className="space-y-2.5">
+                    {studentStats.subjectPerformance.map((s) => (
+                      <div key={s.subject} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-[#CBD5E1] font-semibold truncate">{s.subject}</span>
+                          <span className="font-mono text-[#34D399] font-bold">{s.avg_percentage}% avg ({s.attempts}x)</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[#132238] overflow-hidden">
+                          <div className="h-full bg-[#10B981]" style={{ width: `${Math.min(100, s.avg_percentage || 0)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {studentStats.topicPerformance?.length > 0 && (
+                <div className="dashboard-card p-5 border border-[#1E2D4A] space-y-3">
+                  <h3 className="text-xs font-bold text-white uppercase tracking-wider">Topic-Wise Accuracy</h3>
+                  <div className="space-y-2.5">
+                    {studentStats.topicPerformance.map((t) => (
+                      <div key={t.topic} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-[#CBD5E1] font-semibold truncate">{t.topic}</span>
+                          <span className="font-mono text-[#38BDF8] font-bold">{t.accuracy}% ({t.correct_count}/{t.answered_count})</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-[#132238] overflow-hidden">
+                          <div className="h-full bg-[#38BDF8]" style={{ width: `${Math.min(100, t.accuracy || 0)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2">

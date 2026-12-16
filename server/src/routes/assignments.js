@@ -366,6 +366,14 @@ router.get('/my-assigned', authenticateToken, async (req, res, next) => {
         q.description AS quiz_description,
         q.category AS quiz_category,
         q.difficulty AS quiz_difficulty,
+        q.start_at AS quiz_start_at,
+        q.end_at AS quiz_end_at,
+        q.result_visibility,
+        q.results_published_at,
+        (SELECT COUNT(*) FROM questions qu WHERE qu.quiz_id = q.id) AS question_count,
+        (SELECT COALESCE(SUM(qu.marks), 0) FROM questions qu WHERE qu.quiz_id = q.id) AS total_marks,
+        (SELECT COUNT(*) FROM quiz_attempts qa2 WHERE qa2.quiz_id = q.id AND qa2.user_id = ar.student_id AND qa2.status = 'COMPLETED') AS attempts_used,
+        (SELECT qa3.id FROM quiz_attempts qa3 WHERE qa3.quiz_id = q.id AND qa3.user_id = ar.student_id AND qa3.status = 'IN_PROGRESS' ORDER BY qa3.started_at DESC LIMIT 1) AS in_progress_attempt_id,
         u.name AS teacher_name,
         qa.status AS attempt_status,
         qa.score_percentage,
@@ -387,11 +395,24 @@ router.get('/my-assigned', authenticateToken, async (req, res, next) => {
       if (item.due_date && new Date(item.due_date) < now && (currentStatus === 'ASSIGNED' || currentStatus === 'STARTED')) {
         currentStatus = 'OVERDUE';
       }
+      const maxAtt = item.max_attempts || 1;
+      const usedAtt = item.attempts_used || 0;
+      const remainingAttempts = Math.max(0, maxAtt - usedAtt);
+      const startTime = item.quiz_start_at || null;
+      const isUpcoming = startTime ? new Date(startTime) > now : false;
+      const resultsReleased = item.result_visibility === 'IMMEDIATE' ||
+        (item.result_visibility === 'AFTER_DUE_DATE' && item.due_date && new Date(item.due_date) <= now) ||
+        (item.result_visibility === 'MANUAL' && !!item.results_published_at) ||
+        !item.result_visibility;
+
       return {
         ...item,
         id: item.assignment_id,
         status: currentStatus,
-        isOverdue: item.due_date ? new Date(item.due_date) < now : false
+        isOverdue: item.due_date ? new Date(item.due_date) < now : false,
+        isUpcoming,
+        remainingAttempts,
+        resultsReleased
       };
     });
 

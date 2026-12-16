@@ -179,13 +179,30 @@ router.get('/discover', authenticateToken, async (req, res, next) => {
         q.created_at,
         q.updated_at,
         u.name as creator_name,
-        (SELECT COUNT(*) FROM questions WHERE quiz_id = q.id) as question_count,
-        (SELECT COALESCE(SUM(marks), 0) FROM questions WHERE quiz_id = q.id) as total_marks,
-        (SELECT COUNT(*) FROM quiz_attempts WHERE quiz_id = q.id AND status = 'COMPLETED') as attempt_count,
+        COALESCE(qs.question_count, 0) as question_count,
+        COALESCE(qs.total_marks, 0) as total_marks,
+        COALESCE(qas.attempt_count, 0) as attempt_count,
         COALESCE(q.max_attempts, 1) as max_attempts,
-        (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.user_id = ? AND qa.status = 'COMPLETED') as user_attempt_count
+        COALESCE(uas.user_attempt_count, 0) as user_attempt_count
        FROM quizzes q
        JOIN users u ON q.creator_id = u.id
+       LEFT JOIN (
+         SELECT quiz_id, COUNT(*) as question_count, COALESCE(SUM(marks), 0) as total_marks
+         FROM questions
+         GROUP BY quiz_id
+       ) qs ON qs.quiz_id = q.id
+       LEFT JOIN (
+         SELECT quiz_id, COUNT(*) as attempt_count
+         FROM quiz_attempts
+         WHERE status = 'COMPLETED'
+         GROUP BY quiz_id
+       ) qas ON qas.quiz_id = q.id
+       LEFT JOIN (
+         SELECT quiz_id, COUNT(*) as user_attempt_count
+         FROM quiz_attempts
+         WHERE user_id = ? AND status = 'COMPLETED'
+         GROUP BY quiz_id
+       ) uas ON uas.quiz_id = q.id
        ${whereSQL}
        ORDER BY ${orderBy}
        LIMIT ? OFFSET ?`,
@@ -204,6 +221,154 @@ router.get('/discover', authenticateToken, async (req, res, next) => {
         }
       }
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/v1/quizzes/practice/questions
+ * Safe independent practice session generator.
+ * Only draws from question_bank items explicitly marked is_practice_allowed = 1
+ * OR from the student's own released mistake_notebook entries (mode = 'mistakes').
+ */
+router.get('/practice/questions', authenticateToken, async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { mode = 'topic', category = '', topic = '', difficulty = '', limit = 10 } = req.query;
+    const maxQ = Math.min(30, Math.max(1, parseInt(limit, 10) || 10));
+
+    if (mode === 'mistakes') {
+      const mParams = [userId];
+      let mWhere = `mn.user_id = ? AND (q.id IS NULL OR q.result_visibility = 'IMMEDIATE' OR (q.result_visibility = 'MANUAL' AND q.results_published_at IS NOT NULL))`;
+      if (category) { mWhere += ` AND mn.subject = ?`; mParams.push(category); }
+      const rows = await dbAll(`
+        SELECT mn.id, mn.question_id, mn.question_text, mn.question_type, mn.subject as category,
+               mn.options_json, mn.user_answer, mn.correct_answer, mn.explanation, mn.is_resolved
+        FROM mistake_notebook mn
+        LEFT JOIN quizzes q ON mn.quiz_id = q.id
+        WHERE ${mWhere}
+        ORDER BY mn.is_resolved ASC, mn.mistake_count DESC, RANDOM()
+        LIMIT ?
+      `, [...mParams, maxQ]);
+
+      const questions = rows.map((r) => {
+        let options = [];
+        try { options = JSON.parse(r.options_json || '[]'); } catch {}
+        return {
+          id: `mistake:${r.id}`,
+          sourceType: 'mistake',
+          mistakeId: r.id,
+          question_text: r.question_text,
+          question_type: r.question_type || 'MCQ_SINGLE',
+          category: r.category,
+          difficulty: 'MEDIUM',
+          options: Array.isArray(options) ? options.map((o, i) => ({
+            id: o.id || String(i),
+            option_key: o.option_key || String.fromCharCode(65 + i),
+            option_text: o.option_text || String(o)
+          })) : []
+        };
+      });
+
+      return res.json({ success: true, data: { questions, mode } });
+    }
+
+    const params = [];
+    let where = `is_practice_allowed = 1`;
+    if (category) { where += ` AND category = ?`; params.push(category); }
+    if (topic) { where += ` AND COALESCE(topic, '') LIKE ?`; params.push(`%${topic}%`); }
+    if (difficulty && difficulty !== 'MIXED') { where += ` AND difficulty = ?`; params.push(difficulty); }
+
+    const qbRows = await dbAll(`
+      SELECT id, question_text, question_type, category, topic, difficulty, options_data, marks
+      FROM question_bank
+      WHERE ${where}
+      ORDER BY RANDOM()
+      LIMIT ?
+    `, [...params, maxQ]);
+
+    const questions = qbRows.map((r) => {
+      let options = [];
+      try { options = JSON.parse(r.options_data || '[]'); } catch {}
+      return {
+        id: `bank:${r.id}`,
+        sourceType: 'bank',
+        question_text: r.question_text,
+        question_type: r.question_type,
+        category: r.category,
+        topic: r.topic || null,
+        difficulty: r.difficulty,
+        options: Array.isArray(options) ? options.map((o, i) => ({
+          id: o.id || String(i),
+          option_key: o.option_key || String.fromCharCode(65 + i),
+          option_text: o.option_text || String(o)
+        })) : []
+      };
+    });
+
+    res.json({ success: true, data: { questions, mode } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/v1/quizzes/practice/check
+ * Immediate practice answer verification (never touches formal quiz_attempts).
+ */
+router.post('/practice/check', authenticateToken, async (req, res, next) => {
+  try {
+    const { itemId, answer } = req.body || {};
+    if (!itemId) {
+      return res.status(400).json({ success: false, error: { message: 'itemId is required' } });
+    }
+
+    const [source, rawId] = String(itemId).split(':');
+    const submitted = String(answer ?? '').trim().toLowerCase();
+
+    if (source === 'mistake') {
+      const m = await dbGet(`SELECT * FROM mistake_notebook WHERE id = ? AND user_id = ?`, [rawId, req.user.id]);
+      if (!m) return res.status(404).json({ success: false, error: { message: 'Practice item not found' } });
+
+      const expected = String(m.correct_answer || '').trim().toLowerCase();
+      const isCorrect = !!expected && submitted === expected;
+      if (isCorrect) {
+        await dbRun(`UPDATE mistake_notebook SET is_resolved = 1 WHERE id = ?`, [m.id]);
+      }
+      return res.json({
+        success: true,
+        data: {
+          isCorrect,
+          correctAnswer: m.correct_answer,
+          explanation: m.explanation || 'Keep practicing this concept.'
+        }
+      });
+    }
+
+    if (source === 'bank') {
+      const q = await dbGet(`SELECT * FROM question_bank WHERE id = ? AND is_practice_allowed = 1`, [rawId]);
+      if (!q) return res.status(404).json({ success: false, error: { message: 'Practice question not found or not enabled for practice' } });
+
+      let correctText = '';
+      try {
+        const opts = JSON.parse(q.options_data || '[]');
+        const correctOpt = opts.find(o => o.is_correct || o.isCorrect);
+        if (correctOpt) correctText = correctOpt.option_text || correctOpt.accepted_answer || '';
+      } catch {}
+
+      const isCorrect = !!correctText && submitted === String(correctText).trim().toLowerCase();
+      return res.json({
+        success: true,
+        data: {
+          isCorrect,
+          correctAnswer: correctText,
+          explanation: q.explanation || ''
+        }
+      });
+    }
+
+    return res.status(400).json({ success: false, error: { message: 'Invalid practice itemId' } });
   } catch (err) {
     next(err);
   }
@@ -287,6 +452,154 @@ router.get('/', authenticateToken, async (req, res, next) => {
         }
       }
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/v1/quizzes/practice/questions
+ * Safe independent practice session generator.
+ * Only draws from question_bank items explicitly marked is_practice_allowed = 1
+ * OR from the student's own released mistake_notebook entries (mode = 'mistakes').
+ */
+router.get('/practice/questions', authenticateToken, async (req, res, next) => {
+  try {
+    const userId = req.user.id;
+    const { mode = 'topic', category = '', topic = '', difficulty = '', limit = 10 } = req.query;
+    const maxQ = Math.min(30, Math.max(1, parseInt(limit, 10) || 10));
+
+    if (mode === 'mistakes') {
+      const mParams = [userId];
+      let mWhere = `mn.user_id = ? AND (q.id IS NULL OR q.result_visibility = 'IMMEDIATE' OR (q.result_visibility = 'MANUAL' AND q.results_published_at IS NOT NULL))`;
+      if (category) { mWhere += ` AND mn.subject = ?`; mParams.push(category); }
+      const rows = await dbAll(`
+        SELECT mn.id, mn.question_id, mn.question_text, mn.question_type, mn.subject as category,
+               mn.options_json, mn.user_answer, mn.correct_answer, mn.explanation, mn.is_resolved
+        FROM mistake_notebook mn
+        LEFT JOIN quizzes q ON mn.quiz_id = q.id
+        WHERE ${mWhere}
+        ORDER BY mn.is_resolved ASC, mn.mistake_count DESC, RANDOM()
+        LIMIT ?
+      `, [...mParams, maxQ]);
+
+      const questions = rows.map((r) => {
+        let options = [];
+        try { options = JSON.parse(r.options_json || '[]'); } catch {}
+        return {
+          id: `mistake:${r.id}`,
+          sourceType: 'mistake',
+          mistakeId: r.id,
+          question_text: r.question_text,
+          question_type: r.question_type || 'MCQ_SINGLE',
+          category: r.category,
+          difficulty: 'MEDIUM',
+          options: Array.isArray(options) ? options.map((o, i) => ({
+            id: o.id || String(i),
+            option_key: o.option_key || String.fromCharCode(65 + i),
+            option_text: o.option_text || String(o)
+          })) : []
+        };
+      });
+
+      return res.json({ success: true, data: { questions, mode } });
+    }
+
+    const params = [];
+    let where = `is_practice_allowed = 1`;
+    if (category) { where += ` AND category = ?`; params.push(category); }
+    if (topic) { where += ` AND COALESCE(topic, '') LIKE ?`; params.push(`%${topic}%`); }
+    if (difficulty && difficulty !== 'MIXED') { where += ` AND difficulty = ?`; params.push(difficulty); }
+
+    const qbRows = await dbAll(`
+      SELECT id, question_text, question_type, category, topic, difficulty, options_data, marks
+      FROM question_bank
+      WHERE ${where}
+      ORDER BY RANDOM()
+      LIMIT ?
+    `, [...params, maxQ]);
+
+    const questions = qbRows.map((r) => {
+      let options = [];
+      try { options = JSON.parse(r.options_data || '[]'); } catch {}
+      return {
+        id: `bank:${r.id}`,
+        sourceType: 'bank',
+        question_text: r.question_text,
+        question_type: r.question_type,
+        category: r.category,
+        topic: r.topic || null,
+        difficulty: r.difficulty,
+        options: Array.isArray(options) ? options.map((o, i) => ({
+          id: o.id || String(i),
+          option_key: o.option_key || String.fromCharCode(65 + i),
+          option_text: o.option_text || String(o)
+        })) : []
+      };
+    });
+
+    res.json({ success: true, data: { questions, mode } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/v1/quizzes/practice/check
+ * Immediate practice answer verification (never touches formal quiz_attempts).
+ */
+router.post('/practice/check', authenticateToken, async (req, res, next) => {
+  try {
+    const { itemId, answer } = req.body || {};
+    if (!itemId) {
+      return res.status(400).json({ success: false, error: { message: 'itemId is required' } });
+    }
+
+    const [source, rawId] = String(itemId).split(':');
+    const submitted = String(answer ?? '').trim().toLowerCase();
+
+    if (source === 'mistake') {
+      const m = await dbGet(`SELECT * FROM mistake_notebook WHERE id = ? AND user_id = ?`, [rawId, req.user.id]);
+      if (!m) return res.status(404).json({ success: false, error: { message: 'Practice item not found' } });
+
+      const expected = String(m.correct_answer || '').trim().toLowerCase();
+      const isCorrect = !!expected && submitted === expected;
+      if (isCorrect) {
+        await dbRun(`UPDATE mistake_notebook SET is_resolved = 1 WHERE id = ?`, [m.id]);
+      }
+      return res.json({
+        success: true,
+        data: {
+          isCorrect,
+          correctAnswer: m.correct_answer,
+          explanation: m.explanation || 'Keep practicing this concept.'
+        }
+      });
+    }
+
+    if (source === 'bank') {
+      const q = await dbGet(`SELECT * FROM question_bank WHERE id = ? AND is_practice_allowed = 1`, [rawId]);
+      if (!q) return res.status(404).json({ success: false, error: { message: 'Practice question not found or not enabled for practice' } });
+
+      let correctText = '';
+      try {
+        const opts = JSON.parse(q.options_data || '[]');
+        const correctOpt = opts.find(o => o.is_correct || o.isCorrect);
+        if (correctOpt) correctText = correctOpt.option_text || correctOpt.accepted_answer || '';
+      } catch {}
+
+      const isCorrect = !!correctText && submitted === String(correctText).trim().toLowerCase();
+      return res.json({
+        success: true,
+        data: {
+          isCorrect,
+          correctAnswer: correctText,
+          explanation: q.explanation || ''
+        }
+      });
+    }
+
+    return res.status(400).json({ success: false, error: { message: 'Invalid practice itemId' } });
   } catch (err) {
     next(err);
   }

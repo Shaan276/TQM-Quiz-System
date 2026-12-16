@@ -382,11 +382,25 @@ async function seedDemoAccounts(customDb = null) {
 
     // 7. Student Enrollment (Alex Rivera in Section A)
     await dbRun(`
-      INSERT OR IGNORE INTO student_enrollments (id, user_id, organization_id, academic_year_id, department_id, class_id, section_id, roll_number, status)
+      INSERT OR IGNORE INTO student_enrollments (id, user_id, organization_id, academic_year_id, department_id, class_id, section_id, roll_number, status, batch, admission_year, degree, stream)
       VALUES 
-        ('demo-enroll-student', 'demo-student-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a', '2410301049', 'ACTIVE'),
-        ('qubeix-enroll-student1', 'qubeix-student1-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a', 'QUB-2026-001', 'ACTIVE')
+        ('demo-enroll-student', 'demo-student-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a', '2410301049', 'ACTIVE', '2024-2028', 2024, 'B.Tech', 'Computer Science & Quality Engineering'),
+        ('qubeix-enroll-student1', 'qubeix-student1-uuid', 'demo-org-uuid', ?, 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a', 'QUB-2026-001', 'ACTIVE', '2026-2030', 2026, 'B.Tech', 'Computer Science & Quality Engineering')
     `, [ayId, ayId], db);
+
+    await dbRun(`
+      UPDATE users SET department_id = 'demo-dept-tqm', faculty_school = 'School of Engineering & Technology', designation = 'Associate Professor'
+      WHERE id IN ('demo-teacher-uuid', 'qubeix-teacher1-uuid') AND department_id IS NULL
+    `, [], db);
+
+    // Seed 3 practice-enabled Question Bank items for independent Student Practice Arena
+    await dbRun(`
+      INSERT OR IGNORE INTO question_bank (id, creator_id, title, question_text, question_type, category, topic, difficulty, options_data, explanation, marks, is_practice_allowed)
+      VALUES
+        ('qb-practice-1', 'qubeix-teacher1-uuid', 'PDCA Cycle Meaning', 'What does the "P" in the PDCA (Deming) continuous improvement cycle stand for?', 'MCQ_SINGLE', 'TQM (Total Quality Management)', 'PDCA Cycle', 'EASY', '[{"option_key":"A","option_text":"Plan","is_correct":true},{"option_key":"B","option_text":"Produce","is_correct":false},{"option_key":"C","option_text":"Predict","is_correct":false},{"option_key":"D","option_text":"Prioritize","is_correct":false}]', 'PDCA stands for Plan-Do-Check-Act (or Adjust).', 1, 1),
+        ('qb-practice-2', 'qubeix-teacher1-uuid', 'Fishbone Diagram Tool', 'Which quality tool is also known as a Fishbone diagram?', 'MCQ_SINGLE', 'TQM (Total Quality Management)', 'Quality Tools', 'MEDIUM', '[{"option_key":"A","option_text":"Pareto Chart","is_correct":false},{"option_key":"B","option_text":"Ishikawa Cause-and-Effect Diagram","is_correct":true},{"option_key":"C","option_text":"Scatter Diagram","is_correct":false},{"option_key":"D","option_text":"Control Chart","is_correct":false}]', 'Kaoru Ishikawa introduced the cause-and-effect (fishbone) diagram to identify root causes of defects.', 1, 1),
+        ('qb-practice-3', 'qubeix-teacher1-uuid', 'DMAIC Acronym', 'In Six Sigma, DMAIC stands for Define, Measure, Analyze, Improve, and Control.', 'TRUE_FALSE', 'TQM (Total Quality Management)', 'Six Sigma', 'EASY', '[{"option_key":"A","option_text":"True","is_correct":true},{"option_key":"B","option_text":"False","is_correct":false}]', 'DMAIC is the core data-driven improvement cycle used in Six Sigma projects.', 1, 1)
+    `, [], db);
 
     // 8. Teacher Allocation (Prof. Sarah Jenkins teaches TQM-301 to Section A)
     await dbRun(`

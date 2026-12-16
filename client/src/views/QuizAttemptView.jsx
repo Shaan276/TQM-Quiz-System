@@ -252,6 +252,10 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
           }
         }
       } catch (err) {
+        try {
+          sessionStorage.removeItem('quiz_active_attempt_id');
+          sessionStorage.removeItem('quiz_active_attempt_quiz_id');
+        } catch (e) {}
         setError(err.message);
       } finally {
         setLoading(false);
@@ -728,6 +732,23 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
                     🔥 {answeredCount}/{totalQuestions} Answered Momentum
                   </span>
                 )}
+
+                {((Array.isArray(currentAnswer) && currentAnswer.length > 0) ||
+                  (!Array.isArray(currentAnswer) && currentAnswer !== undefined && currentAnswer !== null && String(currentAnswer).trim() !== '')) && (
+                  <button
+                    type="button"
+                    onClick={() => handleAnswerChange(currentQ.id, currentQ.question_type === 'MCQ_MULTI' ? [] : '')}
+                    className="px-2.5 py-1 rounded-lg border border-[#F43F5E]/30 bg-[#F43F5E]/10 text-[#FB7185] hover:bg-[#F43F5E]/20 font-semibold transition-all flex items-center gap-1"
+                    title="Clear your selected answer for this question"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Clear Answer</span>
+                  </button>
+                )}
+
+                <span className="ml-auto text-[11px] font-mono text-[#94A3B8]">
+                  {Math.max(0, totalQuestions - answeredCount)} Remaining
+                </span>
               </div>
             </div>
 

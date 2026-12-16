@@ -98,43 +98,72 @@ router.get('/student', authenticateToken, async (req, res, next) => {
       [userId]
     );
 
-    // Live multiplayer sessions points & count
-    const liveStats = await dbGet(
-      `SELECT 
-        COUNT(*) as live_sessions_played,
-        COALESCE(SUM(score), 0) as live_points,
-        COALESCE(SUM(correct_count), 0) as live_correct
-       FROM session_participants 
-       WHERE user_id = ?`,
-      [userId]
-    );
-
-    // Self-paced attempts points
-    const selfPacedRow = await dbGet(
-      `SELECT COALESCE(SUM(score), 0) as total FROM quiz_attempts WHERE user_id = ? AND status = 'COMPLETED'`,
-      [userId]
-    );
-    const selfPacedPoints = Math.round(Number(selfPacedRow?.total) || 0);
-    const liveBattlePoints = Math.round(Number(liveStats?.live_points) || 0);
-    const totalPoints = selfPacedPoints + liveBattlePoints;
+    // Highest score & pending descriptive evaluation count (run in parallel)
+    const [bestScoreRow, pendingEvalRow, subjectPerf, topicPerf, scoreTrend] = await Promise.all([
+      dbGet(
+        `SELECT MAX(score_percentage) as highest_score FROM quiz_attempts WHERE user_id = ? AND status = 'COMPLETED'`,
+        [userId]
+      ),
+      dbGet(
+        `SELECT COUNT(DISTINCT qa.id) as pending_count
+         FROM quiz_attempts qa
+         JOIN attempt_answers aa ON aa.attempt_id = qa.id
+         WHERE qa.user_id = ? AND qa.status = 'COMPLETED' AND aa.evaluation_status = 'PENDING_REVIEW'`,
+        [userId]
+      ),
+      dbAll(
+        `SELECT q.category as subject,
+                COUNT(a.id) as attempts,
+                ROUND(AVG(a.score_percentage), 1) as avg_percentage,
+                MAX(a.score_percentage) as best_percentage
+         FROM quiz_attempts a
+         JOIN quizzes q ON a.quiz_id = q.id
+         WHERE a.user_id = ? AND a.status = 'COMPLETED' AND q.category IS NOT NULL
+         GROUP BY q.category
+         ORDER BY avg_percentage DESC`,
+        [userId]
+      ),
+      dbAll(
+        `SELECT COALESCE(NULLIF(TRIM(qu.topic), ''), q.category) as topic,
+                COUNT(aa.id) as answered_count,
+                SUM(CASE WHEN aa.is_correct = 1 THEN 1 ELSE 0 END) as correct_count
+         FROM attempt_answers aa
+         JOIN quiz_attempts a ON aa.attempt_id = a.id
+         JOIN questions qu ON aa.question_id = qu.id
+         JOIN quizzes q ON a.quiz_id = q.id
+         WHERE a.user_id = ? AND a.status = 'COMPLETED' AND aa.evaluation_status != 'PENDING_REVIEW'
+         GROUP BY COALESCE(NULLIF(TRIM(qu.topic), ''), q.category)
+         ORDER BY answered_count DESC
+         LIMIT 12`,
+        [userId]
+      ),
+      dbAll(
+        `SELECT a.id, a.score_percentage, a.submitted_at, q.title as quiz_title, q.category as subject
+         FROM quiz_attempts a
+         JOIN quizzes q ON a.quiz_id = q.id
+         WHERE a.user_id = ? AND a.status = 'COMPLETED'
+         ORDER BY a.submitted_at ASC
+         LIMIT 12`,
+        [userId]
+      )
+    ]);
 
     const totalCompleted = attemptsSummary?.completed_attempts || 0;
     const passedCount = attemptsSummary?.passed_attempts || 0;
     const passRate = totalCompleted > 0 ? Math.round((passedCount / totalCompleted) * 100) : 0;
     const avgScore = attemptsSummary?.avg_score ? Math.round(attemptsSummary.avg_score * 10) / 10 : 0;
+    const highestScore = bestScoreRow?.highest_score ? Math.round(bestScoreRow.highest_score * 10) / 10 : 0;
 
     res.json({
       success: true,
       data: {
-        totalPoints,
-        selfPacedPoints,
-        liveBattlePoints,
-        liveSessionsPlayed: liveStats?.live_sessions_played || 0,
         totalAttempts: attemptsSummary?.total_attempts || 0,
         completedAttempts: totalCompleted,
         passedAttempts: passedCount,
         passRate,
         averageScore: avgScore,
+        highestScore,
+        pendingEvaluationCount: pendingEvalRow?.pending_count || 0,
         totalTimeTakenSec: attemptsSummary?.total_time_sec || 0,
         totalCorrectAnswers: attemptsSummary?.total_correct || 0,
         totalIncorrectAnswers: attemptsSummary?.total_incorrect || 0,
@@ -143,7 +172,13 @@ router.get('/student', authenticateToken, async (req, res, next) => {
           unresolved: mistakesSummary?.unresolved_mistakes || 0,
           resolved: mistakesSummary?.resolved_mistakes || 0
         },
-        recentAttempts
+        recentAttempts,
+        subjectPerformance: subjectPerf,
+        topicPerformance: topicPerf.map(t => ({
+          ...t,
+          accuracy: t.answered_count > 0 ? Math.round((t.correct_count / t.answered_count) * 100) : 0
+        })),
+        scoreTrend
       }
     });
   } catch (err) {

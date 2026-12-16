@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from './context/AuthContext';
+import { User, Key, LogOut, ChevronDown } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import NotificationBell from './components/NotificationBell';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -19,12 +20,16 @@ import QuizAttemptView from './views/QuizAttemptView';
 import QuizResultView from './views/QuizResultView';
 import MistakeNotebookView from './views/MistakeNotebookView';
 import AttemptHistoryView from './views/AttemptHistoryView';
+import PracticeArenaView from './views/PracticeArenaView';
 import SuperAdminView from './views/SuperAdminView';
 import LiveHostView from './views/LiveHostView';
 import LiveSessionView from './views/LiveSessionView';
 
 export default function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, logout } = useAuth();
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileSection, setProfileSection] = useState('identity');
+  const profileMenuRef = useRef(null);
   const [activeStudioQuizId, setActiveStudioQuizId] = useState(() => sessionStorage.getItem('quiz_active_studio_id') || null);
   const [previewQuizId, setPreviewQuizId] = useState(null);
   
@@ -42,7 +47,7 @@ export default function App() {
     'landing', 'register', 'login', 'forgot-password', 'reset-password',
     'verify-email', 'profile', 'creator-dashboard', 'quiz-studio',
     'question-bank', 'teacher-insights', 'learner-dashboard', 'quiz-attempt', 'quiz-result',
-    'mistake-notebook', 'attempt-history', 'admin-dashboard',
+    'mistake-notebook', 'attempt-history', 'practice-arena', 'admin-dashboard',
     'live-host', 'live-session'
   ];
 
@@ -108,13 +113,43 @@ export default function App() {
 
   const setActiveRoute = useCallback((route) => {
     setActiveRouteState(route);
+    setProfileMenuOpen(false);
     try {
       sessionStorage.setItem('quiz_active_route', route);
       const targetPath = route === 'landing' ? '/' : `/${route}`;
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ route }, '', targetPath);
       }
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     } catch (e) {}
+  }, []);
+
+  // Ensure browser scroll restoration does not override top-of-page navigation on login/route switches
+  useEffect(() => {
+    try {
+      if ('scrollRestoration' in window.history) {
+        window.history.scrollRestoration = 'manual';
+      }
+    } catch (e) {}
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } catch (e) {
+      window.scrollTo(0, 0);
+    }
+  }, [activeRoute, user?.id]);
+
+  // Close profile dropdown on outside click
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
   // Listen for browser Back / Forward (popstate) navigation
@@ -275,20 +310,78 @@ export default function App() {
               {/* Notification Bell positioned in top right */}
               <NotificationBell setActiveRoute={setActiveRoute} />
               
-              {/* Quick Profile Link */}
-              <div 
-                onClick={() => setActiveRoute('profile')}
-                className="flex items-center gap-2.5 py-1.5 px-3 rounded-xl bg-[#121D32] border border-[#1F304E] hover:border-[#38BDF8]/40 cursor-pointer transition-all"
-                title="View Profile & Security"
-              >
-                <div className="w-7 h-7 rounded-lg bg-[#38BDF8]/20 text-[#38BDF8] flex items-center justify-center font-bold text-xs overflow-hidden">
-                  {user.avatarUrl ? (
-                    <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
-                  ) : (
-                    user.name ? user.name[0].toUpperCase() : 'U'
-                  )}
-                </div>
-                <span className="text-xs font-bold text-white max-w-[140px] truncate hidden sm:inline">{user.name}</span>
+              {/* Profile & Account Dropdown */}
+              <div className="relative" ref={profileMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen((prev) => !prev)}
+                  className="flex items-center gap-2.5 py-1.5 px-3 rounded-xl bg-[#121D32] border border-[#1F304E] hover:border-[#38BDF8]/40 cursor-pointer transition-all"
+                  aria-expanded={profileMenuOpen}
+                  aria-haspopup="menu"
+                  title="Account & Profile Menu"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-[#38BDF8]/20 text-[#38BDF8] flex items-center justify-center font-bold text-xs overflow-hidden">
+                    {user.avatarUrl ? (
+                      <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
+                    ) : (
+                      user.name ? user.name[0].toUpperCase() : 'U'
+                    )}
+                  </div>
+                  <span className="text-xs font-bold text-white max-w-[140px] truncate hidden sm:inline">{user.name}</span>
+                  <ChevronDown size={14} className={`text-[#94A3B8] transition-transform ${profileMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {profileMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 rounded-2xl bg-[#0E1626] border border-[#1F304E] shadow-2xl py-2 z-50 animate-fadeIn"
+                  >
+                    <div className="px-4 py-2.5 border-b border-[#1B2A44]">
+                      <p className="text-xs font-bold text-white truncate">{user.name}</p>
+                      <p className="text-[11px] text-[#94A3B8] truncate">{user.email}</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileSection('identity');
+                        setProfileMenuOpen(false);
+                        setActiveRoute('profile');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#132238] hover:text-[#34D399] transition-colors"
+                    >
+                      <User size={14} />
+                      My Profile & Institutional ID
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileSection('password');
+                        setProfileMenuOpen(false);
+                        setActiveRoute('profile');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[#E2E8F0] hover:bg-[#132238] hover:text-[#38BDF8] transition-colors"
+                    >
+                      <Key size={14} />
+                      Change Password
+                    </button>
+                    <div className="my-1 border-t border-[#1B2A44]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={async () => {
+                        setProfileMenuOpen(false);
+                        await logout();
+                        setActiveRoute('login');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-bold text-[#FB7185] hover:bg-[#F43F5E]/10 transition-colors"
+                    >
+                      <LogOut size={14} />
+                      Log Out
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </header>
@@ -303,7 +396,7 @@ export default function App() {
           {activeRoute === 'forgot-password' && <ForgotPasswordView setActiveRoute={setActiveRoute} />}
           {activeRoute === 'reset-password' && <ResetPasswordView setActiveRoute={setActiveRoute} />}
           {activeRoute === 'verify-email' && <VerifyEmailView setActiveRoute={setActiveRoute} />}
-          {activeRoute === 'profile' && <ProfileView />}
+          {activeRoute === 'profile' && <ProfileView initialSection={profileSection} />}
           
           {/* Creator Studio */}
           {activeRoute === 'creator-dashboard' && (
@@ -411,6 +504,13 @@ export default function App() {
             <AttemptHistoryView
               onViewResult={handleViewResult}
               onResumeAttempt={handleResumeAttempt}
+              setActiveRoute={setActiveRoute}
+            />
+          )}
+
+          {/* Practice Arena (Independent Learning) */}
+          {activeRoute === 'practice-arena' && (
+            <PracticeArenaView
               setActiveRoute={setActiveRoute}
             />
           )}

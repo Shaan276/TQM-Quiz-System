@@ -1034,6 +1034,36 @@ const MIGRATIONS = [
       if (!ansColNames.includes('evaluated_at')) await dbRun('ALTER TABLE attempt_answers ADD COLUMN evaluated_at DATETIME NULL;', [], db);
       if (!ansColNames.includes('time_spent_sec')) await dbRun('ALTER TABLE attempt_answers ADD COLUMN time_spent_sec INTEGER NOT NULL DEFAULT 0;', [], db);
     }
+  },
+  {
+    version: 18,
+    name: '018_institutional_identity_practice_and_perf_indexes',
+    up: async (db) => {
+      const userCols = (await dbAll('PRAGMA table_info(users);', [], db)).map(c => c.name);
+      if (!userCols.includes('degree')) await dbRun('ALTER TABLE users ADD COLUMN degree TEXT NULL;', [], db);
+      if (!userCols.includes('stream')) await dbRun('ALTER TABLE users ADD COLUMN stream TEXT NULL;', [], db);
+      if (!userCols.includes('batch')) await dbRun('ALTER TABLE users ADD COLUMN batch TEXT NULL;', [], db);
+      if (!userCols.includes('admission_year')) await dbRun('ALTER TABLE users ADD COLUMN admission_year INTEGER NULL;', [], db);
+      if (!userCols.includes('faculty_school')) await dbRun('ALTER TABLE users ADD COLUMN faculty_school TEXT NULL;', [], db);
+      if (!userCols.includes('designation')) await dbRun('ALTER TABLE users ADD COLUMN designation TEXT NULL;', [], db);
+      if (!userCols.includes('department_id')) await dbRun('ALTER TABLE users ADD COLUMN department_id TEXT NULL;', [], db);
+
+      const enrollCols = (await dbAll('PRAGMA table_info(student_enrollments);', [], db)).map(c => c.name);
+      if (!enrollCols.includes('batch')) await dbRun('ALTER TABLE student_enrollments ADD COLUMN batch TEXT NULL;', [], db);
+      if (!enrollCols.includes('admission_year')) await dbRun('ALTER TABLE student_enrollments ADD COLUMN admission_year INTEGER NULL;', [], db);
+      if (!enrollCols.includes('degree')) await dbRun('ALTER TABLE student_enrollments ADD COLUMN degree TEXT NULL;', [], db);
+      if (!enrollCols.includes('stream')) await dbRun('ALTER TABLE student_enrollments ADD COLUMN stream TEXT NULL;', [], db);
+
+      const qbCols = (await dbAll('PRAGMA table_info(question_bank);', [], db)).map(c => c.name);
+      if (!qbCols.includes('is_practice_allowed')) await dbRun('ALTER TABLE question_bank ADD COLUMN is_practice_allowed INTEGER NOT NULL DEFAULT 0;', [], db);
+      if (!qbCols.includes('topic')) await dbRun('ALTER TABLE question_bank ADD COLUMN topic TEXT NULL;', [], db);
+
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_questions_quiz_id ON questions(quiz_id);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user_quiz_status ON quiz_attempts(user_id, quiz_id, status);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_assignment_recipients_student_status ON assignment_recipients(student_id, status);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_college_req_created ON college_registration_requests(status, created_at DESC);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_question_bank_practice ON question_bank(is_practice_allowed, category, difficulty);', [], db);
+    }
   }
 ];
 

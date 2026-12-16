@@ -299,6 +299,126 @@ router.post('/request-college-registration', async (req, res, next) => {
 });
 
 // -------------------------------------------------------------
+// GET /api/v1/institutions/college-requests (Superadmin list requests)
+// -------------------------------------------------------------
+router.get('/college-requests', authenticateToken, requireRole(['SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const { status = '', page = 1, limit = 50 } = req.query;
+    const offset = (Math.max(1, parseInt(page, 10)) - 1) * Math.min(100, parseInt(limit, 10) || 50);
+    const params = [];
+    let whereClause = '';
+    if (status && ['PENDING', 'APPROVED', 'REJECTED'].includes(status.toUpperCase())) {
+      whereClause = 'WHERE status = ?';
+      params.push(status.toUpperCase());
+    }
+
+    const countRow = await dbGet(`SELECT COUNT(*) AS total FROM college_registration_requests ${whereClause}`, params);
+    const requests = await dbAll(`
+      SELECT *
+      FROM college_registration_requests
+      ${whereClause}
+      ORDER BY CASE WHEN status = 'PENDING' THEN 0 ELSE 1 END, created_at DESC
+      LIMIT ? OFFSET ?
+    `, [...params, Math.min(100, parseInt(limit, 10) || 50), offset]);
+
+    res.json({
+      success: true,
+      data: {
+        requests,
+        pagination: {
+          page: Math.max(1, parseInt(page, 10)),
+          limit: Math.min(100, parseInt(limit, 10) || 50),
+          total: countRow?.total || 0
+        }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// POST /api/v1/institutions/college-requests/:id/approve (Superadmin)
+// -------------------------------------------------------------
+router.post('/college-requests/:id/approve', authenticateToken, requireRole(['SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { code, type = 'COLLEGE', adminNotes = '' } = req.body || {};
+
+    const reqRow = await dbGet(`SELECT * FROM college_registration_requests WHERE id = ?`, [id]);
+    if (!reqRow) {
+      return res.status(404).json({ success: false, error: { message: 'College registration request not found' } });
+    }
+    if (reqRow.status === 'APPROVED') {
+      return res.status(400).json({ success: false, error: { message: 'This college registration request is already approved' } });
+    }
+
+    const baseCode = (code || reqRow.college_name.replace(/[^A-Za-z0-9]/g, '').slice(0, 6) || 'CLG').toUpperCase();
+    let finalCode = baseCode;
+    const existingCode = await dbGet(`SELECT id FROM organizations WHERE code = ?`, [finalCode]);
+    if (existingCode) {
+      finalCode = `${baseCode.slice(0, 4)}${Math.floor(100 + Math.random() * 900)}`;
+    }
+
+    const orgId = generateUUID();
+    await dbRun(`
+      INSERT INTO organizations (id, name, code, type, dept_term, class_term, is_archived)
+      VALUES (?, ?, ?, ?, 'Department', 'Program/Class', 0)
+    `, [orgId, reqRow.college_name.trim(), finalCode, type]);
+
+    const ayId = generateUUID();
+    await dbRun(`
+      INSERT INTO academic_years (id, organization_id, name, start_date, end_date, is_current, is_archived)
+      VALUES (?, ?, '2026-2027', '2026-07-01', '2027-06-30', 1, 0)
+    `, [ayId, orgId]);
+
+    await dbRun(`
+      UPDATE college_registration_requests
+      SET status = 'APPROVED'
+      WHERE id = ?
+    `, [id]);
+
+    res.json({
+      success: true,
+      data: {
+        message: `College "${reqRow.college_name}" approved and onboarded (${finalCode}).`,
+        college: { id: orgId, name: reqRow.college_name.trim(), code: finalCode, type }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// POST /api/v1/institutions/college-requests/:id/reject (Superadmin)
+// -------------------------------------------------------------
+router.post('/college-requests/:id/reject', authenticateToken, requireRole(['SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { adminNotes = '' } = req.body || {};
+
+    const reqRow = await dbGet(`SELECT * FROM college_registration_requests WHERE id = ?`, [id]);
+    if (!reqRow) {
+      return res.status(404).json({ success: false, error: { message: 'College registration request not found' } });
+    }
+
+    await dbRun(`
+      UPDATE college_registration_requests
+      SET status = 'REJECTED'
+      WHERE id = ?
+    `, [id]);
+
+    res.json({
+      success: true,
+      data: { message: `College registration request for "${reqRow.college_name}" rejected.` }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
 // GET /api/v1/institutions/colleges/:id/structure (Public hierarchy lookup)
 // -------------------------------------------------------------
 router.get('/colleges/:id/structure', async (req, res, next) => {

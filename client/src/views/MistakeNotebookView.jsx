@@ -21,8 +21,10 @@ export default function MistakeNotebookView({ setActiveRoute }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('');
+  const [selectedQuizTitle, setSelectedQuizTitle] = useState('');
   const [resolvedFilter, setResolvedFilter] = useState(''); // '' (all) | '0' (unresolved) | '1' (resolved)
   const [subjects, setSubjects] = useState([]);
+  const [assessments, setAssessments] = useState([]);
 
   // Challenge modal state
   const [challengeModalItem, setChallengeModalItem] = useState(null);
@@ -45,11 +47,15 @@ export default function MistakeNotebookView({ setActiveRoute }) {
         if (statsData.data.subjectBreakdown) {
           setSubjects(statsData.data.subjectBreakdown.map(s => s.subject));
         }
+        if (statsData.data.quizBreakdown) {
+          setAssessments(statsData.data.quizBreakdown.map(q => q.quiz_title));
+        }
       }
 
       // 2. Fetch mistakes
       let url = `/api/v1/mistakes?search=${encodeURIComponent(search)}`;
       if (selectedSubject) url += `&subject=${encodeURIComponent(selectedSubject)}`;
+      if (selectedQuizTitle) url += `&quizTitle=${encodeURIComponent(selectedQuizTitle)}`;
       if (resolvedFilter !== '') url += `&isResolved=${resolvedFilter}`;
 
       const res = await fetch(url, {
@@ -70,7 +76,7 @@ export default function MistakeNotebookView({ setActiveRoute }) {
     if (accessToken) {
       fetchMistakesAndStats();
     }
-  }, [accessToken, search, selectedSubject, resolvedFilter]);
+  }, [accessToken, search, selectedSubject, selectedQuizTitle, resolvedFilter]);
 
   const handleToggleResolve = async (id, currentResolved) => {
     try {
@@ -287,6 +293,28 @@ export default function MistakeNotebookView({ setActiveRoute }) {
               ))}
             </select>
           )}
+
+          {/* Assessment Filter */}
+          {assessments.length > 0 && (
+            <select
+              value={selectedQuizTitle}
+              onChange={(e) => setSelectedQuizTitle(e.target.value)}
+              className="input-field text-xs py-2 px-3 shrink-0 max-w-xs"
+            >
+              <option value="">All Assessments</option>
+              {assessments.map(qt => (
+                <option key={qt} value={qt}>{qt}</option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setActiveRoute('practice-arena')}
+            className="btn-emerald-primary text-xs py-2 px-3.5 font-bold shrink-0"
+          >
+            Practice Mistakes
+          </button>
 
         </div>
       </div>

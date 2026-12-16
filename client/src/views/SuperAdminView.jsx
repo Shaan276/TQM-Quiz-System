@@ -100,6 +100,7 @@ export default function SuperAdminView({ setActiveRoute }) {
   const [deptForm, setDeptForm] = useState({ name: '', code: '', description: '' });
   // Phase P8 College / University Management
   const [colleges, setColleges] = useState([]);
+  const [collegeRequests, setCollegeRequests] = useState([]);
   const [collegesLoading, setCollegesLoading] = useState(false);
   const [showAddCollegeModal, setShowAddCollegeModal] = useState(false);
   const [collegeSearch, setCollegeSearch] = useState('');
@@ -114,17 +115,70 @@ export default function SuperAdminView({ setActiveRoute }) {
   const fetchColleges = async () => {
     try {
       setCollegesLoading(true);
-      const res = await fetch('/api/v1/institutions/colleges', {
-        headers: { 'Authorization': `Bearer ${accessToken}` }
-      });
-      const data = await res.json();
+      const headers = { 'Authorization': `Bearer ${accessToken}` };
+      const [cRes, rRes] = await Promise.all([
+        fetch('/api/v1/institutions/colleges', { headers }),
+        isSuperAdmin ? fetch('/api/v1/institutions/college-requests', { headers }).catch(() => null) : Promise.resolve(null)
+      ]);
+      const data = await cRes.json();
       if (data.success) {
         setColleges(data.data.colleges || []);
+      }
+      if (rRes) {
+        const rData = await rRes.json().catch(() => null);
+        if (rData?.success) {
+          setCollegeRequests(rData.data.requests || []);
+        }
       }
     } catch (e) {
       console.error('Failed to load colleges', e);
     } finally {
       setCollegesLoading(false);
+    }
+  };
+
+  const handleApproveCollegeRequest = async (reqId) => {
+    try {
+      const res = await fetch(`/api/v1/institutions/college-requests/${reqId}/approve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({})
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(data.data?.message || 'College approved and onboarded!');
+        fetchColleges();
+        fetchInstitutionData();
+      } else {
+        alert(data.error?.message || 'Failed to approve college request');
+      }
+    } catch (e) {
+      alert('Network error approving college request');
+    }
+  };
+
+  const handleRejectCollegeRequest = async (reqId) => {
+    try {
+      const res = await fetch(`/api/v1/institutions/college-requests/${reqId}/reject`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ adminNotes: 'Rejected by Super Admin' })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActionMessage(data.data?.message || 'College request rejected.');
+        fetchColleges();
+      } else {
+        alert(data.error?.message || 'Failed to reject college request');
+      }
+    } catch (e) {
+      alert('Network error rejecting college request');
     }
   };
 
@@ -691,22 +745,81 @@ export default function SuperAdminView({ setActiveRoute }) {
             <div className="dashboard-card p-4 text-center">
               <p className="text-[11px] font-mono uppercase text-[#94A3B8]">Departments Across Campuses</p>
               <p className="text-2xl font-bold text-[#38BDF8] mt-1">
-                {colleges.reduce((acc, c) => acc + (c.dept_count || 0), 0)}
+                {colleges.reduce((acc, c) => acc + (c.departments_count ?? c.dept_count ?? 0), 0)}
               </p>
             </div>
             <div className="dashboard-card p-4 text-center">
               <p className="text-[11px] font-mono uppercase text-[#94A3B8]">Classes &amp; Programs</p>
               <p className="text-2xl font-bold text-[#F59E0B] mt-1">
-                {colleges.reduce((acc, c) => acc + (c.class_count || 0), 0)}
+                {colleges.reduce((acc, c) => acc + (c.classes_count ?? c.class_count ?? 0), 0)}
               </p>
             </div>
             <div className="dashboard-card p-4 text-center">
               <p className="text-[11px] font-mono uppercase text-[#94A3B8]">Total Students Enrolled</p>
               <p className="text-2xl font-bold text-[#10B981] mt-1">
-                {colleges.reduce((acc, c) => acc + (c.student_count || 0), 0)}
+                {colleges.reduce((acc, c) => acc + (c.students_count ?? c.student_count ?? 0), 0)}
               </p>
             </div>
           </div>
+
+          {/* Pending / Submitted College Registration Requests */}
+          {collegeRequests.length > 0 && (
+            <div className="dashboard-card p-5 border border-[#F59E0B]/30 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <span>College Registration Requests</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30">
+                    {collegeRequests.filter(r => r.status === 'PENDING').length} Pending / {collegeRequests.length} Total
+                  </span>
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {collegeRequests.map((reqItem) => (
+                  <div key={reqItem.id} className="p-4 rounded-xl bg-[#0B111D] border border-[#1F304E] flex flex-col justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-bold text-white truncate">{reqItem.college_name}</p>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          reqItem.status === 'APPROVED'
+                            ? 'bg-[#10B981]/15 text-[#34D399]'
+                            : reqItem.status === 'REJECTED'
+                            ? 'bg-[#F43F5E]/15 text-[#FB7185]'
+                            : 'bg-[#F59E0B]/15 text-[#FBBF24]'
+                        }`}>
+                          {reqItem.status}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#94A3B8]">
+                        Requester: <strong className="text-[#CBD5E1]">{reqItem.requester_name}</strong> ({reqItem.requester_email})
+                        {reqItem.city ? ` • ${reqItem.city}` : ''}
+                      </p>
+                      {reqItem.notes && (
+                        <p className="text-[11px] text-[#64748B] line-clamp-2">{reqItem.notes}</p>
+                      )}
+                    </div>
+                    {reqItem.status === 'PENDING' && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleApproveCollegeRequest(reqItem.id)}
+                          className="btn-emerald-primary text-xs py-1.5 px-3 font-bold"
+                        >
+                          Approve &amp; Onboard
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRejectCollegeRequest(reqItem.id)}
+                          className="btn-secondary text-xs py-1.5 px-3 text-[#FB7185] border-[#F43F5E]/30"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Filter Bar */}
           <div className="dashboard-card p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">

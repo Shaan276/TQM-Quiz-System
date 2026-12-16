@@ -17,7 +17,8 @@ import {
   History,
   Shield,
   Radio,
-  BarChart3
+  BarChart3,
+  Target
 } from 'lucide-react';
 
 export default function Sidebar({ activeRoute, setActiveRoute }) {
@@ -134,6 +135,16 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
                   </button>
 
                   <button
+                    onClick={() => setActiveRoute('practice-arena')}
+                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                      activeRoute === 'practice-arena' ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/40' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
+                    }`}
+                  >
+                    <Target size={15} />
+                    Practice Arena
+                  </button>
+
+                  <button
                     onClick={() => setActiveRoute('live-session')}
                     className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
                       activeRoute === 'live-session' ? 'bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/50' : 'text-[#34D399] hover:text-white hover:bg-[#0E1626]'
@@ -204,22 +215,6 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
                   </button>
                 </div>
               )}
-
-              {/* Common Section: User Account */}
-              <div className="space-y-1 pt-1 border-t border-[#1B2A44]">
-                <p className="text-[10px] font-bold tracking-wider text-[#64748B] uppercase px-3 mb-1">
-                  COMMON ACCOUNT
-                </p>
-                <button
-                  onClick={() => setActiveRoute('profile')}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
-                    activeRoute === 'profile' ? 'bg-[#132238] text-[#34D399] border border-[#34D399]/30' : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
-                  }`}
-                >
-                  <User size={15} />
-                  Profile & Security
-                </button>
-              </div>
             </>
           )}
 

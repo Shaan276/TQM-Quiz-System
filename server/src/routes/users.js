@@ -20,7 +20,16 @@ const router = express.Router();
 router.get('/profile', authenticateToken, async (req, res, next) => {
   try {
     const user = await dbGet(
-      `SELECT id, email, name, role, permissions, is_verified, approval_status, organization_id, avatar_url, teacher_id, student_id, created_at, updated_at FROM users WHERE id = ?`,
+      `SELECT u.id, u.email, u.name, u.role, u.permissions, u.is_verified, u.approval_status,
+              u.organization_id, u.avatar_url, u.teacher_id, u.student_id,
+              u.degree, u.stream, u.batch, u.admission_year, u.faculty_school, u.designation, u.department_id,
+              u.created_at, u.updated_at,
+              o.name as organization_name, o.code as organization_code, o.type as organization_type,
+              d.name as department_name
+       FROM users u
+       LEFT JOIN organizations o ON u.organization_id = o.id
+       LEFT JOIN departments d ON u.department_id = d.id
+       WHERE u.id = ?`,
       [req.user.id]
     );
 
@@ -29,6 +38,43 @@ router.get('/profile', authenticateToken, async (req, res, next) => {
         success: false,
         error: { code: 'ERR_USER_NOT_FOUND', message: 'User profile not found' }
       });
+    }
+
+    const roleUpper = (user.role || '').toUpperCase();
+    let enrollment = null;
+    let teacherAllocations = [];
+
+    if (roleUpper === 'STUDENT' || roleUpper === 'LEARNER') {
+      enrollment = await dbGet(
+        `SELECT se.id, se.roll_number, se.semester, se.status, se.batch, se.admission_year, se.degree, se.stream,
+                o.name as college_name, o.code as college_code,
+                d.id as department_id, d.name as department_name,
+                c.id as class_id, c.name as class_name,
+                s.id as section_id, s.name as section_name,
+                ay.name as academic_year_name
+         FROM student_enrollments se
+         LEFT JOIN organizations o ON se.organization_id = o.id
+         LEFT JOIN departments d ON se.department_id = d.id
+         LEFT JOIN classes c ON se.class_id = c.id
+         LEFT JOIN sections s ON se.section_id = s.id
+         LEFT JOIN academic_years ay ON se.academic_year_id = ay.id
+         WHERE se.user_id = ?
+         ORDER BY CASE WHEN se.status = 'ACTIVE' THEN 0 ELSE 1 END, se.updated_at DESC
+         LIMIT 1`,
+        [user.id]
+      );
+    } else if (roleUpper === 'TEACHER' || roleUpper === 'CREATOR') {
+      teacherAllocations = await dbAll(
+        `SELECT ta.id, d.name as department_name, c.name as class_name, s.name as section_name,
+                sub.name as subject_name, sub.code as subject_code
+         FROM teacher_assignments ta
+         LEFT JOIN departments d ON ta.department_id = d.id
+         LEFT JOIN classes c ON ta.class_id = c.id
+         LEFT JOIN sections s ON ta.section_id = s.id
+         LEFT JOIN subjects sub ON ta.subject_id = sub.id
+         WHERE ta.teacher_id = ? AND ta.is_active = 1`,
+        [user.id]
+      );
     }
 
     return res.json({
@@ -43,10 +89,23 @@ router.get('/profile', authenticateToken, async (req, res, next) => {
           customPermissions: parseUserPermissions(user.permissions),
           avatarUrl: user.avatar_url || null,
           teacherId: user.teacher_id || null,
-          studentId: user.student_id || null,
+          studentId: user.student_id || enrollment?.roll_number || null,
           isVerified: user.is_verified === 1,
           approvalStatus: user.approval_status || 'APPROVED',
-          organizationId: user.organization_id || null,
+          organizationId: user.organization_id || enrollment?.organization_id || null,
+          organizationName: user.organization_name || enrollment?.college_name || null,
+          organizationCode: user.organization_code || enrollment?.college_code || null,
+          organizationType: user.organization_type || null,
+          departmentId: user.department_id || enrollment?.department_id || null,
+          departmentName: user.department_name || enrollment?.department_name || null,
+          degree: user.degree || enrollment?.degree || null,
+          stream: user.stream || enrollment?.stream || null,
+          batch: user.batch || enrollment?.batch || null,
+          admissionYear: user.admission_year || enrollment?.admission_year || null,
+          facultySchool: user.faculty_school || null,
+          designation: user.designation || null,
+          enrollment,
+          teacherAllocations,
           createdAt: user.created_at,
           updatedAt: user.updated_at
         }
@@ -79,8 +138,22 @@ router.put('/profile', authenticateToken, async (req, res, next) => {
     // Fetch existing profile to retain values if not provided
     const existing = await dbGet(`SELECT * FROM users WHERE id = ?`, [req.user.id]);
     const finalAvatar = cleanAvatar !== null ? cleanAvatar : existing.avatar_url;
-    const finalTeacherId = cleanTeacherId !== null ? cleanTeacherId : existing.teacher_id;
-    const finalStudentId = cleanStudentId !== null ? cleanStudentId : existing.student_id;
+    const roleUpper = (existing.role || '').toUpperCase();
+    const isAdmin = ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes(roleUpper);
+
+    // Verified institutional IDs cannot be changed by students/teachers once set or enrolled (unless admin)
+    const activeEnrollment = await dbGet(
+      `SELECT roll_number FROM student_enrollments WHERE user_id = ? AND status = 'ACTIVE' LIMIT 1`,
+      [req.user.id]
+    );
+    const verifiedStudentId = existing.student_id || activeEnrollment?.roll_number || null;
+
+    const finalTeacherId = isAdmin
+      ? (cleanTeacherId !== null ? cleanTeacherId : existing.teacher_id)
+      : (existing.teacher_id || cleanTeacherId);
+    const finalStudentId = isAdmin
+      ? (cleanStudentId !== null ? cleanStudentId : existing.student_id)
+      : (verifiedStudentId || cleanStudentId);
 
     await dbRun(
       `UPDATE users SET name = ?, avatar_url = ?, teacher_id = ?, student_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,

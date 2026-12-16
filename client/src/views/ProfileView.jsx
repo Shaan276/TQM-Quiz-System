@@ -30,10 +30,12 @@ const PRESET_AVATARS = [
   'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80'
 ];
 
-export default function ProfileView() {
+export default function ProfileView({ initialSection = 'identity' }) {
   const { user, accessToken, setUser } = useAuth();
   
   const fileInputRef = useRef(null);
+  const passwordSectionRef = useRef(null);
+  const [institutionalProfile, setInstitutionalProfile] = useState(null);
   const [name, setName] = useState(user?.name || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [teacherId, setTeacherId] = useState(user?.teacherId || '');
@@ -98,6 +100,26 @@ export default function ProfileView() {
       console.error('Failed to load colleges for transfer:', err);
     }
   };
+
+  useEffect(() => {
+    if (!accessToken) return;
+    fetch('/api/v1/users/profile', {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && d.data?.profile) {
+          setInstitutionalProfile(d.data.profile);
+        }
+      })
+      .catch(() => {});
+  }, [accessToken]);
+
+  useEffect(() => {
+    if (initialSection === 'password' && passwordSectionRef.current) {
+      passwordSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [initialSection]);
 
   useEffect(() => {
     if (user && isTeacher) {
@@ -346,6 +368,122 @@ export default function ProfileView() {
         </div>
       </div>
 
+      {/* Role-Specific Verified Institutional Identity */}
+      {institutionalProfile && (
+        <div className="p-6 rounded-2xl bg-[#0D1524]/80 border border-[#1E2D4A] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#1E293B]">
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Building2 size={16} className="text-[#38BDF8]" />
+              Verified Institutional Identity
+            </h3>
+            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+              institutionalProfile.approvalStatus === 'APPROVED'
+                ? 'bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30'
+                : 'bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30'
+            }`}>
+              Account Status: {institutionalProfile.approvalStatus || 'APPROVED'}
+            </span>
+          </div>
+
+          {isStudent && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">College / Institution</span>
+                <span className="font-bold text-white mt-0.5 block">{institutionalProfile.organizationName || 'Unassigned'}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Department</span>
+                <span className="font-bold text-white mt-0.5 block">{institutionalProfile.departmentName || 'Unassigned'}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Degree / Programme</span>
+                <span className="font-bold text-white mt-0.5 block">
+                  {[institutionalProfile.degree, institutionalProfile.enrollment?.class_name].filter(Boolean).join(' • ') || 'Not Assigned'}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Stream / Specialization</span>
+                <span className="font-bold text-white mt-0.5 block">{institutionalProfile.stream || 'General'}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Academic Year &amp; Semester</span>
+                <span className="font-bold text-white mt-0.5 block">
+                  {institutionalProfile.enrollment?.academic_year_name || 'Current'} {institutionalProfile.enrollment?.semester ? `• Sem ${institutionalProfile.enrollment.semester}` : ''}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Section / Class</span>
+                <span className="font-bold text-[#34D399] mt-0.5 block">{institutionalProfile.enrollment?.section_name || 'Unassigned'}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Batch / Admission Year</span>
+                <span className="font-bold text-white mt-0.5 block">
+                  {institutionalProfile.batch || institutionalProfile.admissionYear || '—'}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Enrollment / Roll No.</span>
+                <span className="font-bold font-mono text-[#38BDF8] mt-0.5 block">{institutionalProfile.studentId || 'Not Assigned'}</span>
+              </div>
+            </div>
+          )}
+
+          {isTeacher && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">College / Institution</span>
+                <span className="font-bold text-white mt-0.5 block">{institutionalProfile.organizationName || 'Unassigned'}</span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Department &amp; Faculty</span>
+                <span className="font-bold text-white mt-0.5 block">
+                  {[institutionalProfile.departmentName, institutionalProfile.facultySchool].filter(Boolean).join(' • ') || 'Unassigned'}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Designation &amp; Employee ID</span>
+                <span className="font-bold text-white mt-0.5 block">
+                  {institutionalProfile.designation || 'Faculty'} ({institutionalProfile.teacherId || 'No ID'})
+                </span>
+              </div>
+              {institutionalProfile.teacherAllocations?.length > 0 && (
+                <div className="col-span-full p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                  <span className="text-[10px] text-[#64748B] uppercase block mb-1.5">Assigned Subjects &amp; Sections</span>
+                  <div className="flex flex-wrap gap-2">
+                    {institutionalProfile.teacherAllocations.map((ta) => (
+                      <span key={ta.id} className="px-2.5 py-1 rounded-lg bg-[#132238] text-[#CBD5E1] border border-[#1F304E]">
+                        {ta.subject_name || 'Subject'} — {ta.class_name} ({ta.section_name})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isStudent && !isTeacher && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Scope</span>
+                <span className="font-bold text-white mt-0.5 block">
+                  {role === 'SUPER_ADMIN' || role === 'ADMIN' ? 'Global System Administration' : (institutionalProfile.organizationName || 'Organization Administration')}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                <span className="text-[10px] text-[#64748B] uppercase block">Designation</span>
+                <span className="font-bold text-white mt-0.5 block">{institutionalProfile.designation || institutionalProfile.role}</span>
+              </div>
+              {institutionalProfile.organizationCode && (
+                <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1B2A44]">
+                  <span className="text-[10px] text-[#64748B] uppercase block">Institution ID / Code</span>
+                  <span className="font-bold font-mono text-[#38BDF8] mt-0.5 block">{institutionalProfile.organizationCode}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Profile Edit Forms */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         
@@ -521,7 +659,7 @@ export default function ProfileView() {
         </div>
 
         {/* Change Password Form */}
-        <div className="p-6 rounded-2xl bg-[#0D1524]/80 border border-white/[0.08] backdrop-blur-md shadow-sm space-y-5">
+        <div ref={passwordSectionRef} className={`p-6 rounded-2xl bg-[#0D1524]/80 border backdrop-blur-md shadow-sm space-y-5 ${initialSection === 'password' ? 'border-[#38BDF8]/60 ring-1 ring-[#38BDF8]/30' : 'border-white/[0.08]'}`}>
           <h3 className="text-sm font-bold text-white flex items-center gap-2 pb-3 border-b border-[#1E293B]">
             <Key size={16} className="text-[#38BDF8]" />
             Security &amp; Password

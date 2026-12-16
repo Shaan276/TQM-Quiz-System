@@ -310,7 +310,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 pb-20">
+    <div className="w-full max-w-5xl mx-auto space-y-6 pb-20">
       
       {/* Top Header Bar */}
       <div className="dashboard-card p-4 flex items-center justify-between border-b border-[#1B2A44]">
@@ -403,7 +403,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
             </p>
           </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); handleConnectAndJoin(pin); }} className="max-w-xs mx-auto space-y-4">
+          <form onSubmit={(e) => { e.preventDefault(); handleConnectAndJoin(pin); }} className="max-w-md mx-auto space-y-4">
             <input
               type="text"
               maxLength={12}
