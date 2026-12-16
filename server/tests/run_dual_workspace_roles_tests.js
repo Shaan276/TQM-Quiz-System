@@ -67,6 +67,10 @@ async function run() {
     assert.strictEqual(indLogin.body.data.user.workspaceType, 'INDIVIDUAL');
     const indToken = indLogin.body.data.accessToken;
 
+    const indProf = await request(server, 'GET', '/api/v1/users/profile', null, indToken);
+    assert.strictEqual(indProf.status, 200);
+    assert.strictEqual(indProf.body.data.profile.workspaceType, 'INDIVIDUAL', 'GET /users/profile must preserve INDIVIDUAL workspaceType');
+
     const wsRes = await request(server, 'GET', '/api/v1/auth/workspaces', null, indToken);
     assert.strictEqual(wsRes.status, 200);
     assert.strictEqual(wsRes.body.data.workspaces.length, 2, 'alex.dual must have 2 authorized workspaces');

@@ -20,7 +20,7 @@ const router = express.Router();
 router.get('/profile', authenticateToken, async (req, res, next) => {
   try {
     const user = await dbGet(
-      `SELECT u.id, u.email, u.name, u.role, u.permissions, u.is_verified, u.approval_status,
+      `SELECT u.id, u.email, u.name, u.role, u.account_type, u.permissions, u.is_verified, u.approval_status,
               u.organization_id, u.avatar_url, u.teacher_id, u.student_id,
               u.degree, u.stream, u.batch, u.admission_year, u.faculty_school, u.designation, u.department_id,
               u.created_at, u.updated_at,
@@ -85,6 +85,8 @@ router.get('/profile', authenticateToken, async (req, res, next) => {
           email: user.email,
           name: user.name,
           role: user.role,
+          workspaceType: (user.account_type || req.user.workspaceType || 'INSTITUTIONAL').toUpperCase(),
+          accountType: (user.account_type || req.user.workspaceType || 'INSTITUTIONAL').toUpperCase(),
           permissions: getEffectivePermissions(user.role, user.permissions),
           customPermissions: parseUserPermissions(user.permissions),
           avatarUrl: user.avatar_url || null,
@@ -166,7 +168,7 @@ router.put('/profile', authenticateToken, async (req, res, next) => {
     );
 
     const updated = await dbGet(
-      `SELECT id, email, name, role, is_verified, approval_status, organization_id, avatar_url, teacher_id, student_id, created_at, updated_at FROM users WHERE id = ?`,
+      `SELECT id, email, name, role, account_type, is_verified, approval_status, organization_id, avatar_url, teacher_id, student_id, created_at, updated_at FROM users WHERE id = ?`,
       [req.user.id]
     );
 
@@ -178,6 +180,8 @@ router.put('/profile', authenticateToken, async (req, res, next) => {
           email: updated.email,
           name: updated.name,
           role: updated.role,
+          workspaceType: (updated.account_type || 'INSTITUTIONAL').toUpperCase(),
+          accountType: (updated.account_type || 'INSTITUTIONAL').toUpperCase(),
           avatarUrl: updated.avatar_url || null,
           teacherId: updated.teacher_id || null,
           studentId: updated.student_id || null,
