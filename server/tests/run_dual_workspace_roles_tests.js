@@ -46,7 +46,7 @@ function request(server, method, path, body = null, token = null) {
 async function run() {
   let server;
   let passed = 0;
-  const total = 7;
+  const total = 8;
 
   try {
     const db = new sqlite3.Database(':memory:');
@@ -188,7 +188,93 @@ async function run() {
     const healthRes = await request(server, 'GET', '/api/v1/monitoring/platform-health', null, adminLogin.body.data.accessToken);
     assert.strictEqual(healthRes.status, 200);
     assert(healthRes.body.data.counts.organizations >= 1);
-    console.log(`✓ Test 7/7 PASS: Super Admin platform health (${healthRes.body.data.dbLatencyMs}ms)`);
+    console.log(`✓ Test 7/8 PASS: Super Admin platform health (${healthRes.body.data.dbLatencyMs}ms)`);
+    passed++;
+
+    // 8. Randomized Quiz Creation -> Student Attempt -> Question Clarification -> Creator-Only Teacher Isolation
+    const t1Login = await request(server, 'POST', '/api/v1/auth/login', {
+      email: 'teacher1@qubeix.com', password: 'Password123!', loginMode: 'INSTITUTIONAL'
+    });
+    const t2Login = await request(server, 'POST', '/api/v1/auth/login', {
+      email: 'teacher2@qubeix.com', password: 'Password123!', loginMode: 'INSTITUTIONAL'
+    });
+    const s1Login = await request(server, 'POST', '/api/v1/auth/login', {
+      email: 'student1@qubeix.com', password: 'Password123!', loginMode: 'INSTITUTIONAL'
+    });
+    const t1Token = t1Login.body.data.accessToken;
+    const t2Token = t2Login.body.data.accessToken;
+    const s1Token = s1Login.body.data.accessToken;
+
+    const createRndQuiz = await request(server, 'POST', '/api/v1/quizzes', {
+      title: 'Randomized Clarification Test',
+      category: 'TQM (Total Quality Management)',
+      difficulty: 'MEDIUM',
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      questions: [1, 2, 3].map(i => ({
+        question_text: `Randomized Question ${i}?`,
+        question_type: 'MCQ_SINGLE',
+        marks: 1,
+        options: [
+          { option_text: `Opt A${i}`, is_correct: true },
+          { option_text: `Opt B${i}`, is_correct: false }
+        ]
+      }))
+    }, t1Token);
+    assert.strictEqual(createRndQuiz.status, 201);
+    const rndQuizId = createRndQuiz.body.data.quiz.id;
+    const quizFetch = await request(server, 'GET', `/api/v1/quizzes/${rndQuizId}`, null, t1Token);
+    const qIds = quizFetch.body.data.quiz.questions.map(q => q.id);
+    assert.strictEqual(qIds.length, 3);
+    const pubRnd = await request(server, 'POST', `/api/v1/quizzes/${rndQuizId}/publish`, {}, t1Token);
+    assert.strictEqual(pubRnd.status, 200);
+
+    // Assign quiz to Section A (where student1@qubeix.com is enrolled)
+    const assignRnd = await request(server, 'POST', '/api/v1/assignments', {
+      quizId: rndQuizId,
+      title: 'Randomized Clarification Assignment',
+      scopeType: 'SECTION',
+      targetSections: ['demo-sec-a'],
+      status: 'PUBLISHED'
+    }, t1Token);
+    assert.strictEqual(assignRnd.status, 201);
+
+    const startAtt = await request(server, 'POST', '/api/v1/attempts/start', { quizId: rndQuizId }, s1Token);
+    assert.strictEqual(startAtt.status, 201);
+    assert.strictEqual(startAtt.body.data.questions.length, 3);
+    const attId = startAtt.body.data.attemptId;
+    const subAtt = await request(server, 'POST', `/api/v1/attempts/${attId}/submit`, {}, s1Token);
+    assert.strictEqual(subAtt.status, 200);
+
+    // Student selects Q2 and submits a CLARIFICATION request
+    const clarRes = await request(server, 'POST', '/api/v1/challenges', {
+      quizId: rndQuizId,
+      questionId: qIds[1],
+      attemptId: attId,
+      requestType: 'CLARIFICATION',
+      challengeReason: 'Need clarification on Randomized Question 2'
+    }, s1Token);
+    assert.strictEqual(clarRes.status, 201);
+    const clarId = clarRes.body.data.challengeId;
+
+    // Creator Teacher 1 sees it; Teacher 2 does NOT see it and gets 403 on respond
+    const t1List = await request(server, 'GET', '/api/v1/challenges/teacher', null, t1Token);
+    assert(t1List.body.data.challenges.some(c => c.id === clarId), 'Creator teacher must see the clarification request');
+
+    const t2List = await request(server, 'GET', '/api/v1/challenges/teacher', null, t2Token);
+    assert(!t2List.body.data.challenges.some(c => c.id === clarId), 'Other teacher must NOT see another teacher clarification request');
+
+    const t2Resp = await request(server, 'POST', `/api/v1/challenges/${clarId}/respond`, {
+      teacherResponse: 'Unauthorized reply'
+    }, t2Token);
+    assert.strictEqual(t2Resp.status, 403, 'Other teacher must be blocked (403) from responding');
+
+    const t1Resp = await request(server, 'POST', `/api/v1/challenges/${clarId}/respond`, {
+      teacherResponse: 'Option A2 is correct per Deming Principle.'
+    }, t1Token);
+    assert.strictEqual(t1Resp.status, 200, 'Creator teacher must be able to respond');
+
+    console.log('✓ Test 8/8 PASS: Randomized Quiz -> Student Attempt -> Question Clarification -> Creator-Only Isolation');
     passed++;
 
     console.log(`\nALL DUAL WORKSPACE & ROLE TESTS PASSED (${passed}/${total})`);

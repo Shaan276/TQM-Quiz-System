@@ -396,4 +396,48 @@ router.post('/:id/resolve', authenticateToken, requirePermission('challenge:reso
   }
 });
 
+// -------------------------------------------------------------
+// 5. POST /api/v1/challenges/:id/respond - Creator teacher replies to clarification
+// -------------------------------------------------------------
+router.post('/:id/respond', authenticateToken, requirePermission('challenge:resolve'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { teacherResponse = '' } = req.body || {};
+    if (!teacherResponse.trim()) {
+      return res.status(400).json({ success: false, error: { message: 'teacherResponse is required' } });
+    }
+
+    const challenge = await dbGet(`SELECT * FROM question_challenges WHERE id = ?`, [id]);
+    if (!challenge) {
+      return res.status(404).json({ success: false, error: { message: 'Request not found' } });
+    }
+
+    const quiz = await dbGet(`SELECT id, title, creator_id FROM quizzes WHERE id = ?`, [challenge.quiz_id]);
+    const role = normalizeRole(req.user.role);
+    const isCreator = quiz && quiz.creator_id === req.user.id;
+    if (role !== 'SUPER_ADMIN' && !isCreator) {
+      return res.status(403).json({ success: false, error: { message: 'Forbidden: Only the quiz creator can respond to this request.' } });
+    }
+
+    await dbRun(
+      `UPDATE question_challenges
+       SET teacher_response = ?, teacher_feedback = ?, status = 'ACCEPTED', resolved_by = ?, resolved_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [teacherResponse.trim(), teacherResponse.trim(), req.user.id, id]
+    );
+
+    await createNotification({
+      userId: challenge.student_id,
+      title: 'Instructor Responded to Your Question Request',
+      message: `Your instructor replied regarding "${quiz?.title || 'Assessment'}": ${teacherResponse.trim()}`,
+      type: 'INFO',
+      linkUrl: '/questions-requests'
+    });
+
+    res.json({ success: true, data: { message: 'Response sent to student.', status: 'ACCEPTED' } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

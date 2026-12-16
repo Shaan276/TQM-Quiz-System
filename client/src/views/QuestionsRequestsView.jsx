@@ -16,6 +16,7 @@ export default function QuestionsRequestsView() {
     challengeReason: '',
     studentNote: ''
   });
+  const [replyTextMap, setReplyTextMap] = useState({});
   const [msg, setMsg] = useState('');
 
   const role = (user?.role || '').toUpperCase();
@@ -219,9 +220,40 @@ export default function QuestionsRequestsView() {
                 {r.challenge_reason}
               </p>
               {r.student_note && <p className="text-xs text-[#94A3B8]">{r.student_note}</p>}
-              {(r.teacher_response || r.resolution_note) && (
+              {(r.teacher_response || r.teacher_feedback || r.resolution_note) && (
                 <div className="p-3 rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 text-xs text-[#34D399]">
-                  Response: {r.teacher_response || r.resolution_note}
+                  Response: {r.teacher_response || r.teacher_feedback || r.resolution_note}
+                </div>
+              )}
+              {isTeacher && r.status === 'PENDING' && (
+                <div className="flex flex-col sm:flex-row gap-2 pt-2">
+                  <input
+                    type="text"
+                    placeholder="Write clarification response to student..."
+                    value={replyTextMap[r.id] || ''}
+                    onChange={(e) => setReplyTextMap(p => ({ ...p, [r.id]: e.target.value }))}
+                    className="input-field text-xs flex-1 py-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const text = (replyTextMap[r.id] || '').trim();
+                      if (!text) return;
+                      const res = await fetch(`/api/v1/challenges/${r.id}/respond`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ teacherResponse: text })
+                      });
+                      const data = await res.json();
+                      if (data.success) {
+                        setReplyTextMap(p => ({ ...p, [r.id]: '' }));
+                        fetchRequests();
+                      }
+                    }}
+                    className="btn-emerald-primary text-xs py-1.5 px-3 font-bold shrink-0"
+                  >
+                    Send Response
+                  </button>
                 </div>
               )}
             </div>
