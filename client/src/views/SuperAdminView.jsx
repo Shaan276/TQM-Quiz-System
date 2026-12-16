@@ -892,21 +892,21 @@ export default function SuperAdminView({ setActiveRoute }) {
                       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#1B2A44] text-center text-[11px]">
                         <div className="p-2 rounded-lg bg-[#0F172A] border border-[#1E2E4A]">
                           <span className="block text-[#64748B] text-[10px] uppercase font-mono">{college.dept_term || 'Dept'}s</span>
-                          <strong className="text-white text-xs">{college.dept_count || 0}</strong>
+                          <strong className="text-white text-xs">{college.departments_count ?? college.dept_count ?? 0}</strong>
                         </div>
                         <div className="p-2 rounded-lg bg-[#0F172A] border border-[#1E2E4A]">
                           <span className="block text-[#64748B] text-[10px] uppercase font-mono">{college.class_term || 'Class'}es</span>
-                          <strong className="text-white text-xs">{college.class_count || 0}</strong>
+                          <strong className="text-white text-xs">{college.classes_count ?? college.class_count ?? 0}</strong>
                         </div>
                         <div className="p-2 rounded-lg bg-[#0F172A] border border-[#1E2E4A]">
                           <span className="block text-[#64748B] text-[10px] uppercase font-mono">Sections</span>
-                          <strong className="text-white text-xs">{college.section_count || 0}</strong>
+                          <strong className="text-white text-xs">{college.sections_count ?? college.section_count ?? 0}</strong>
                         </div>
                       </div>
 
                       <div className="flex items-center justify-between text-[11px] text-[#94A3B8] pt-1">
-                        <span>🎓 Enrolled Students: <strong className="text-[#38BDF8]">{college.student_count || 0}</strong></span>
-                        <span>👨‍🏫 Faculty: <strong className="text-[#10B981]">{college.teacher_count || 0}</strong></span>
+                        <span>🎓 Enrolled Students: <strong className="text-[#38BDF8]">{college.students_count ?? college.student_count ?? 0}</strong></span>
+                        <span>👨‍🏫 Faculty: <strong className="text-[#10B981]">{college.teachers_count ?? college.teacher_count ?? 0}</strong></span>
                       </div>
                     </div>
 
