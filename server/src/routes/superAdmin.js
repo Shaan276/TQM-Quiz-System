@@ -1,7 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { dbGet, dbAll, dbRun, getDb } = require('../database');
+const { dbGet, dbAll, dbRun, getDatabase } = require('../database');
 const { seedDemoAccounts } = require('../database/seeds');
 const {
   authenticateToken,
@@ -658,7 +658,7 @@ router.get('/users', requireSaPerm('sa:users:view'), async (req, res, next) => {
 // Trigger idempotent massive demo dataset seeding on demand
 router.post('/seed-demo-data', requireSaPerm('sa:users:manage'), async (req, res, next) => {
   try {
-    await seedDemoAccounts(getDb());
+    await seedDemoAccounts(getDatabase());
     const counts = await dbGet(`SELECT COUNT(*) as usersCount FROM users`);
     await recordSaAudit(req, {
       action: 'DEMO_DATA_SEEDED',

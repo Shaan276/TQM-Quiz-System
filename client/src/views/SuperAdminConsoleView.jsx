@@ -843,6 +843,26 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                 <button type="submit" className="btn-emerald-primary text-xs py-1.5 px-4 font-bold">Add Agent</button>
               </form>
               <div className="dashboard-card p-5 space-y-2">
+                <h3 className="text-sm font-bold text-white">Support Agents ({(supportData.agents || []).length})</h3>
+                {(supportData.agents || []).length === 0 ? (
+                  <p className="text-xs text-[#64748B]">No support agents configured yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {supportData.agents.map(ag => (
+                      <div key={ag.id} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-bold text-white">{ag.name}</div>
+                          <div className="text-[#94A3B8]">{ag.email}</div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-[#10B981]/15 text-[#34D399] font-bold text-[10px]">
+                          {ag.account_status || 'ACTIVE'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="dashboard-card p-5 space-y-2">
                 <h3 className="text-sm font-bold text-white">Global &amp; Institutional Tickets ({supportData.tickets.length})</h3>
                 {supportData.tickets.map(t => (
                   <div key={t.id} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex flex-wrap justify-between gap-2 text-xs">
@@ -921,6 +941,38 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                 <input type="text" placeholder="Description" value={incidentForm.description} onChange={e => setIncidentForm(p => ({ ...p, description: e.target.value }))} className="input-field text-xs py-1.5 flex-1" required />
                 <button type="submit" className="btn-emerald-primary text-xs py-1.5 px-4 font-bold">Log Incident</button>
               </form>
+              <div className="dashboard-card p-5 space-y-2">
+                <h3 className="text-sm font-bold text-white">Security Incidents ({(securityData.incidents || []).length})</h3>
+                {(securityData.incidents || []).length === 0 ? (
+                  <p className="text-xs text-[#64748B]">No security incidents recorded.</p>
+                ) : (
+                  <div className="space-y-2 max-h-64 overflow-y-auto">
+                    {securityData.incidents.map(inc => (
+                      <div key={inc.id} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-bold text-white">
+                            {inc.title} <span className="text-[#F43F5E]">[{inc.severity}]</span> <span className="text-[#38BDF8]">({inc.status})</span>
+                          </div>
+                          <div className="text-[#94A3B8]">{inc.description}</div>
+                        </div>
+                        {inc.status !== 'RESOLVED' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api(`/security/incidents/${inc.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'RESOLVED' }) });
+                              notify('Security incident resolved.');
+                              loadSection();
+                            }}
+                            className="px-3 py-1 rounded bg-[#10B981]/15 text-[#34D399] font-bold h-fit"
+                          >
+                            Resolve
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="dashboard-card p-5 space-y-2">
                 <h3 className="text-sm font-bold text-white">Immutable Global Audit Logs ({securityData.logs.length})</h3>
                 <div className="max-h-96 overflow-y-auto space-y-1.5">
