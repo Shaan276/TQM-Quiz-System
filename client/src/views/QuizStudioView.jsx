@@ -159,6 +159,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
             negativeMarksRatio: updatedQuiz.negative_marks_ratio,
             showExplanations: updatedQuiz.show_explanations,
             maxAttempts: updatedQuiz.max_attempts,
+            delivery_mode: updatedQuiz.delivery_mode || 'ASSESSMENT',
             autoSaveQuestionsToBank: autoSaveNewToBank,
             questions: (updatedQuestions || []).map(q => ({
               ...q,

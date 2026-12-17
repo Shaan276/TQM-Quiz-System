@@ -965,8 +965,16 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                     </span>
 
                     {quiz.status === 'PUBLISHED' && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30">
-                        Self-Paced Ready
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        quiz.delivery_mode === 'TIMED_TEACHER_PACED'
+                          ? 'bg-[#FBBF24]/15 text-[#FBBF24] border-[#FBBF24]/30'
+                          : 'bg-[#38BDF8]/15 text-[#38BDF8] border-[#38BDF8]/30'
+                      }`}>
+                        {quiz.delivery_mode === 'TIMED_TEACHER_PACED'
+                          ? 'Teacher-Paced Live'
+                          : quiz.delivery_mode === 'TIMED_SELF_PACED'
+                          ? 'Timed Self-Paced'
+                          : 'Formal Assessment'}
                       </span>
                     )}
                   </div>
