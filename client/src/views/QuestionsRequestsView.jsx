@@ -272,7 +272,9 @@ export default function QuestionsRequestsView() {
     }
   };
 
-  const openDetailModal = async (reqId) => {
+  const openDetailModal = async (reqOrId) => {
+    const reqId = typeof reqOrId === 'string' ? reqOrId : reqOrId?.id;
+    const fallbackRow = typeof reqOrId === 'object' ? reqOrId : requests.find(x => x.id === reqId);
     setDetailLoading(true);
     setReplyText('');
     setReplyShared(false);
@@ -285,8 +287,28 @@ export default function QuestionsRequestsView() {
       const data = await res.json();
       if (data.success) {
         setDetailData(data.data);
+      } else if (fallbackRow) {
+        setDetailData({
+          request: fallbackRow,
+          messages: [],
+          attachments: [],
+          statusHistory: [],
+          questionOptions: [],
+          issueGroup: null
+        });
       }
-    } catch {}
+    } catch {
+      if (fallbackRow) {
+        setDetailData({
+          request: fallbackRow,
+          messages: [],
+          attachments: [],
+          statusHistory: [],
+          questionOptions: [],
+          issueGroup: null
+        });
+      }
+    }
     finally { setDetailLoading(false); }
   };
 
@@ -1014,7 +1036,7 @@ export default function QuestionsRequestsView() {
                     <td className="py-3 text-right whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => openDetailModal(r.id)}
+                        onClick={() => openDetailModal(r)}
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#132238] hover:bg-[#1E2E4A] text-[#38BDF8] font-bold text-[11px] border border-[#2D436B]"
                       >
                         <Eye size={12} /> View Details

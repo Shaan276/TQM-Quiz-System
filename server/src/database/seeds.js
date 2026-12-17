@@ -462,6 +462,23 @@ async function seedDemoAccounts(customDb = null) {
     // 9. Initial Assignment for Alex Rivera & student1: Assign the sample TQM quiz to Section A
     const sampleQuiz = await dbGet(`SELECT id FROM quizzes WHERE title = 'TQM Quality Standards & Six Sigma'`, [], db);
     if (sampleQuiz) {
+      await dbRun(`
+        INSERT OR IGNORE INTO academic_requests (
+          id, request_code, request_type, workspace_scope, organization_id, department_id, class_id, section_id,
+          student_id, assigned_teacher_id, quiz_id, question_id, subject, title, description, priority, status
+        ) VALUES (
+          'req-demo-clar-1', 'REQ-1001', 'QUESTION_CLARIFICATION', 'INSTITUTIONAL', 'demo-org-uuid', 'demo-dept-tqm', 'demo-class-btech', 'demo-sec-a',
+          'qubeix-student1-uuid', 'qubeix-teacher1-uuid', ?, 'qubeix-demo-q-1', 'Total Quality Management',
+          'Clarification: TQM Quality Standards & Six Sigma',
+          'Could you clarify why Plan-Do-Check-Act (PDCA) is attributed to Deming/Shewhart in Q1?',
+          'MEDIUM', 'PENDING'
+        )
+      `, [sampleQuiz.id], db);
+      await dbRun(`
+        INSERT OR IGNORE INTO request_status_history (id, request_id, from_status, to_status, actor_id, note)
+        VALUES ('req-hist-demo-1', 'req-demo-clar-1', NULL, 'PENDING', 'qubeix-student1-uuid', 'Request submitted by student')
+      `, [], db);
+
       const assignmentId = 'demo-assignment-tqm';
       await dbRun(`
         INSERT OR IGNORE INTO assignments (
