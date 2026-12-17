@@ -612,7 +612,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
       )}
 
       {/* Top Floating Command Bar */}
-      <div className="dashboard-card p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 sticky top-4 z-30 shadow-2xl backdrop-blur-md bg-[#0B111D]/95">
+      <div className="dashboard-card p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 sticky top-4 z-30 shadow-2xl backdrop-blur-md bg-[#0B111D]/95">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => {
@@ -663,11 +663,11 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
           </div>
         </div>
 
-        {/* Action Buttons Group - Fully organized, uniform h-9 buttons */}
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+        {/* Action Buttons Group - Responsive wrapping */}
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => handleAddQuestionBelow(questions.length - 1, 'MCQ_SINGLE')}
-            className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold bg-[#10B981] hover:bg-[#059669] text-white shadow-sm transition-all"
+            className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold bg-[#10B981] hover:bg-[#059669] text-white shadow-sm transition-all whitespace-nowrap shrink-0"
             title="Add a new question (Google Forms style)"
           >
             <Plus size={15} />
@@ -768,21 +768,21 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
         </div>
 
         {/* Timing Configuration: Auto-calculated Quiz Duration & Default Question Timer */}
-        <div className="pt-3 border-t border-[#1B2A44] grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div className="flex items-center gap-3 bg-[#132238]/70 p-3 rounded-xl border border-[#1F304E]">
+        <div className="pt-3 border-t border-[#1B2A44] grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          <div className="flex items-center gap-3 bg-[#132238]/70 p-3 rounded-xl border border-[#1F304E] min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#38BDF8]/15 border border-[#38BDF8]/30 flex items-center justify-center text-[#38BDF8] shrink-0">
               <Clock size={18} />
             </div>
-            <div className="flex-1">
-              <div className="flex items-center justify-between">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <label className="block text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider mb-0.5">
                   Total Quiz Duration
                 </label>
-                <span className="text-[9px] font-bold bg-[#38BDF8]/20 text-[#38BDF8] px-2 py-0.5 rounded-full border border-[#38BDF8]/30">
+                <span className="text-[9px] font-bold bg-[#38BDF8]/20 text-[#38BDF8] px-2 py-0.5 rounded-full border border-[#38BDF8]/30 shrink-0">
                   Auto-Calculated
                 </span>
               </div>
-              <div className="flex items-baseline gap-2 mt-0.5">
+              <div className="flex flex-wrap items-baseline gap-2 mt-0.5">
                 <span className="text-base font-black text-white font-mono tracking-wide">
                   {Math.floor(totalCalculatedSeconds / 60)}m {totalCalculatedSeconds % 60}s
                 </span>
@@ -793,15 +793,15 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 bg-[#132238]/70 p-3 rounded-xl border border-[#1F304E]">
+          <div className="flex items-center gap-3 bg-[#132238]/70 p-3 rounded-xl border border-[#1F304E] min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 flex items-center justify-center text-[#34D399] shrink-0">
               <Sparkles size={18} />
             </div>
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <label className="block text-[10px] font-bold text-[#94A3B8] uppercase tracking-wider mb-0.5">
                 Default Timer Per Question (Seconds)
               </label>
-              <div className="flex items-center gap-2 mt-0.5">
+              <div className="flex flex-wrap items-center gap-2 mt-0.5">
                 <input
                   type="number"
                   min="5"
@@ -1426,7 +1426,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                     placeholder="1 (0 = unlimited)"
                     className="input-field text-xs font-mono"
                   />
-                  <span className="text-[10px] text-[#64748B] block mt-0.5">0 = Unlimited</span>
+                  <span className="text-[10px] text-[#64748B] block mt-0.5">0 = Unlimited. Counted as soon as the student starts.</span>
                 </div>
               </div>
 

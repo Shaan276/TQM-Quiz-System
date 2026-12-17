@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from './context/AuthContext';
-import { User, Key, LogOut, ChevronDown, Command } from 'lucide-react';
+import { User, Key, LogOut, ChevronDown, Command, Menu } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import QuickNavPalette from './components/QuickNavPalette';
 import NotificationBell from './components/NotificationBell';
@@ -36,6 +36,7 @@ export default function App() {
   const { user, loading, logout, workspaces, switchWorkspace } = useAuth();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [quickNavOpen, setQuickNavOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [profileSection, setProfileSection] = useState('identity');
   const profileMenuRef = useRef(null);
   const [activeStudioQuizId, setActiveStudioQuizId] = useState(() => sessionStorage.getItem('quiz_active_studio_id') || null);
@@ -317,13 +318,15 @@ export default function App() {
   const showSidebar = activeRoute !== 'landing';
 
   return (
-    <div className="min-h-screen flex bg-[#080D14] text-white selection:bg-[#10B981] selection:text-[#042F2E]">
+    <div className="min-h-screen flex bg-[#080D14] text-white selection:bg-[#10B981] selection:text-[#042F2E] overflow-x-hidden">
       
       {/* Sidebar Navigation (Hidden on Landing Page) */}
       {showSidebar && (
         <Sidebar
           activeRoute={activeRoute}
           setActiveRoute={setActiveRoute}
+          mobileOpen={mobileSidebarOpen}
+          onClose={() => setMobileSidebarOpen(false)}
         />
       )}
 
@@ -331,11 +334,21 @@ export default function App() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top-Right Notification & Status Bar (Logged-in Pages) */}
         {user && activeRoute !== 'landing' && (
-          <header className="h-16 border-b border-[#1E2D4A] bg-[#0A101D]/90 backdrop-blur-md px-6 lg:px-10 flex items-center justify-between sticky top-0 z-30">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B]">
-              <span className="text-[#38BDF8] font-bold uppercase tracking-wider">{user.role}</span>
-              <span>/</span>
-              <span className="text-white capitalize">{activeRoute.replace(/-/g, ' ')}</span>
+          <header className="h-16 border-b border-[#1E2D4A] bg-[#0A101D]/90 backdrop-blur-md px-4 sm:px-6 lg:px-10 flex items-center justify-between gap-3 sticky top-0 z-30">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] min-w-0">
+              {showSidebar && (
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(true)}
+                  className="lg:hidden p-2 rounded-lg bg-[#121D32] border border-[#1F304E] text-[#94A3B8] hover:text-white shrink-0"
+                  aria-label="Open navigation menu"
+                >
+                  <Menu size={16} />
+                </button>
+              )}
+              <span className="text-[#38BDF8] font-bold uppercase tracking-wider shrink-0">{user.role}</span>
+              <span className="shrink-0">/</span>
+              <span className="text-white capitalize truncate">{activeRoute.replace(/-/g, ' ')}</span>
             </div>
             <div className="flex items-center gap-3 sm:gap-4">
               {activeRoute !== 'quiz-attempt' && (

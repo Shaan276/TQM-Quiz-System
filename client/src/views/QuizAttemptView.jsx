@@ -48,7 +48,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
 
   // Kahoot/Quizizz Focus Mode, Slider Timer & Sound State
   const [focusMode, setFocusMode] = useState(true); // One-question-at-a-time default
-  const [showPaletteDrawer, setShowPaletteDrawer] = useState(false);
+  const [showPaletteDrawer, setShowPaletteDrawer] = useState(true); // Always visible by default
   const [soundEnabled, setSoundEnabled] = useState(false); // Muted by default (opt-in)
   const [isReadingAloud, setIsReadingAloud] = useState(false);
   const [confidenceMap, setConfidenceMap] = useState({}); // { [questionId]: 'HIGH' | 'LOW' }
@@ -166,6 +166,15 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
       const inFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
       setIsFullscreen(inFullscreen);
       if (!inFullscreen && !submitting && !showSubmitModal) {
+        // Immediately attempt to return to fullscreen (and retry on next user gesture if browser blocks ungestured call)
+        enterFullscreen();
+        const reenterOnGesture = () => {
+          enterFullscreen();
+          window.removeEventListener('pointerdown', reenterOnGesture, true);
+          window.removeEventListener('keydown', reenterOnGesture, true);
+        };
+        window.addEventListener('pointerdown', reenterOnGesture, { capture: true, once: true });
+        window.addEventListener('keydown', reenterOnGesture, { capture: true, once: true });
         triggerViolation('FULLSCREEN_EXIT');
       }
     };
@@ -311,7 +320,21 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
     return () => clearInterval(t);
   }, [qRemainingSec !== null && qRemainingSec > 0, submitting, showSubmitModal, soundEnabled]);
 
-  // Keyboard shortcuts: 1-4 / A-D select option, Enter next question, F flag
+  // Auto-advance (or auto-submit on last question) when a timed question's timer hits 0
+  useEffect(() => {
+    if (loading || submitting || showSubmitModal) return;
+    const activeQ = questions[currentIndex];
+    const qLimit = Number(activeQ?.time_limit_sec) || 0;
+    if (qLimit > 0 && qRemainingSec === 0) {
+      if (currentIndex < questions.length - 1) {
+        setCurrentIndex(prev => prev + 1);
+      } else if (questions.length > 0) {
+        performSubmit();
+      }
+    }
+  }, [qRemainingSec, currentIndex, questions, loading, submitting, showSubmitModal]);
+
+  // Keyboard shortcuts: 1-4 / A-D toggle/select options (Single, True/False, Multi), Enter next, F toggle flag
   useEffect(() => {
     const onKeyDown = (e) => {
       const tag = (e.target?.tagName || '').toUpperCase();
@@ -320,11 +343,26 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
       if (!activeQ?.id) return;
 
       const key = e.key.toLowerCase();
-      if (['mcq_single', 'true_false'].includes((activeQ.question_type || '').toLowerCase()) && Array.isArray(activeQ.options)) {
+      const qType = (activeQ.question_type || '').toLowerCase();
+      if (['mcq_single', 'true_false', 'mcq_multi'].includes(qType) && Array.isArray(activeQ.options)) {
         const idxMap = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
-        if (idxMap[key] !== undefined && activeQ.options[idxMap[key]]) {
+        const optIdx = idxMap[key];
+        if (optIdx !== undefined && activeQ.options[optIdx]) {
           e.preventDefault();
-          handleAnswerChange(activeQ.id, activeQ.options[idxMap[key]].id);
+          const optId = activeQ.options[optIdx].id;
+          if (qType === 'mcq_multi') {
+            const currentArr = Array.isArray(answers[activeQ.id]) ? answers[activeQ.id] : [];
+            const exists = currentArr.includes(optId);
+            const nextArr = exists ? currentArr.filter(x => x !== optId) : [...currentArr, optId];
+            handleAnswerChange(activeQ.id, nextArr);
+          } else {
+            const currentVal = answers[activeQ.id];
+            if (currentVal === optId) {
+              handleClearAnswer(activeQ.id);
+            } else {
+              handleAnswerChange(activeQ.id, optId);
+            }
+          }
           playChime(580, 0.06);
           return;
         }
@@ -340,9 +378,9 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [questions, currentIndex, showSubmitModal, violationModal, quiz, soundEnabled]);
+  }, [questions, currentIndex, answers, flaggedQuestions, showSubmitModal, violationModal, quiz, soundEnabled]);
 
-  // Debounced autosave
+  // Debounced autosave (passes quizId for stateless serverless recovery)
   const persistAnswerToServer = async (qId, ansVal) => {
     if (!attemptId) return;
     setSaveStatus('saving');
@@ -354,6 +392,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
+          quizId: quiz?.id || quizId,
           answers: [{ questionId: qId, answer: ansVal }]
         })
       });
@@ -439,6 +478,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
+          quizId: quiz?.id || quizId,
           answers: answerPayload
         })
       });

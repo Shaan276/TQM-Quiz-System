@@ -22,10 +22,11 @@ import {
   ChevronDown,
   ChevronRight,
   PlusCircle,
-  ClipboardCheck
+  ClipboardCheck,
+  X
 } from 'lucide-react';
 
-export default function Sidebar({ activeRoute, setActiveRoute }) {
+export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = false, onClose }) {
   const { user, logout } = useAuth();
   const [openGroups, setOpenGroups] = useState({ primary: true, insights: true, admin: true });
 
@@ -63,7 +64,10 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
       <button
         key={`${route}-${label}`}
         type="button"
-        onClick={() => setActiveRoute(route)}
+        onClick={() => {
+          setActiveRoute(route);
+          if (onClose) onClose();
+        }}
         className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
           active ? activeClass : 'text-[#94A3B8] hover:text-white hover:bg-[#0E1626]'
         }`}
@@ -85,22 +89,34 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
     </button>
   );
 
-  return (
+  const asideContent = (
     <aside className="w-64 bg-[#0B111D] border-r border-[#1B2A44] flex flex-col justify-between shrink-0 select-none h-screen sticky top-0 overflow-y-auto z-30">
       <div>
         {/* Brand Header */}
-        <div className="h-16 px-5 border-b border-[#1B2A44] flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#10B981] to-[#34D399] flex items-center justify-center text-[#042F2E] font-extrabold shadow-lg shadow-[#10B981]/20 shrink-0">
-            <Zap size={18} className="fill-current" />
+        <div className="h-16 px-5 border-b border-[#1B2A44] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#10B981] to-[#34D399] flex items-center justify-center text-[#042F2E] font-extrabold shadow-lg shadow-[#10B981]/20 shrink-0">
+              <Zap size={18} className="fill-current" />
+            </div>
+            <div>
+              <span className="text-base font-extrabold tracking-tight text-white block leading-none">
+                QUBEIX
+              </span>
+              <span className="text-[10px] font-mono text-[#34D399] tracking-widest uppercase">
+                {isIndividual ? 'INDIVIDUAL' : 'ASSESSMENT OS'}
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="text-base font-extrabold tracking-tight text-white block leading-none">
-              QUBEIX
-            </span>
-            <span className="text-[10px] font-mono text-[#34D399] tracking-widest uppercase">
-              {isIndividual ? 'INDIVIDUAL' : 'ASSESSMENT OS'}
-            </span>
-          </div>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="lg:hidden p-1.5 rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#132238]"
+              aria-label="Close navigation menu"
+            >
+              <X size={16} />
+            </button>
+          )}
         </div>
 
         {/* Workspace Identity Pill */}
@@ -276,5 +292,24 @@ export default function Sidebar({ activeRoute, setActiveRoute }) {
         </div>
       )}
     </aside>
+  );
+
+  return (
+    <>
+      {/* Desktop persistent sidebar */}
+      <div className="hidden lg:flex shrink-0">{asideContent}</div>
+
+      {/* Mobile / tablet slide-over drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+          <div className="relative z-10 flex h-full">{asideContent}</div>
+        </div>
+      )}
+    </>
   );
 }

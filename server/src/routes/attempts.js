@@ -449,11 +449,11 @@ router.post('/start', authenticateToken, async (req, res, next) => {
       }
     }
 
-    // 3. Check max attempts & cooldown: default is 1 attempt unless configured otherwise (0 = unlimited)
+    // 3. Check max attempts & cooldown: count ALL started attempts (COMPLETED, EXPIRED, ABANDONED, etc.)
     const effectiveQuizMax = (quiz.max_attempts !== null && quiz.max_attempts !== undefined) ? quiz.max_attempts : 1;
     if (effectiveQuizMax > 0) {
       const attemptsCountRow = await dbGet(
-        `SELECT COUNT(*) as count FROM quiz_attempts WHERE quiz_id = ? AND user_id = ? AND status = 'COMPLETED'`,
+        `SELECT COUNT(*) as count FROM quiz_attempts WHERE quiz_id = ? AND user_id = ?`,
         [quizId, userId]
       );
       if (attemptsCountRow && attemptsCountRow.count >= effectiveQuizMax) {
@@ -1048,6 +1048,37 @@ router.post('/:id/violation', authenticateToken, async (req, res, next) => {
   }
 });
 
+// Helper: Recover attempt on stateless serverless instance if attemptId was created on another instance
+async function recoverAttemptIfMissing(attemptId, userId, quizId) {
+  if (!quizId) return null;
+  const quiz = await dbGet(`SELECT * FROM quizzes WHERE id = ? AND status = 'PUBLISHED'`, [quizId]);
+  if (!quiz) return null;
+
+  const { questions, maxScore, totalQuestions, currentVersion } = await getQuizVersionQuestions(
+    quizId,
+    quiz.published_version || quiz.version || 1
+  );
+  const startedAt = new Date().toISOString();
+  await dbRun(
+    `INSERT OR IGNORE INTO quiz_attempts (
+      id, quiz_id, quiz_version, user_id, status, score, max_score,
+      total_questions, time_limit_sec, started_at, displayed_question_order, displayed_option_order, flagged_question_ids
+    ) VALUES (?, ?, ?, ?, 'IN_PROGRESS', 0.0, ?, ?, ?, ?, ?, '{}', '[]')`,
+    [
+      attemptId,
+      quizId,
+      currentVersion || 1,
+      userId,
+      maxScore || 0,
+      totalQuestions || 0,
+      quiz.time_limit_sec || 0,
+      startedAt,
+      JSON.stringify((questions || []).map(q => q.id))
+    ]
+  );
+  return dbGet(`SELECT * FROM quiz_attempts WHERE id = ?`, [attemptId]);
+}
+
 // -------------------------------------------------------------
 // 3. PUT /api/v1/attempts/:id/answers - Autosave user answers
 // -------------------------------------------------------------
@@ -1055,9 +1086,12 @@ router.put('/:id/answers', authenticateToken, async (req, res, next) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
-    const { answers } = req.body; // Can be array [{ questionId, answer }] or { questionId, answer }
+    const { answers, quizId } = req.body; // Can be array [{ questionId, answer }] or { questionId, answer }
 
-    const attempt = await dbGet(`SELECT * FROM quiz_attempts WHERE id = ?`, [id]);
+    let attempt = await dbGet(`SELECT * FROM quiz_attempts WHERE id = ?`, [id]);
+    if (!attempt && quizId) {
+      attempt = await recoverAttemptIfMissing(id, userId, quizId);
+    }
     if (!attempt) {
       return res.status(404).json({
         success: false,
@@ -1137,9 +1171,12 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
   try {
     const { id } = req.params;
     const userId = req.user.id;
-    const { answers, idempotencyKey } = req.body;
+    const { answers, idempotencyKey, quizId } = req.body;
 
-    const attempt = await dbGet(`SELECT * FROM quiz_attempts WHERE id = ?`, [id]);
+    let attempt = await dbGet(`SELECT * FROM quiz_attempts WHERE id = ?`, [id]);
+    if (!attempt && quizId) {
+      attempt = await recoverAttemptIfMissing(id, userId, quizId);
+    }
     if (!attempt) {
       return res.status(404).json({
         success: false,

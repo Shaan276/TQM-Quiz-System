@@ -16,6 +16,7 @@ const authRoutes = require('../src/routes/auth');
 const userRoutes = require('../src/routes/users');
 const institutionRoutes = require('../src/routes/institutions');
 const quizRoutes = require('../src/routes/quizzes');
+const attemptRoutes = require('../src/routes/attempts');
 const analyticsRoutes = require('../src/routes/analytics');
 const mistakeRoutes = require('../src/routes/mistakes');
 
@@ -26,6 +27,7 @@ function createTestApp() {
   app.use('/api/v1/users', userRoutes);
   app.use('/api/v1/institutions', institutionRoutes);
   app.use('/api/v1/quizzes', quizRoutes);
+  app.use('/api/v1/attempts', attemptRoutes);
   app.use('/api/v1/analytics', analyticsRoutes);
   app.use('/api/v1/mistakes', mistakeRoutes);
   app.use((err, req, res, next) => {
@@ -68,7 +70,7 @@ function request(server, method, path, body = null, token = null) {
 async function run() {
   let server;
   let passed = 0;
-  const total = 6;
+  const total = 7;
 
   try {
     const db = new sqlite3.Database(':memory:');
@@ -189,7 +191,67 @@ async function run() {
     const elapsedMs = Math.round((performance.now() - t0) * 100) / 100;
     assert.strictEqual(discRes.status, 200);
     assert(elapsedMs < 250, `Expected optimized discover query under 250ms, got ${elapsedMs}ms`);
-    console.log(`✓ Test 6/6 PASS: Optimized /api/v1/quizzes/discover completed in ${elapsedMs}ms`);
+    console.log(`✓ Test 6/7 PASS: Optimized /api/v1/quizzes/discover completed in ${elapsedMs}ms`);
+    passed++;
+
+    // 7. Attempt counting from start (ABANDONED/EXPIRED/IN_PROGRESS) & stateless recovery via quizId
+    const teacherRow = await dbGet(`SELECT id FROM users WHERE email = 'teacher1@qubeix.com'`);
+    const teacherId = teacherRow.id;
+    await dbRun(
+      `INSERT INTO quizzes (id, creator_id, title, category, difficulty, status, max_attempts)
+       VALUES ('q-limit-1', ?, 'Single Attempt Exam', 'TQM', 'MEDIUM', 'PUBLISHED', 1)`,
+      [teacherId]
+    );
+    await dbRun(
+      `INSERT INTO questions (id, quiz_id, question_text, question_type, marks, sort_order)
+       VALUES ('q-lim-item-1', 'q-limit-1', '1+1=?', 'MCQ_SINGLE', 2, 1)`
+    );
+    await dbRun(
+      `INSERT INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
+       VALUES ('opt-lim-1', 'q-lim-item-1', 'A', '2', 1, 1), ('opt-lim-2', 'q-lim-item-1', 'B', '3', 0, 2)`
+    );
+    // Simulate an abandoned/expired prior attempt (started, never completed)
+    await dbRun(
+      `INSERT INTO quiz_attempts (id, quiz_id, user_id, status)
+       VALUES ('att-old-abandoned', 'q-limit-1', ?, 'EXPIRED')`,
+      [profile.id]
+    );
+    const blockedStart = await request(server, 'POST', '/api/v1/attempts/start', { quizId: 'q-limit-1' }, studentToken);
+    assert.strictEqual(blockedStart.status, 403, 'Started/expired attempt must count toward max_attempts=1');
+
+    // Stateless recovery test: PUT /:id/answers & POST /:id/submit with unknown attemptId + quizId
+    await dbRun(
+      `INSERT INTO quizzes (id, creator_id, title, category, difficulty, status, max_attempts)
+       VALUES ('q-stateless-1', ?, 'Stateless Recovery Quiz', 'TQM', 'EASY', 'PUBLISHED', 3)`,
+      [teacherId]
+    );
+    await dbRun(
+      `INSERT INTO questions (id, quiz_id, question_text, question_type, marks, sort_order)
+       VALUES ('q-stat-item-1', 'q-stateless-1', 'Capital of TQM?', 'MCQ_SINGLE', 5, 1)`
+    );
+    await dbRun(
+      `INSERT INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
+       VALUES ('opt-stat-1', 'q-stat-item-1', 'A', 'Quality', 1, 1), ('opt-stat-2', 'q-stat-item-1', 'B', 'Chaos', 0, 2)`
+    );
+    const fakeAttemptId = 'att-other-instance-123';
+    const putAns = await request(
+      server,
+      'PUT',
+      `/api/v1/attempts/${fakeAttemptId}/answers`,
+      { quizId: 'q-stateless-1', answers: [{ questionId: 'q-stat-item-1', answer: 'opt-stat-1', timeSpentSec: 5 }] },
+      studentToken
+    );
+    assert.strictEqual(putAns.status, 200, 'PUT /:id/answers with quizId must auto-recover missing attempt');
+    const subRes = await request(
+      server,
+      'POST',
+      `/api/v1/attempts/${fakeAttemptId}/submit`,
+      { quizId: 'q-stateless-1' },
+      studentToken
+    );
+    assert.strictEqual(subRes.status, 200, 'POST /:id/submit with quizId must auto-recover & score missing attempt');
+    assert.strictEqual(subRes.body.data.score, 5);
+    console.log('✓ Test 7/7 PASS: Attempt counting from start & stateless recovery via quizId verified');
     passed++;
 
     console.log(`\nALL STUDENT & SYSTEM FIX TESTS PASSED (${passed}/${total})`);
