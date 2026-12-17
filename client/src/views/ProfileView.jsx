@@ -574,22 +574,27 @@ export default function ProfileView({ initialSection = 'identity' }) {
 
           <form onSubmit={handleUpdateProfile} className="space-y-4">
             
-            {/* Full Name */}
+            {/* Full Name (Read-only for Students) */}
             <div>
               <label htmlFor="profile-name" className="block text-xs font-semibold text-[#94A3B8] mb-1">
-                Full Display Name
+                Full Display Name {isStudent && <span className="text-[10px] text-[#38BDF8] ml-1">(Institution Managed)</span>}
               </label>
               <input
                 id="profile-name"
                 type="text"
+                disabled={isStudent}
                 value={name}
                 onChange={(e) => {
+                  if (isStudent) return;
                   setName(e.target.value);
                   if (nameError) setNameError('');
                 }}
-                className={`input-field text-xs py-2 w-full ${nameError ? 'border-[#F43F5E]' : ''}`}
+                className={`input-field text-xs py-2 w-full ${isStudent ? 'opacity-60 cursor-not-allowed bg-[#090F1A]' : ''} ${nameError ? 'border-[#F43F5E]' : ''}`}
                 placeholder="Your full name"
               />
+              {isStudent && (
+                <p className="text-[10px] text-[#64748B] mt-0.5">Your official name is locked by your institution. You can update your profile photo and password.</p>
+              )}
               {nameError && (
                 <p className="text-xs text-[#F43F5E] mt-1 flex items-center gap-1">
                   <AlertCircle size={13} />
@@ -615,20 +620,19 @@ export default function ProfileView({ initialSection = 'identity' }) {
               </div>
             )}
 
-            {/* Student ID (Visible & Editable for Students) */}
+            {/* Student ID (Read-only for Students) */}
             {isStudent && (
               <div>
                 <label className="block text-xs font-semibold text-[#94A3B8] mb-1">
-                  Student ID
+                  Student ID <span className="text-[10px] text-[#38BDF8] ml-1">(Institution Assigned)</span>
                 </label>
                 <input
                   type="text"
-                  value={studentId}
-                  onChange={(e) => setStudentId(e.target.value)}
-                  placeholder="e.g. STU-2024-042"
-                  className="input-field text-xs py-2 w-full font-mono"
+                  disabled
+                  value={studentId || institutionalProfile?.studentId || 'Assigned by Institution'}
+                  className="input-field text-xs py-2 w-full font-mono opacity-60 cursor-not-allowed bg-[#090F1A]"
                 />
-                <p className="text-[10px] text-[#64748B] mt-0.5">Your official institutional student ID.</p>
+                <p className="text-[10px] text-[#64748B] mt-0.5">Your official institutional Student ID cannot be modified.</p>
               </div>
             )}
 

@@ -1224,6 +1224,151 @@ const MIGRATIONS = [
       if (!chCols.includes('request_type')) await dbRun("ALTER TABLE question_challenges ADD COLUMN request_type TEXT NOT NULL DEFAULT 'INCORRECT_QUESTION';", [], db);
       if (!chCols.includes('teacher_response')) await dbRun('ALTER TABLE question_challenges ADD COLUMN teacher_response TEXT NULL;', [], db);
     }
+  },
+  {
+    version: 20,
+    name: '020_questions_requests_and_hod_teacher',
+    up: async (db) => {
+      // 1. Add is_hod and hod_department_id to users (HOD is a privilege inside Teacher role)
+      const userCols = (await dbAll('PRAGMA table_info(users);', [], db)).map(c => c.name);
+      if (!userCols.includes('is_hod')) await dbRun('ALTER TABLE users ADD COLUMN is_hod INTEGER NOT NULL DEFAULT 0;', [], db);
+      if (!userCols.includes('hod_department_id')) await dbRun('ALTER TABLE users ADD COLUMN hod_department_id TEXT NULL;', [], db);
+
+      // Migrate any legacy HOD role users to TEACHER with is_hod = 1
+      await dbRun(`UPDATE users SET role = 'TEACHER', is_hod = 1, hod_department_id = COALESCE(hod_department_id, department_id) WHERE UPPER(role) = 'HOD'`, [], db);
+
+      // 2. Question Issue Groups (groups duplicate reports on same question + category)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS question_issue_groups (
+          id TEXT PRIMARY KEY,
+          quiz_id TEXT NOT NULL,
+          question_id TEXT NOT NULL,
+          issue_category TEXT NOT NULL,
+          report_count INTEGER NOT NULL DEFAULT 1,
+          teacher_resolution_status TEXT NOT NULL DEFAULT 'OPEN',
+          clarification_note TEXT NULL,
+          flagged_for_reevaluation INTEGER NOT NULL DEFAULT 0,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(quiz_id, question_id, issue_category)
+        );
+      `, [], db);
+
+      // 3. Unified Academic Requests (4 request types, 6-state lifecycle)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS academic_requests (
+          id TEXT PRIMARY KEY,
+          request_code TEXT NOT NULL,
+          request_type TEXT NOT NULL CHECK (request_type IN ('QUESTION_CLARIFICATION', 'REPORT_QUESTION', 'TOPIC_EXPLANATION', 'OTHER_ACADEMIC')),
+          workspace_scope TEXT NOT NULL DEFAULT 'INSTITUTIONAL',
+          organization_id TEXT NULL,
+          department_id TEXT NULL,
+          class_id TEXT NULL,
+          section_id TEXT NULL,
+          student_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          assigned_teacher_id TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+          quiz_id TEXT NULL,
+          question_id TEXT NULL,
+          subject TEXT NULL,
+          topic TEXT NULL,
+          issue_category TEXT NULL,
+          title TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL,
+          priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH', 'URGENT')),
+          status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'UNDER_REVIEW', 'AWAITING_STUDENT', 'RESPONDED', 'RESOLVED', 'REJECTED')),
+          resolution_summary TEXT NULL,
+          rejection_reason TEXT NULL,
+          question_issue_group_id TEXT NULL REFERENCES question_issue_groups(id) ON DELETE SET NULL,
+          escalated_to_hod INTEGER NOT NULL DEFAULT 0,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_acad_req_student ON academic_requests(student_id, status, created_at DESC);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_acad_req_teacher ON academic_requests(assigned_teacher_id, status, created_at DESC);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_acad_req_dept ON academic_requests(organization_id, department_id, request_type);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_acad_req_topic ON academic_requests(subject, topic, request_type);', [], db);
+
+      // 4. Request Messages (threaded student <-> teacher conversation + shared clarifications)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS request_messages (
+          id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL REFERENCES academic_requests(id) ON DELETE CASCADE,
+          sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          sender_role TEXT NOT NULL,
+          message TEXT NOT NULL,
+          is_shared_clarification INTEGER NOT NULL DEFAULT 0,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_req_msgs_req ON request_messages(request_id, created_at ASC);', [], db);
+
+      // 5. Request Attachments
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS request_attachments (
+          id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL REFERENCES academic_requests(id) ON DELETE CASCADE,
+          message_id TEXT NULL REFERENCES request_messages(id) ON DELETE CASCADE,
+          file_name TEXT NOT NULL,
+          mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+          data_url TEXT NOT NULL,
+          uploaded_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 6. Request Status History
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS request_status_history (
+          id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL REFERENCES academic_requests(id) ON DELETE CASCADE,
+          from_status TEXT NULL,
+          to_status TEXT NOT NULL,
+          actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          note TEXT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 7. Backfill any legacy question_challenges into academic_requests
+      const legacyChallenges = await dbAll(
+        `SELECT c.*, q.creator_id, q.organization_id, q.category
+         FROM question_challenges c
+         LEFT JOIN quizzes q ON c.quiz_id = q.id`,
+        [],
+        db
+      );
+      for (let i = 0; i < legacyChallenges.length; i++) {
+        const ch = legacyChallenges[i];
+        const reqType = ch.request_type === 'CLARIFICATION' ? 'QUESTION_CLARIFICATION' : 'REPORT_QUESTION';
+        const statusMap = { PENDING: 'PENDING', RESOLVED: 'RESOLVED', REJECTED: 'REJECTED' };
+        const mappedStatus = statusMap[ch.status] || 'PENDING';
+        await dbRun(
+          `INSERT OR IGNORE INTO academic_requests (
+            id, request_code, request_type, workspace_scope, organization_id,
+            student_id, assigned_teacher_id, quiz_id, question_id, subject,
+            issue_category, title, description, status, resolution_summary, created_at, updated_at
+          ) VALUES (?, ?, ?, 'INSTITUTIONAL', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            ch.id,
+            `REQ-${1000 + i}`,
+            reqType,
+            ch.organization_id || null,
+            ch.student_id,
+            ch.creator_id || null,
+            ch.quiz_id,
+            ch.question_id,
+            ch.category || 'General',
+            reqType === 'REPORT_QUESTION' ? (ch.challenge_reason || 'Question Issue') : 'Question Clarification',
+            ch.student_note || ch.challenge_reason || 'Legacy question request',
+            mappedStatus,
+            ch.teacher_response || null,
+            ch.created_at,
+            ch.updated_at || ch.created_at
+          ],
+          db
+        );
+      }
+    }
   }
 ];
 

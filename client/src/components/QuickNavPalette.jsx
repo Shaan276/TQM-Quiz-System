@@ -11,7 +11,7 @@ import {
   BarChart3,
   Calendar,
   MessageSquare,
-  Megaphone,
+  Bell,
   GraduationCap,
   BookMarked,
   FolderKanban,
@@ -50,9 +50,9 @@ export function getAuthorizedQuickRoutes(user) {
       { route: 'saved-questions', label: 'Saved Questions', group: 'Review', icon: Bookmark },
       { route: 'attempt-history', label: 'Past Attempts & Analytics', group: 'Review', icon: History },
       { route: 'questions-requests', label: 'Questions & Custom Requests', group: 'Support', icon: MessageSquare },
-      { route: 'announcements', label: 'Announcements', group: 'Campus', icon: Megaphone }
+      { route: 'notifications', label: 'Notifications', group: 'Campus', icon: Bell }
     ];
-  } else if (role === 'TEACHER' || role === 'CREATOR') {
+  } else if (role === 'TEACHER' || role === 'CREATOR' || role === 'HOD') {
     items = [
       { route: 'creator-dashboard', label: 'Dashboard & Quizzes', group: 'Studio', icon: FolderKanban },
       { route: 'quiz-studio', label: 'Quiz Studio', group: 'Studio', icon: PlusCircle },
@@ -60,30 +60,27 @@ export function getAuthorizedQuickRoutes(user) {
       { route: 'teacher-insights', label: 'Question & Class Insights', group: 'Analytics', icon: BarChart3 },
       { route: 'questions-requests', label: 'Student Requests', group: 'Review', icon: MessageSquare },
       { route: 'assessment-calendar', label: 'Assessment Calendar', group: 'Planning', icon: Calendar },
-      { route: 'announcements', label: 'Announcements', group: 'Campus', icon: Megaphone }
+      { route: 'notifications', label: 'Notifications', group: 'Campus', icon: Bell }
     ];
-  } else if (role === 'HOD') {
-    items = [
-      { route: 'hod-dashboard', label: 'HOD Overview & Reports', group: 'Oversight', icon: ClipboardCheck },
-      { route: 'assessment-calendar', label: 'Department Schedule', group: 'Oversight', icon: Calendar },
-      { route: 'announcements', label: 'Announcements', group: 'Campus', icon: Megaphone }
-    ];
+    if (user?.isHOD || role === 'HOD') {
+      items.push({ route: 'hod-dashboard', label: 'HOD Department Oversight', group: 'HOD', icon: ClipboardCheck });
+    }
   } else if (role === 'SUPPORT') {
     items = [
       { route: 'support-dashboard', label: 'Tickets & Lookup', group: 'Helpdesk', icon: LifeBuoy },
-      { route: 'announcements', label: 'System Notices', group: 'Helpdesk', icon: Megaphone }
+      { route: 'notifications', label: 'Notifications', group: 'Helpdesk', icon: Bell }
     ];
   } else if (role === 'ORG_ADMIN') {
     items = [
       { route: 'admin-dashboard', label: 'Members & Academic Structure', group: 'Admin', icon: ShieldCheck },
-      { route: 'announcements', label: 'College Announcements', group: 'Admin', icon: Megaphone },
+      { route: 'notifications', label: 'Notifications', group: 'Admin', icon: Bell },
       { route: 'assessment-calendar', label: 'Assessment Calendar', group: 'Admin', icon: Calendar }
     ];
   } else if (role === 'SUPER_ADMIN' || role === 'ADMIN') {
     items = [
       { route: 'admin-dashboard', label: 'Organizations & Control', group: 'Platform', icon: ShieldCheck },
       { route: 'support-dashboard', label: 'Support Management', group: 'Platform', icon: LifeBuoy },
-      { route: 'announcements', label: 'System Announcements', group: 'Platform', icon: Megaphone },
+      { route: 'notifications', label: 'Notifications', group: 'Platform', icon: Bell },
       { route: 'assessment-calendar', label: 'Assessment Calendar', group: 'Platform', icon: Calendar }
     ];
   }

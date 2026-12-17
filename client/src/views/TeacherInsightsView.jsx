@@ -28,7 +28,8 @@ import {
 } from 'lucide-react';
 
 export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
+  const isHodUser = Boolean(user?.isHOD || (user?.role || '').toUpperCase() === 'HOD');
 
   // Active view sub-tab: 'overview' | 'questions' | 'students' | 'sections'
   const [activeTab, setActiveTab] = useState('overview');
@@ -70,6 +71,9 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
   const [pendingEvalList, setPendingEvalList] = useState([]);
   const [loadingGrading, setLoadingGrading] = useState(false);
   const [evalDrafts, setEvalDrafts] = useState({});
+  const [requestSignals, setRequestSignals] = useState({ requests: [], topicGroups: [], reportedQuestionGroups: [], summary: {} });
+  const [signalsDeptScope, setSignalsDeptScope] = useState(false);
+  const [loadingSignals, setLoadingSignals] = useState(false);
 
   const fetchMatrix = useCallback(async (quizIdOverride) => {
     const qId = quizIdOverride || selectedQuizId || overviewData?.filterOptions?.quizzes?.[0]?.id;
@@ -241,8 +245,19 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
       fetchMatrix();
     } else if (activeTab === 'grading') {
       fetchPendingEvaluations();
+    } else if (activeTab === 'signals') {
+      setLoadingSignals(true);
+      fetch(`/api/v1/requests/teacher?departmentScope=${signalsDeptScope ? 'true' : 'false'}`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      })
+        .then(r => r.json())
+        .then(d => {
+          if (d.success) setRequestSignals(d.data);
+        })
+        .catch(() => {})
+        .finally(() => setLoadingSignals(false));
     }
-  }, [activeTab, accessToken, fetchQuestions, fetchStudents, fetchSections, fetchMatrix, fetchPendingEvaluations]);
+  }, [activeTab, accessToken, signalsDeptScope, fetchQuestions, fetchStudents, fetchSections, fetchMatrix, fetchPendingEvaluations]);
 
   return (
     <div className="w-full max-w-[1400px] mx-auto space-y-8 pb-16">
@@ -436,7 +451,88 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
           <CheckCircle2 size={15} />
           Descriptive Grading Queue
         </button>
+
+        <button
+          onClick={() => setActiveTab('signals')}
+          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+            activeTab === 'signals'
+              ? 'border-[#F43F5E] text-[#F43F5E]'
+              : 'border-transparent text-[#94A3B8] hover:text-white'
+          }`}
+        >
+          <ShieldAlert size={15} />
+          Reports &amp; Clarification Signals
+        </button>
       </div>
+
+      {activeTab === 'signals' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-white">Reported Questions, Clarifications &amp; Topic Demand</h2>
+              <p className="text-xs text-[#94A3B8]">
+                Distinguishes explicit student error reports and conceptual clarification requests from wrong answers and skips.
+              </p>
+            </div>
+            {isHodUser && (
+              <button
+                type="button"
+                onClick={() => setSignalsDeptScope(v => !v)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                  signalsDeptScope ? 'bg-[#10B981]/20 text-[#34D399] border-[#10B981]/40' : 'bg-[#0B111D] text-[#94A3B8] border-[#1E2D4A]'
+                }`}
+              >
+                {signalsDeptScope ? 'Showing: HOD Department Scope' : 'Showing: My Assessments'}
+              </button>
+            )}
+          </div>
+
+          {loadingSignals ? (
+            <div className="dashboard-card p-8 text-center text-xs text-[#94A3B8]">Loading request signals...</div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="dashboard-card p-5 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#F43F5E]">Reported Questions</h3>
+                {(requestSignals.reportedQuestionGroups || []).length === 0 ? (
+                  <p className="text-xs text-[#64748B]">No questions reported by students.</p>
+                ) : (
+                  requestSignals.reportedQuestionGroups.map((rg, idx) => (
+                    <div key={rg.groupId || idx} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold text-[#F43F5E] uppercase">{rg.issue_category}</span>
+                        <p className="text-xs font-semibold text-white truncate">{rg.question_text || 'Question'}</p>
+                        <p className="text-[10px] text-[#94A3B8]">{rg.quiz_title} &bull; Status: {rg.resolutionStatus}</p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-lg bg-[#F43F5E]/15 text-[#F43F5E] font-mono text-xs font-bold shrink-0">
+                        {rg.reportCount}x
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="dashboard-card p-5 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#FBBF24]">Topics Receiving Explanation Requests</h3>
+                {(requestSignals.topicGroups || []).length === 0 ? (
+                  <p className="text-xs text-[#64748B]">No topic explanation requests yet.</p>
+                ) : (
+                  requestSignals.topicGroups.map(tg => (
+                    <div key={tg.key} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white">{tg.topic}</p>
+                        <p className="text-[10px] text-[#38BDF8]">{tg.subject}</p>
+                      </div>
+                      <span className="px-2.5 py-0.5 rounded-lg bg-[#F59E0B]/15 text-[#FBBF24] font-mono text-xs font-bold shrink-0">
+                        {tg.requestCount} student{tg.requestCount > 1 ? 's' : ''}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-4 rounded-xl bg-[#F43F5E]/10 border border-[#F43F5E]/30 text-[#FB7185] text-xs flex items-center gap-2">

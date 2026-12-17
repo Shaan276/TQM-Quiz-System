@@ -171,9 +171,9 @@ async function testSuite() {
     if (data.data.profile.name !== testUser.name) throw new Error('Name mismatch');
   });
 
-  // 10. Profile Update
-  await assert('User can update their display name', async () => {
-    const res = await fetch(`${BASE_URL}/api/v1/users/profile`, {
+  // 10. Profile Update (Student avatar editable, institutional name locked)
+  await assert('Student can update avatar while institutional name is locked', async () => {
+    const blocked = await fetch(`${BASE_URL}/api/v1/users/profile`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -181,9 +181,19 @@ async function testSuite() {
       },
       body: JSON.stringify({ name: 'Piyush P. (Updated Name)' })
     });
+    if (blocked.status !== 403) throw new Error(`Expected 403 when student changes name, got ${blocked.status}`);
+
+    const res = await fetch(`${BASE_URL}/api/v1/users/profile`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({ name: 'Piyush Pilkhwal', avatarUrl: 'https://example.com/avatar.png' })
+    });
     const data = await res.json();
     if (res.status !== 200 || !data.success) throw new Error(data.error?.message || 'Failed');
-    if (data.data.profile.name !== 'Piyush P. (Updated Name)') throw new Error('Update did not persist');
+    if (data.data.profile.avatarUrl !== 'https://example.com/avatar.png') throw new Error('Avatar update did not persist');
   });
 
   // 11. Role-Based Access Control (RBAC)

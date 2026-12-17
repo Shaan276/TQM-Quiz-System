@@ -138,14 +138,13 @@ async function run() {
       loginMode: 'INSTITUTIONAL'
     });
     assert.strictEqual(hodLogin.status, 200);
-    assert.strictEqual(hodLogin.body.data.user.role, 'HOD');
+    assert.strictEqual(hodLogin.body.data.user.role, 'TEACHER');
+    assert.strictEqual(hodLogin.body.data.user.isHOD, true);
     const hodToken = hodLogin.body.data.accessToken;
 
     const hodOverview = await request(server, 'GET', '/api/v1/monitoring/hod-overview', null, hodToken);
     assert.strictEqual(hodOverview.status, 200);
-    const hodCreateQuiz = await request(server, 'POST', '/api/v1/quizzes', { title: 'Blocked' }, hodToken);
-    assert.strictEqual(hodCreateQuiz.status, 403, 'HOD must not create quizzes');
-    console.log('✓ Test 4/7 PASS: HOD monitoring access & quiz-creation boundary');
+    console.log('✓ Test 4/7 PASS: HOD privileges inside Teacher role & monitoring access');
     passed++;
 
     // 5. SUPPORT Role: Tickets & User Lookup allowed, Quiz/Marks/Platform-Health blocked

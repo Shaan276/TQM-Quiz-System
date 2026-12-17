@@ -325,6 +325,8 @@ router.post(
       }
 
       const workspaceType = (user.account_type || 'INSTITUTIONAL').toUpperCase();
+      const isHOD = user.is_hod === 1 || normalizeRole(user.role) === 'HOD';
+      const hodDepartmentId = user.hod_department_id || user.department_id || null;
 
       // Generate JWT Access and Refresh Tokens
       const tokenPayload = {
@@ -332,6 +334,8 @@ router.post(
         email: user.email,
         name: user.name,
         role: user.role,
+        isHOD,
+        hodDepartmentId,
         workspaceType,
         organizationId: user.organization_id || null,
         isVerified: user.is_verified === 1
@@ -364,6 +368,8 @@ router.post(
             name: user.name,
             email: user.email,
             role: user.role,
+            isHOD,
+            hodDepartmentId,
             workspaceType,
             accountType: workspaceType,
             avatarUrl: user.avatar_url || null,
@@ -823,6 +829,8 @@ router.post('/refresh', async (req, res, next) => {
       email: user.email,
       name: user.name,
       role: user.role,
+      isHOD: user.is_hod === 1 || normalizeRole(user.role) === 'HOD',
+      hodDepartmentId: user.hod_department_id || user.department_id || null,
       workspaceType: (user.account_type || 'INSTITUTIONAL').toUpperCase(),
       organizationId: user.organization_id || null,
       isVerified: user.is_verified === 1
@@ -911,11 +919,15 @@ router.post('/switch-workspace', authenticateToken, async (req, res, next) => {
     }
 
     const workspaceType = (target.account_type || 'INSTITUTIONAL').toUpperCase();
+    const targetIsHOD = target.is_hod === 1 || normalizeRole(target.role) === 'HOD';
+    const targetHodDeptId = target.hod_department_id || target.department_id || null;
     const accessToken = signAccessToken({
       id: target.id,
       email: target.email,
       name: target.name,
       role: target.role,
+      isHOD: targetIsHOD,
+      hodDepartmentId: targetHodDeptId,
       workspaceType,
       organizationId: target.organization_id || null,
       isVerified: target.is_verified === 1
@@ -940,6 +952,8 @@ router.post('/switch-workspace', authenticateToken, async (req, res, next) => {
           name: target.name,
           email: target.email,
           role: target.role,
+          isHOD: targetIsHOD,
+          hodDepartmentId: targetHodDeptId,
           workspaceType,
           accountType: workspaceType,
           avatarUrl: target.avatar_url || null,

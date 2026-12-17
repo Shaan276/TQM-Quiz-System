@@ -147,8 +147,9 @@ async function run() {
       name: profile.name,
       studentId: 'HACKED-999'
     }, studentToken);
-    assert.strictEqual(updRes.status, 200);
-    assert.strictEqual(updRes.body.data.profile.studentId, 'QUB-2026-001', 'Student must not overwrite verified studentId');
+    assert.strictEqual(updRes.status, 403, 'Student must be blocked from overwriting verified studentId');
+    const recheck = await request(server, 'GET', '/api/v1/users/profile', null, studentToken);
+    assert.strictEqual(recheck.body.data.profile.studentId, 'QUB-2026-001', 'Student must not overwrite verified studentId');
     console.log('✓ Test 3/6 PASS: Institutional identity & verified ID immutability');
     passed++;
 

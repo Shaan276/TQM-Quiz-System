@@ -25,7 +25,7 @@ import AttemptHistoryView from './views/AttemptHistoryView';
 import SavedQuestionsView from './views/SavedQuestionsView';
 import AssessmentCalendarView from './views/AssessmentCalendarView';
 import QuestionsRequestsView from './views/QuestionsRequestsView';
-import AnnouncementsView from './views/AnnouncementsView';
+import NotificationsView from './views/NotificationsView';
 import HodDashboardView from './views/HodDashboardView';
 import SupportDashboardView from './views/SupportDashboardView';
 import SuperAdminView from './views/SuperAdminView';
@@ -57,7 +57,7 @@ export default function App() {
     'verify-email', 'profile', 'creator-dashboard', 'quiz-studio',
     'question-bank', 'teacher-insights', 'learner-dashboard', 'quiz-attempt', 'quiz-result',
     'mistake-notebook', 'attempt-history', 'saved-questions', 'assessment-calendar',
-    'questions-requests', 'announcements', 'hod-dashboard', 'support-dashboard',
+    'questions-requests', 'notifications', 'announcements', 'hod-dashboard', 'support-dashboard',
     'admin-dashboard', 'live-host', 'live-session'
   ];
 
@@ -609,8 +609,8 @@ export default function App() {
 
           {activeRoute === 'saved-questions' && <SavedQuestionsView />}
           {activeRoute === 'assessment-calendar' && <AssessmentCalendarView onStartAttempt={handleStartAttempt} />}
-          {activeRoute === 'questions-requests' && <QuestionsRequestsView />}
-          {activeRoute === 'announcements' && <AnnouncementsView />}
+          {activeRoute === 'questions-requests' && <QuestionsRequestsView setActiveRoute={setActiveRoute} />}
+          {(activeRoute === 'notifications' || activeRoute === 'announcements') && <NotificationsView setActiveRoute={setActiveRoute} />}
           {activeRoute === 'hod-dashboard' && <HodDashboardView />}
           {activeRoute === 'support-dashboard' && <SupportDashboardView />}
 

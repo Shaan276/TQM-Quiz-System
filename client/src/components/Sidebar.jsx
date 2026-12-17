@@ -15,7 +15,7 @@ import {
   Calendar,
   Bookmark,
   MessageSquare,
-  Megaphone,
+  Bell,
   LifeBuoy,
   Building2,
   Activity,
@@ -39,9 +39,9 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
   const role = (user?.role || '').toUpperCase();
   const isSuperAdmin = !isIndividual && (role === 'SUPER_ADMIN' || role === 'ADMIN');
   const isOrgAdmin = !isIndividual && role === 'ORG_ADMIN';
-  const isHod = !isIndividual && role === 'HOD';
   const isSupport = !isIndividual && role === 'SUPPORT';
-  const isTeacher = !isIndividual && (role === 'TEACHER' || role === 'CREATOR');
+  const isTeacher = !isIndividual && (role === 'TEACHER' || role === 'CREATOR' || role === 'HOD');
+  const isHodTeacher = isTeacher && Boolean(user?.isHOD || role === 'HOD');
   const isStudent = !isIndividual && (role === 'STUDENT' || role === 'LEARNER');
 
   const handleLogout = async () => {
@@ -129,7 +129,7 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-white truncate">{user.name}</p>
                 <p className="text-[10px] font-mono uppercase tracking-wider text-[#38BDF8] truncate">
-                  {isIndividual ? 'Personal Workspace' : user.role}
+                  {isIndividual ? 'Personal Workspace' : isHodTeacher ? 'TEACHER • HOD' : user.role}
                 </p>
               </div>
             </div>
@@ -167,6 +167,7 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                         {navBtn('teacher-insights', 'Performance Analytics', BarChart3, 'cyan')}
                         {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
                         {navBtn('questions-requests', 'Questions & Requests', MessageSquare, 'cyan')}
+                        {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                       </div>
                     )}
                   </div>
@@ -194,14 +195,14 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                         {navBtn('saved-questions', 'Saved Questions', Bookmark, 'cyan')}
                         {navBtn('attempt-history', 'Past Attempts & Analytics', History, 'cyan')}
                         {navBtn('questions-requests', 'Questions & Requests', MessageSquare, 'cyan')}
-                        {navBtn('announcements', 'Announcements', Megaphone, 'cyan')}
+                        {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                       </div>
                     )}
                   </div>
                 </>
               )}
 
-              {/* 3. TEACHER (INSTITUTIONAL) */}
+              {/* 3. TEACHER (INSTITUTIONAL — includes HOD privileges when isHOD) */}
               {isTeacher && (
                 <>
                   <div className="space-y-1">
@@ -221,43 +222,28 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                       <div className="space-y-1">
                         {navBtn('teacher-insights', 'Question & Class Insights', BarChart3, 'cyan')}
                         {navBtn('questions-requests', 'Student Requests', MessageSquare, 'cyan')}
-                        {navBtn('announcements', 'Announcements', Megaphone, 'cyan')}
+                        {isHodTeacher && navBtn('hod-dashboard', 'HOD Dept Oversight', ClipboardCheck, 'purple')}
+                        {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                       </div>
                     )}
                   </div>
                 </>
               )}
 
-              {/* 4. HOD / COORDINATOR */}
-              {isHod && (
-                <>
-                  <div className="space-y-1">
-                    {groupHeader('primary', 'Department Oversight', 'text-[#F472B6]')}
-                    {openGroups.primary && (
-                      <div className="space-y-1">
-                        {navBtn('hod-dashboard', 'HOD Overview & Reports', ClipboardCheck, 'purple')}
-                        {navBtn('assessment-calendar', 'Dept Schedule', Calendar, 'cyan')}
-                        {navBtn('announcements', 'Announcements', Megaphone, 'cyan')}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {/* 5. SUPPORT */}
+              {/* 4. SUPPORT */}
               {isSupport && (
                 <div className="space-y-1">
                   {groupHeader('primary', 'Support Helpdesk', 'text-[#2DD4BF]')}
                   {openGroups.primary && (
                     <div className="space-y-1">
                       {navBtn('support-dashboard', 'Tickets & Lookup', LifeBuoy)}
-                      {navBtn('announcements', 'System Notices', Megaphone, 'cyan')}
+                      {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                     </div>
                   )}
                 </div>
               )}
 
-              {/* 6. ORG ADMIN & SUPER ADMIN */}
+              {/* 5. ORG ADMIN & SUPER ADMIN */}
               {(isSuperAdmin || isOrgAdmin) && (
                 <>
                   <div className="space-y-1">
@@ -266,7 +252,7 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                       <div className="space-y-1">
                         {navBtn('admin-dashboard', isSuperAdmin ? 'Organizations & Control' : 'Members & Structure', ShieldCheck, 'amber')}
                         {isSuperAdmin && navBtn('support-dashboard', 'Support Management', LifeBuoy, 'cyan')}
-                        {navBtn('announcements', isSuperAdmin ? 'System Announcements' : 'College Announcements', Megaphone, 'amber')}
+                        {navBtn('notifications', 'Notifications', Bell, 'amber')}
                         {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
                       </div>
                     )}

@@ -86,22 +86,6 @@ const ROLE_CONFIGS = {
     features: ['Organization Account Overview', 'Curriculum Access Control', 'Teacher & Student Auditing', 'Audit Logs Access'],
     restricted: ['Global Platform Infrastructure Settings']
   },
-  HOD: {
-    key: 'HOD',
-    title: 'HOD / Coordinator',
-    badge: 'Dept Lead',
-    email: 'hod@qubeix.com',
-    password: 'Password123!',
-    icon: ShieldCheck,
-    color: '#EC4899',
-    bgColor: 'bg-[#EC4899]/15',
-    borderColor: 'border-[#EC4899]',
-    textColor: 'text-[#F472B6]',
-    primaryRoute: 'hod-dashboard',
-    description: 'Department head monitoring and oversight across faculty assessments, section comparisons, and evaluation completion.',
-    features: ['Department Overview', 'Section & Class Insights', 'Teacher Oversight', 'Semester & Dept Reports'],
-    restricted: ['Quiz Studio Creation', 'Platform User Deletion']
-  },
   SUPPORT: {
     key: 'SUPPORT',
     title: 'Support',

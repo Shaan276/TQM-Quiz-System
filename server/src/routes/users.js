@@ -20,7 +20,7 @@ const router = express.Router();
 router.get('/profile', authenticateToken, async (req, res, next) => {
   try {
     const user = await dbGet(
-      `SELECT u.id, u.email, u.name, u.role, u.account_type, u.permissions, u.is_verified, u.approval_status,
+      `SELECT u.id, u.email, u.name, u.role, u.is_hod, u.hod_department_id, u.account_type, u.permissions, u.is_verified, u.approval_status,
               u.organization_id, u.avatar_url, u.teacher_id, u.student_id,
               u.degree, u.stream, u.batch, u.admission_year, u.faculty_school, u.designation, u.department_id,
               u.created_at, u.updated_at,
@@ -85,6 +85,8 @@ router.get('/profile', authenticateToken, async (req, res, next) => {
           email: user.email,
           name: user.name,
           role: user.role,
+          isHOD: user.is_hod === 1 || (user.role || '').toUpperCase() === 'HOD',
+          hodDepartmentId: user.hod_department_id || user.department_id || null,
           workspaceType: (user.account_type || req.user.workspaceType || 'INSTITUTIONAL').toUpperCase(),
           accountType: (user.account_type || req.user.workspaceType || 'INSTITUTIONAL').toUpperCase(),
           permissions: getEffectivePermissions(user.role, user.permissions),
@@ -142,24 +144,41 @@ router.put('/profile', authenticateToken, async (req, res, next) => {
     const finalAvatar = cleanAvatar !== null ? cleanAvatar : existing.avatar_url;
     const roleUpper = (existing.role || '').toUpperCase();
     const isAdmin = ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes(roleUpper);
+    const isStudentRole = roleUpper === 'STUDENT' || roleUpper === 'LEARNER';
 
-    // Verified institutional IDs cannot be changed by students/teachers once set or enrolled (unless admin)
+    // Verified institutional IDs & student display names cannot be changed by students
     const activeEnrollment = await dbGet(
       `SELECT roll_number FROM student_enrollments WHERE user_id = ? AND status = 'ACTIVE' LIMIT 1`,
       [req.user.id]
     );
     const verifiedStudentId = existing.student_id || activeEnrollment?.roll_number || null;
 
+    if (isStudentRole) {
+      if (cleanName && cleanName !== existing.name) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_FORBIDDEN_FIELD', message: 'Students cannot change their institutional name. Contact your institution administrator.' }
+        });
+      }
+      if (cleanStudentId && cleanStudentId !== (verifiedStudentId || '')) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_FORBIDDEN_FIELD', message: 'Students cannot change their institutional Student ID.' }
+        });
+      }
+    }
+
+    const finalName = isStudentRole ? existing.name : cleanName;
     const finalTeacherId = isAdmin
       ? (cleanTeacherId !== null ? cleanTeacherId : existing.teacher_id)
       : (existing.teacher_id || cleanTeacherId);
     const finalStudentId = isAdmin
       ? (cleanStudentId !== null ? cleanStudentId : existing.student_id)
-      : (verifiedStudentId || cleanStudentId);
+      : (verifiedStudentId || existing.student_id || null);
 
     await dbRun(
       `UPDATE users SET name = ?, avatar_url = ?, teacher_id = ?, student_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [cleanName, finalAvatar, finalTeacherId, finalStudentId, req.user.id]
+      [finalName, finalAvatar, finalTeacherId, finalStudentId, req.user.id]
     );
 
     await dbRun(

@@ -158,6 +158,8 @@ function authenticateToken(req, res, next) {
   if (req.user) {
     req.user.workspaceType = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase();
     req.user.organizationId = req.user.organizationId || null;
+    req.user.isHOD = Boolean(req.user.isHOD || normalizeRole(req.user.role) === 'HOD');
+    req.user.hodDepartmentId = req.user.hodDepartmentId || null;
   }
   next();
 }
@@ -204,7 +206,8 @@ function requireRole(...allowedRoles) {
 
     const isAuthorized = normalizedAllowed.includes(userNormalized) || 
                          rawAllowed.includes(userRole) || 
-                         normalizedAllowed.includes(userRole);
+                         normalizedAllowed.includes(userRole) ||
+                         (req.user.isHOD && rawAllowed.includes('HOD'));
 
     if (!isAuthorized) {
       return res.status(403).json({

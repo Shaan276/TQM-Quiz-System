@@ -309,13 +309,23 @@ export default function NotificationBell({ setActiveRoute }) {
           </div>
 
           {/* Footer */}
-          {notifications.length > 0 && (
-            <div className="p-2.5 bg-[#0A101D] border-t border-[#1E2E48] text-center">
-              <span className="text-[11px] text-[#64748B]">
-                Synced with institutional activity
-              </span>
-            </div>
-          )}
+          <div className="p-2.5 bg-[#0A101D] border-t border-[#1E2E48] flex items-center justify-between px-4">
+            <span className="text-[11px] text-[#64748B]">
+              {notifications.length} recent
+            </span>
+            {setActiveRoute && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  setActiveRoute('notifications');
+                }}
+                className="text-[11px] font-bold text-[#38BDF8] hover:underline"
+              >
+                View All Notifications →
+              </button>
+            )}
+          </div>
 
         </div>
       )}

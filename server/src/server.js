@@ -25,6 +25,7 @@ const institutionRoutes = require('./routes/institutions');
 const assignmentRoutes = require('./routes/assignments');
 const notificationRoutes = require('./routes/notifications');
 const challengeRoutes = require('./routes/challenges');
+const requestRoutes = require('./routes/requests');
 const savedQuestionsRoutes = require('./routes/savedQuestions');
 const announcementsRoutes = require('./routes/announcements');
 const supportTicketsRoutes = require('./routes/supportTickets');
@@ -104,6 +105,7 @@ function createApp(customDb = null) {
   app.use('/api/v1/assignments', assignmentRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
   app.use('/api/v1/challenges', challengeRoutes);
+  app.use('/api/v1/requests', requestRoutes);
   app.use('/api/v1/saved-questions', savedQuestionsRoutes);
   app.use('/api/v1/announcements', announcementsRoutes);
   app.use('/api/v1/support-tickets', supportTicketsRoutes);

@@ -90,10 +90,12 @@ async function seedDemoAccounts(customDb = null) {
       id: 'qubeix-hod-uuid',
       email: 'hod@qubeix.com',
       name: 'Dr. Elena Vance (HOD)',
-      role: 'HOD',
+      role: 'TEACHER',
+      is_hod: 1,
+      hod_department_id: 'demo-dept-tqm',
       account_type: 'INSTITUTIONAL',
       organization_id: 'demo-org-uuid',
-      permissions: ['enrollment:approve', 'analytics:org_view']
+      permissions: ['enrollment:approve', 'analytics:org_view', 'analytics:dept_view', 'oversight:view']
     },
     {
       id: 'qubeix-support-uuid',
@@ -144,15 +146,15 @@ async function seedDemoAccounts(customDb = null) {
     );
     if (!existing) {
       await dbRun(
-        `INSERT INTO users (id, email, password_hash, name, role, account_type, permissions, is_verified, approval_status, organization_id) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'APPROVED', ?)`,
-        [acc.id, acc.email, passwordHash, acc.name, acc.role, accType, permsJson, orgId],
+        `INSERT INTO users (id, email, password_hash, name, role, account_type, permissions, is_verified, approval_status, organization_id, is_hod, hod_department_id) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'APPROVED', ?, ?, ?)`,
+        [acc.id, acc.email, passwordHash, acc.name, acc.role, accType, permsJson, orgId, acc.is_hod ? 1 : 0, acc.hod_department_id || null],
         db
       );
       console.log(`[Seeds] Created Qubeix account: ${acc.email} (${accType}:${acc.role})`);
     } else {
       await dbRun(
-        `UPDATE users SET name = ?, role = ?, account_type = ?, permissions = ?, is_verified = 1, approval_status = 'APPROVED', organization_id = ? WHERE id = ?`,
-        [acc.name, acc.role, accType, permsJson, orgId, existing.id],
+        `UPDATE users SET name = ?, role = ?, account_type = ?, permissions = ?, is_verified = 1, approval_status = 'APPROVED', organization_id = ?, is_hod = ?, hod_department_id = ? WHERE id = ?`,
+        [acc.name, acc.role, accType, permsJson, orgId, acc.is_hod ? 1 : 0, acc.hod_department_id || null, existing.id],
         db
       );
     }
