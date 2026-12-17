@@ -1,6 +1,7 @@
 const express = require('express');
+const crypto = require('crypto');
 const { dbGet, dbAll, dbRun } = require('../database');
-const { authenticateToken, requireRole, requirePermission } = require('../middleware/auth');
+const { authenticateToken, requireRole, requirePermission, signAccessToken } = require('../middleware/auth');
 const { liveSessionManager } = require('../services/liveSessionManager');
 
 const router = express.Router();
@@ -106,6 +107,96 @@ router.get('/history/my', authenticateToken, async (req, res, next) => {
 });
 
 // -------------------------------------------------------------
+// 2c. POST /api/v1/live-sessions/guest-join - Join live multiplayer without login
+// -------------------------------------------------------------
+router.post('/guest-join', async (req, res, next) => {
+  try {
+    const { joinCode: rawCode, displayName: rawName } = req.body || {};
+    const joinCode = String(rawCode || '').trim().toUpperCase();
+    const displayName = String(rawName || '').trim();
+
+    if (!joinCode || !displayName) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'ERR_VALIDATION', message: 'Session PIN and Display Name are required.' }
+      });
+    }
+
+    const session = liveSessionManager.getSessionByPIN(joinCode);
+    const dbSession = await dbGet(
+      `SELECT s.*, q.title as quiz_title, q.category as quiz_category, u.name as host_name
+       FROM quiz_sessions s
+       JOIN quizzes q ON s.quiz_id = q.id
+       JOIN users u ON s.host_id = u.id
+       WHERE UPPER(s.join_code) = ?`,
+      [joinCode]
+    );
+
+    if (!session && !dbSession) {
+      return res.status(404).json({
+        success: false,
+        error: { code: 'ERR_SESSION_NOT_FOUND', message: 'No live session found with this PIN.' }
+      });
+    }
+
+    const effectiveStatus = session ? session.status : dbSession.status;
+    if (['COMPLETED', 'CANCELLED'].includes(effectiveStatus)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'ERR_SESSION_ENDED', message: `This session has already ${effectiveStatus.toLowerCase()}.` }
+      });
+    }
+
+    let sessSettings = {};
+    try {
+      sessSettings = session?.settings || JSON.parse(dbSession?.settings || '{}');
+    } catch {}
+    if (sessSettings.allowGuests === false) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_GUEST_DISABLED', message: 'This live session requires an authenticated student account.' }
+      });
+    }
+
+    const guestId = `guest-${crypto.randomUUID()}`;
+    await dbRun(
+      `INSERT INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status)
+       VALUES (?, ?, 'GUEST_NO_LOGIN', ?, 'STUDENT', 'INDIVIDUAL', 1, 'APPROVED')`,
+      [guestId, `${guestId}@guest.qubeix.local`, displayName.slice(0, 60)]
+    );
+
+    const guestToken = signAccessToken({
+      id: guestId,
+      email: `${guestId}@guest.qubeix.local`,
+      name: displayName.slice(0, 60),
+      role: 'STUDENT',
+      workspaceType: 'INDIVIDUAL',
+      isGuest: true
+    });
+
+    res.status(201).json({
+      success: true,
+      data: {
+        accessToken: guestToken,
+        user: { id: guestId, name: displayName.slice(0, 60), role: 'STUDENT', isGuest: true },
+        session: {
+          sessionId: session ? session.id : dbSession.id,
+          joinCode,
+          quizTitle: session ? session.quizTitle : dbSession.quiz_title,
+          quizCategory: session ? session.quizCategory : dbSession.quiz_category,
+          hostName: session ? session.hostName : dbSession.host_name,
+          status: effectiveStatus,
+          totalQuestions: session ? session.totalQuestions : dbSession.total_questions,
+          participantsCount: session ? session.participants.size : 0
+        }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
 // 3. GET /api/v1/live-sessions/code/:joinCode - Validate PIN & Preview
 // -------------------------------------------------------------
 router.get('/code/:joinCode', authenticateToken, async (req, res, next) => {
@@ -138,9 +229,9 @@ router.get('/code/:joinCode', authenticateToken, async (req, res, next) => {
       }
     }
 
-    // Enforce organization isolation for joining students
+    // Enforce organization isolation for joining students (skip for guest multiplayer)
     const callerRole = (req.user.role || '').toUpperCase();
-    if ((callerRole === 'STUDENT' || callerRole === 'LEARNER') && dbSession?.host_org_id) {
+    if (!req.user.isGuest && (callerRole === 'STUDENT' || callerRole === 'LEARNER') && dbSession?.host_org_id) {
       const student = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
       if (student?.organization_id && student.organization_id !== dbSession.host_org_id) {
         return res.status(403).json({

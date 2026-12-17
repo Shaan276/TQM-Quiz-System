@@ -160,6 +160,14 @@ export default function LandingView({ setActiveRoute }) {
                   Sign In to Qubeix
                 </button>
 
+                <button
+                  onClick={() => setActiveRoute('live-session')}
+                  className="text-xs py-3 px-5 rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 hover:bg-[#10B981]/25 text-[#34D399] hover:text-white transition-all font-bold flex items-center gap-2 shadow-sm"
+                >
+                  <Radio size={15} />
+                  <span>Join Live Quiz (No Login)</span>
+                </button>
+
                 {/* Request College to Register CTA */}
                 <button
                   onClick={() => setShowRequestModal(true)}

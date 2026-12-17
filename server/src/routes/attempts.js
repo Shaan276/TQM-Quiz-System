@@ -1268,7 +1268,12 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
       const hasAnswer = rawUserAns !== undefined && rawUserAns !== null && String(rawUserAns).trim() !== '';
 
       const evalResult = evaluateQuestionAnswer(q, rawUserAns);
-      const isOpenDescriptive = q.question_type === 'SHORT_ANSWER' && (!q.answers || q.answers.length === 0);
+      let qSettingsObj = {};
+      try {
+        qSettingsObj = typeof q.settings === 'string' ? JSON.parse(q.settings || '{}') : (q.settings || {});
+      } catch {}
+      const saMode = (qSettingsObj.short_answer_mode || '').toUpperCase();
+      const isOpenDescriptive = q.question_type === 'SHORT_ANSWER' && (saMode === 'MANUAL' || !q.answers || q.answers.length === 0);
       const isPendingReview = isOpenDescriptive && hasAnswer;
 
       const isCorrect = isPendingReview ? 0 : evalResult.isCorrect;

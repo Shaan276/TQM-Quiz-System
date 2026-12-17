@@ -205,9 +205,34 @@ function evaluateQuestionAnswer(q, rawUserAns) {
       const answerSpec = (q.answers && q.answers[0]) || {};
       const expected = (answerSpec.expected_answer || '').trim();
       const isCaseSensitive = answerSpec.is_case_sensitive === 1;
-      const acceptedVariants = expected.split('|').map(s => s.trim());
-
+      let qSettings = {};
+      try {
+        qSettings = typeof q.settings === 'string' ? JSON.parse(q.settings || '{}') : (q.settings || {});
+      } catch {}
+      const saMode = (qSettings.short_answer_mode || 'VARIANTS').toUpperCase();
       const userNorm = normalizeText(ansStr);
+
+      if (!expected || saMode === 'MANUAL') {
+        isCorrect = 0;
+        earnedScore = 0;
+        notes = 'Pending manual examiner evaluation';
+        break;
+      }
+
+      if (saMode === 'KEYWORDS') {
+        const keywords = expected.split(/[|,]/).map(s => normalizeText(s)).filter(Boolean);
+        const hay = isCaseSensitive ? userNorm : userNorm.toLowerCase();
+        const allFound = keywords.length > 0 && keywords.every(kw =>
+          hay.includes(isCaseSensitive ? kw : kw.toLowerCase())
+        );
+        if (allFound) {
+          isCorrect = 1;
+          earnedScore = qMarks;
+        }
+        break;
+      }
+
+      const acceptedVariants = saMode === 'EXACT' ? [expected] : expected.split('|').map(s => s.trim());
       const matched = acceptedVariants.some(variant => {
         const varNorm = normalizeText(variant);
         return isCaseSensitive

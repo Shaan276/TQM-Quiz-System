@@ -398,6 +398,9 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
 
     const wsScope = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase() === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'INSTITUTIONAL';
     const orgScopeId = wsScope === 'INDIVIDUAL' ? null : (req.user.organizationId || null);
+    const validDeliveryModes = ['ASSESSMENT', 'TIMED_SELF_PACED', 'TIMED_TEACHER_PACED'];
+    const rawDeliveryMode = String(req.body.delivery_mode || req.body.deliveryMode || 'ASSESSMENT').toUpperCase();
+    const effectiveDeliveryMode = validDeliveryModes.includes(rawDeliveryMode) ? rawDeliveryMode : 'ASSESSMENT';
 
     await dbRun(
       `INSERT INTO quizzes (
@@ -405,8 +408,8 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
         status, visibility, time_limit_sec, passing_percentage, show_explanations,
         shuffle_questions, shuffle_options, negative_marking, negative_marks_ratio,
         allow_flagging, allow_backtrack, show_correct_answers, max_attempts,
-        start_at, end_at, late_due_date, attempt_cooldown_sec, score_policy, result_visibility, question_pool_rules
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        start_at, end_at, late_due_date, attempt_cooldown_sec, score_policy, result_visibility, question_pool_rules, delivery_mode
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         quizId,
         userId,
@@ -435,7 +438,8 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
         effectiveCooldown,
         effectiveScorePolicy,
         effectiveResultVis,
-        effectivePoolJson
+        effectivePoolJson,
+        effectiveDeliveryMode
       ]
     );
 
@@ -454,12 +458,12 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
         await dbRun(
           `INSERT INTO questions (
             id, quiz_id, question_text, question_type, marks,
-            time_limit_sec, explanation, sort_order, settings, question_code,
+            time_limit_sec, explanation, sort_order, media_url, settings, question_code,
             allow_shuffle, shuffle_options_override, topic
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             qId, quizId, q.question_text || 'Untitled Question',
-            qType, qMarks, qTime, qExplanation, i, qSettings, qCode,
+            qType, qMarks, qTime, qExplanation, i, q.media_url || null, qSettings, qCode,
             q.allow_shuffle !== undefined ? (q.allow_shuffle ? 1 : 0) : 1,
             q.shuffle_options_override !== undefined && q.shuffle_options_override !== null ? (q.shuffle_options_override ? 1 : 0) : null,
             q.topic || null
@@ -759,6 +763,12 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
       ? (rawPool ? (typeof rawPool === 'string' ? rawPool : JSON.stringify(rawPool)) : null)
       : existing.question_pool_rules;
 
+    const validDeliveryModes = ['ASSESSMENT', 'TIMED_SELF_PACED', 'TIMED_TEACHER_PACED'];
+    const rawUpdMode = req.body.delivery_mode !== undefined ? req.body.delivery_mode : req.body.deliveryMode;
+    const updatedDeliveryMode = rawUpdMode && validDeliveryModes.includes(String(rawUpdMode).toUpperCase())
+      ? String(rawUpdMode).toUpperCase()
+      : (existing.delivery_mode || 'ASSESSMENT');
+
     await dbRun(
       `UPDATE quizzes SET 
         title = ?, description = ?, category = ?, difficulty = ?, tags = ?,
@@ -767,7 +777,7 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
         negative_marks_ratio = ?, show_explanations = ?, max_attempts = ?,
         allow_flagging = ?, allow_backtrack = ?, show_correct_answers = ?,
         start_at = ?, end_at = ?, late_due_date = ?, attempt_cooldown_sec = ?,
-        score_policy = ?, result_visibility = ?, question_pool_rules = ?,
+        score_policy = ?, result_visibility = ?, question_pool_rules = ?, delivery_mode = ?,
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
@@ -776,7 +786,7 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
         updatedNeg, updatedNegRatio, updatedExp, updatedAttempts,
         updatedFlag, updatedBacktrack, updatedShowAnswers,
         updatedStartAt, updatedEndAt, updatedLateDue, updatedCooldown,
-        updatedScorePolicy, updatedResultVis, updatedPoolJson, id
+        updatedScorePolicy, updatedResultVis, updatedPoolJson, updatedDeliveryMode, id
       ]
     );
 
@@ -800,12 +810,12 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
         await dbRun(
           `INSERT INTO questions (
             id, quiz_id, question_text, question_type, marks,
-            time_limit_sec, explanation, sort_order, settings, question_code,
+            time_limit_sec, explanation, sort_order, media_url, settings, question_code,
             allow_shuffle, shuffle_options_override, topic
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             qId, id, q.question_text || 'Untitled Question',
-            qType, qMarks, qTime, qExplanation, i, qSettings, qCode,
+            qType, qMarks, qTime, qExplanation, i, q.media_url || null, qSettings, qCode,
             q.allow_shuffle !== undefined ? (q.allow_shuffle ? 1 : 0) : 1,
             q.shuffle_options_override !== undefined && q.shuffle_options_override !== null ? (q.shuffle_options_override ? 1 : 0) : null,
             q.topic || null
@@ -1282,7 +1292,7 @@ router.get('/:id/preview', authenticateToken, async (req, res, next) => {
     }
 
     const questions = await dbAll(
-      `SELECT id, question_text, question_type, marks, time_limit_sec, explanation, sort_order, settings 
+      `SELECT id, question_text, question_type, marks, time_limit_sec, explanation, sort_order, media_url, settings 
        FROM questions 
        WHERE quiz_id = ? 
        ORDER BY sort_order ASC`,

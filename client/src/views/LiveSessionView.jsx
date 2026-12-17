@@ -20,6 +20,8 @@ import {
 export default function LiveSessionView({ initialPin = '', onBack }) {
   const { accessToken, user } = useAuth();
   const [pin, setPin] = useState(initialPin || '');
+  const [guestName, setGuestName] = useState('');
+  const [guestToken, setGuestToken] = useState('');
   const [joined, setJoined] = useState(false);
   const [sessionMeta, setSessionMeta] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState('DISCONNECTED'); // CONNECTING | CONNECTED | DISCONNECTED
@@ -121,23 +123,48 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
   }, [status, sessionMeta, joined]);
 
   // Initialize or handle joining
-  const handleConnectAndJoin = (pinToUse) => {
-    const code = (pinToUse || pin).trim();
+  const handleConnectAndJoin = async (pinToUse) => {
+    const code = (pinToUse || pin).trim().toUpperCase();
     if (!code || code.length < 4) {
       setErrorMessage('Please enter a valid session PIN');
       return;
     }
     setErrorMessage('');
 
+    let activeToken = accessToken || guestToken;
+    if (!activeToken) {
+      if (!guestName.trim()) {
+        setErrorMessage('Please enter your display name to join without logging in');
+        return;
+      }
+      try {
+        const res = await fetch('/api/v1/live-sessions/guest-join', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ joinCode: code, displayName: guestName.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          setErrorMessage(data.error?.message || 'Unable to join live session as guest');
+          return;
+        }
+        activeToken = data.data.accessToken;
+        setGuestToken(activeToken);
+      } catch {
+        setErrorMessage('Network error while joining live session');
+        return;
+      }
+    }
+
     const envWs = import.meta.env.VITE_WS_URL;
     let wsUrl;
     if (envWs) {
       const cleanWs = envWs.replace(/^http:/, 'ws:').replace(/^https:/, 'wss:').replace(/\/$/, '');
-      wsUrl = `${cleanWs}/ws/live?token=${encodeURIComponent(accessToken)}`;
+      wsUrl = `${cleanWs}/ws/live?token=${encodeURIComponent(activeToken)}`;
     } else {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const host = window.location.port === '3000' ? `${window.location.hostname}:5000` : window.location.host;
-      wsUrl = `${protocol}//${host}/ws/live?token=${encodeURIComponent(accessToken)}`;
+      wsUrl = `${protocol}//${host}/ws/live?token=${encodeURIComponent(activeToken)}`;
     }
 
     if (wsRef.current && wsRef.current.readyState === 1) {
@@ -152,7 +179,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
       setConnectionStatus('CONNECTED');
       ws.send(JSON.stringify({
         event: 'join_session',
-        payload: { joinCode: code, token: accessToken }
+        payload: { joinCode: code, token: activeToken }
       }));
     };
 
@@ -404,6 +431,22 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
           </div>
 
           <form onSubmit={(e) => { e.preventDefault(); handleConnectAndJoin(pin); }} className="max-w-md mx-auto space-y-4">
+            {!accessToken && (
+              <div className="text-left">
+                <label className="block text-[11px] font-bold uppercase text-[#94A3B8] mb-1">
+                  Your Display Name (Guest Mode — No Login Required)
+                </label>
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  placeholder="e.g. Alex Rivera"
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#0B111D] border border-[#2D436B] focus:border-[#38BDF8] text-white text-sm font-semibold outline-none placeholder:text-[#64748B]/60"
+                  required
+                />
+              </div>
+            )}
             <input
               type="text"
               maxLength={12}
@@ -487,10 +530,15 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
             </div>
           </div>
 
-          {/* Question Text */}
+          {/* Question Text & Optional Image */}
           <h3 className="text-lg md:text-xl font-bold text-white leading-relaxed">
             {question.question_text}
           </h3>
+          {question.media_url && (
+            <div className="rounded-xl overflow-hidden border border-[#1E2D4A] bg-[#080D14] max-w-xl">
+              <img src={question.media_url} alt="Question visual" className="max-h-72 w-full object-contain" />
+            </div>
+          )}
 
           {/* Interactive Answer Input based on Question Type */}
           {question.question_type === 'MCQ_SINGLE' && (

@@ -186,7 +186,7 @@ export default function App() {
   // CRITICAL: Wait until AuthContext finishes loading on refresh before evaluating
   useEffect(() => {
     if (loading) return;
-    if (!user && !['landing', 'login', 'register', 'forgot-password', 'reset-password', 'verify-email'].includes(activeRoute)) {
+    if (!user && !['landing', 'login', 'register', 'forgot-password', 'reset-password', 'verify-email', 'live-session'].includes(activeRoute)) {
       setActiveRoute('landing');
     }
   }, [user, loading, activeRoute, setActiveRoute]);

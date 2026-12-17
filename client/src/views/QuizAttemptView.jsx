@@ -735,11 +735,16 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
               </div>
             </div>
 
-            {/* Question Text + Read Aloud & Confidence */}
+            {/* Question Text + Optional Image + Read Aloud & Confidence */}
             <div className="space-y-3">
               <div className="text-base md:text-lg font-medium text-white leading-relaxed">
                 {currentQ.question_text}
               </div>
+              {currentQ.media_url && (
+                <div className="rounded-xl overflow-hidden border border-[#1E2D4A] bg-[#080D14] max-w-xl">
+                  <img src={currentQ.media_url} alt="Question visual" className="max-h-72 w-full object-contain" />
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 <button
                   type="button"

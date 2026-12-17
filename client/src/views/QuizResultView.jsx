@@ -375,6 +375,11 @@ export default function QuizResultView({ attemptId, onRetake, onReviewMistakes, 
                 <p className="text-sm font-medium text-white mt-3">
                   {q.question_text}
                 </p>
+                {q.media_url && (
+                  <div className="rounded-xl overflow-hidden border border-[#1E2D4A] bg-[#080D14] max-w-md mt-2">
+                    <img src={q.media_url} alt="Question visual" className="max-h-52 w-full object-contain" />
+                  </div>
+                )}
 
                 {/* Options display if MCQ */}
                 {q.options && q.options.length > 0 && (

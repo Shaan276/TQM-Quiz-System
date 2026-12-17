@@ -1369,6 +1369,20 @@ const MIGRATIONS = [
         );
       }
     }
+  },
+  {
+    version: 21,
+    name: '021_question_images_and_quiz_modes',
+    up: async (db) => {
+      const qbCols = (await dbAll('PRAGMA table_info(question_bank);', [], db)).map(c => c.name);
+      if (!qbCols.includes('media_url')) {
+        await dbRun('ALTER TABLE question_bank ADD COLUMN media_url TEXT NULL;', [], db);
+      }
+      const quizCols = (await dbAll('PRAGMA table_info(quizzes);', [], db)).map(c => c.name);
+      if (!quizCols.includes('delivery_mode')) {
+        await dbRun("ALTER TABLE quizzes ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'ASSESSMENT';", [], db);
+      }
+    }
   }
 ];
 

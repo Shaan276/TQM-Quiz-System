@@ -182,10 +182,15 @@ export default function QuizPreviewModal({ quizId, onClose }) {
                 <span className="px-2 py-0.5 rounded bg-[#132238] text-[#34D399] font-mono">{currentQ.marks} Pt</span>
               </div>
 
-              <div className="p-4 rounded-2xl bg-[#0E1626] border border-[#1F304E]">
+              <div className="p-4 rounded-2xl bg-[#0E1626] border border-[#1F304E] space-y-3">
                 <p className="text-base font-semibold text-white leading-relaxed">
                   {currentQ.question_text}
                 </p>
+                {currentQ.media_url && (
+                  <div className="rounded-xl overflow-hidden border border-[#1E2D4A] bg-[#080D14] max-w-xl">
+                    <img src={currentQ.media_url} alt="Question visual" className="max-h-64 w-full object-contain" />
+                  </div>
+                )}
               </div>
 
               {/* Input according to Question Type */}

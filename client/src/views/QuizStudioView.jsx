@@ -764,6 +764,52 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                 className="input-field text-xs py-2"
               />
             </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-[#94A3B8] mb-1.5">
+                Quiz Type &amp; Delivery Mode
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {[
+                  {
+                    key: 'ASSESSMENT',
+                    title: 'Formal Assessment',
+                    desc: 'Assigned exam with strict rules, attempt limits & grading queue'
+                  },
+                  {
+                    key: 'TIMED_SELF_PACED',
+                    title: 'Timed Quiz (Self-Paced)',
+                    desc: 'Students advance at their own pace with question/quiz timers'
+                  },
+                  {
+                    key: 'TIMED_TEACHER_PACED',
+                    title: 'Timed Quiz (Teacher-Paced Live)',
+                    desc: 'Questions advance only when the teacher moves to the next question'
+                  }
+                ].map(m => {
+                  const active = (quiz.delivery_mode || 'ASSESSMENT') === m.key;
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => {
+                        const updated = { ...quiz, delivery_mode: m.key };
+                        setQuiz(updated);
+                        triggerAutosave(updated, questions);
+                      }}
+                      className={`p-2.5 rounded-xl border text-left transition-all ${
+                        active
+                          ? 'bg-[#38BDF8]/15 border-[#38BDF8]/50 text-white'
+                          : 'bg-[#0B111D] border-[#1E2D4A] text-[#94A3B8] hover:border-[#38BDF8]/30'
+                      }`}
+                    >
+                      <span className="text-xs font-bold block">{m.title}</span>
+                      <span className="text-[10px] text-[#94A3B8] block mt-0.5 leading-snug">{m.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -1048,6 +1094,55 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                 />
               </div>
 
+              {/* Optional Question Image Upload / URL */}
+              <div className="p-2.5 rounded-xl bg-[#0B111D] border border-[#1E2D4A] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[#94A3B8]">Question Image (Optional)</span>
+                  <div className="flex items-center gap-2">
+                    <label className="px-2.5 py-1 rounded-lg bg-[#132238] hover:bg-[#1E2E4A] text-[#38BDF8] border border-[#2D436B] text-[11px] font-bold cursor-pointer">
+                      Upload Image
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          if (file.size > 1.5 * 1024 * 1024) {
+                            alert('Image must be under 1.5MB.');
+                            return;
+                          }
+                          const reader = new FileReader();
+                          reader.onload = () => handleUpdateQuestion(qIdx, { media_url: reader.result });
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+                    {q.media_url && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateQuestion(qIdx, { media_url: '' })}
+                        className="px-2 py-1 rounded-lg bg-[#F43F5E]/15 text-[#F43F5E] text-[11px] font-bold"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="url"
+                  value={q.media_url && !String(q.media_url).startsWith('data:') ? q.media_url : ''}
+                  onChange={(e) => handleUpdateQuestion(qIdx, { media_url: e.target.value })}
+                  placeholder="Or paste an image URL (https://...)"
+                  className="input-field text-[11px] py-1.5"
+                />
+                {q.media_url && (
+                  <div className="rounded-lg overflow-hidden border border-[#1E2D4A] bg-[#080D14] max-w-sm">
+                    <img src={q.media_url} alt={`Q${qIdx + 1} visual`} className="max-h-40 w-full object-contain" />
+                  </div>
+                )}
+              </div>
+
               {/* OPTIONS / ANSWER CHOICES AREA (Google Forms Style) */}
               <div className="space-y-3 pt-1">
                 
@@ -1142,18 +1237,48 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
 
                 {/* 3. Fill in Blank / Short Answer */}
                 {(q.question_type === 'FILL_BLANK' || q.question_type === 'SHORT_ANSWER') && (
-                  <div className="space-y-2 p-3 rounded-xl bg-[#121D32] border border-[#1F304E]">
-                    <label className="text-[11px] text-[#94A3B8] block">Accepted Correct Answer:</label>
-                    <input
-                      type="text"
-                      value={q.answers?.[0]?.expected_answer || ''}
-                      onChange={(e) => {
-                        const newAns = [{ ...(q.answers?.[0] || {}), expected_answer: e.target.value }];
-                        handleUpdateQuestion(qIdx, { answers: newAns });
-                      }}
-                      placeholder="e.g. Total Quality Management"
-                      className="input-field text-xs font-mono"
-                    />
+                  <div className="space-y-2.5 p-3 rounded-xl bg-[#121D32] border border-[#1F304E]">
+                    {q.question_type === 'SHORT_ANSWER' && (
+                      <div>
+                        <label className="text-[11px] text-[#94A3B8] block mb-1">Short Answer Grading Mode:</label>
+                        <select
+                          value={(q.settings?.short_answer_mode) || 'MANUAL'}
+                          onChange={(e) => {
+                            const nextSettings = { ...(q.settings || {}), short_answer_mode: e.target.value };
+                            handleUpdateQuestion(qIdx, { settings: nextSettings });
+                          }}
+                          className="input-field text-xs py-1.5"
+                        >
+                          <option value="MANUAL">Manual Teacher Review (Recommended for varied student phrasing)</option>
+                          <option value="VARIANTS">Accepted Variants (Separate multiple valid answers with | )</option>
+                          <option value="KEYWORDS">Required Keywords (All comma/pipe keywords must appear)</option>
+                          <option value="EXACT">Exact Match</option>
+                        </select>
+                      </div>
+                    )}
+                    <div>
+                      <label className="text-[11px] text-[#94A3B8] block mb-1">
+                        {q.question_type === 'SHORT_ANSWER' && (q.settings?.short_answer_mode || 'MANUAL') === 'MANUAL'
+                          ? 'Model / Reference Answer (Shown to teacher during manual grading):'
+                          : q.question_type === 'SHORT_ANSWER' && q.settings?.short_answer_mode === 'KEYWORDS'
+                          ? 'Required Keywords (e.g. Plan, Do, Check, Act):'
+                          : 'Accepted Correct Answer(s) (Use | for multiple variants):'}
+                      </label>
+                      <input
+                        type="text"
+                        value={q.answers?.[0]?.expected_answer || ''}
+                        onChange={(e) => {
+                          const newAns = [{ ...(q.answers?.[0] || {}), expected_answer: e.target.value }];
+                          handleUpdateQuestion(qIdx, { answers: newAns });
+                        }}
+                        placeholder={
+                          q.question_type === 'SHORT_ANSWER' && (q.settings?.short_answer_mode || 'MANUAL') === 'MANUAL'
+                            ? 'Optional reference answer for grading...'
+                            : 'e.g. PDCA | Plan Do Check Act'
+                        }
+                        className="input-field text-xs font-mono"
+                      />
+                    </div>
                   </div>
                 )}
 
