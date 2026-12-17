@@ -20,7 +20,7 @@ const router = express.Router();
 router.get('/profile', authenticateToken, async (req, res, next) => {
   try {
     const user = await dbGet(
-      `SELECT u.id, u.email, u.name, u.role, u.is_hod, u.hod_department_id, u.account_type, u.permissions, u.is_verified, u.approval_status,
+      `SELECT u.id, u.email, u.name, u.role, u.is_hod, u.hod_department_id, u.is_master_admin, u.account_type, u.permissions, u.is_verified, u.approval_status,
               u.organization_id, u.avatar_url, u.teacher_id, u.student_id,
               u.degree, u.stream, u.batch, u.admission_year, u.faculty_school, u.designation, u.department_id,
               u.created_at, u.updated_at,
@@ -87,6 +87,7 @@ router.get('/profile', authenticateToken, async (req, res, next) => {
           role: user.role,
           isHOD: user.is_hod === 1 || (user.role || '').toUpperCase() === 'HOD',
           hodDepartmentId: user.hod_department_id || user.department_id || null,
+          isMasterAdmin: user.is_master_admin === 1,
           workspaceType: (user.account_type || req.user.workspaceType || 'INSTITUTIONAL').toUpperCase(),
           accountType: (user.account_type || req.user.workspaceType || 'INSTITUTIONAL').toUpperCase(),
           permissions: getEffectivePermissions(user.role, user.permissions),
