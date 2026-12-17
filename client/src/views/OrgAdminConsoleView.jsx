@@ -26,16 +26,16 @@ import {
 
 function SubTabs({ tabs, active, onChange }) {
   return (
-    <div className="flex items-center gap-2 overflow-x-auto border-b border-[#1E304D] pb-3">
+    <div className="flex items-center gap-6 overflow-x-auto border-b border-[#1E304D]">
       {tabs.map((t) => (
         <button
           key={t.id}
           type="button"
           onClick={() => onChange(t.id)}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+          className={`py-2.5 border-b-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
             active === t.id
-              ? 'bg-[#064E3B] text-[#A7F3D0] border border-[#34D399]/40'
-              : 'bg-[#0B1628] text-[#CBD5E1] border border-[#1E304D] hover:bg-[#101E34]'
+              ? 'border-[#34D399] text-[#34D399]'
+              : 'border-transparent text-[#CBD5E1] hover:text-white'
           }`}
         >
           {t.label}
@@ -536,26 +536,27 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
 
           {dashboard && subTab === 'overview' && (
             <div className="space-y-5">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              <section aria-label="Key institutional metrics" className="bg-[#0B1628] border border-[#1E304D] rounded-lg grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y lg:divide-y-0 lg:divide-x divide-[#1E304D]">
                 {[
-                  { label: 'Total Students', value: dashboard.metrics.students, color: 'text-[#34D399]', go: 'oa-users' },
-                  { label: 'Total Teachers', value: dashboard.metrics.teachers, color: 'text-[#38BDF8]', go: 'oa-users' },
-                  { label: 'Departments', value: dashboard.metrics.departments, color: 'text-[#2DD4BF]', go: 'oa-academics' },
-                  { label: 'Sections', value: dashboard.metrics.sections, color: 'text-[#FBBF24]', go: 'oa-academics' },
-                  { label: 'Active Assessments', value: dashboard.metrics.assessmentsActive, color: 'text-[#34D399]', go: 'oa-assessments' },
-                  { label: 'Pending Approvals', value: dashboard.metrics.pendingOnboarding, color: 'text-[#F87171]', go: 'oa-users' }
+                  { label: 'Total Students', value: dashboard.metrics.students, sub: `${dashboard.metrics.departments} departments`, color: 'text-white', go: 'oa-users' },
+                  { label: 'Total Teachers', value: dashboard.metrics.teachers, sub: `${dashboard.metrics.sections} sections`, color: 'text-white', go: 'oa-users' },
+                  { label: 'Active Assessments', value: dashboard.metrics.assessmentsActive, sub: 'Live now', color: 'text-[#34D399]', go: 'oa-assessments' },
+                  { label: 'Scheduled', value: dashboard.metrics.assessmentsScheduled, sub: `${dashboard.metrics.assessmentsDraft} drafts`, color: 'text-[#38BDF8]', go: 'oa-assessments' },
+                  { label: 'Completed', value: dashboard.metrics.assessmentsCompleted, sub: `${dashboard.metrics.assessmentsTotal} total`, color: 'text-white', go: 'oa-assessments' },
+                  { label: 'Pending Approvals', value: dashboard.metrics.pendingOnboarding, sub: `${dashboard.metrics.pendingInvites || 0} invites`, color: 'text-[#FBBF24]', go: 'oa-users' }
                 ].map((m) => (
                   <button
                     key={m.label}
                     type="button"
                     onClick={() => setActiveRoute?.(m.go)}
-                    className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4 text-left hover:border-[#34D399]/50 transition-colors"
+                    className="p-4 flex flex-col gap-1 text-left hover:bg-[#101E34] transition-colors"
                   >
-                    <p className="text-[11px] text-[#94A3B8]">{m.label}</p>
-                    <p className={`mt-1 text-2xl font-bold ${m.color}`}>{m.value}</p>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">{m.label}</span>
+                    <span className={`text-2xl font-bold tabular-nums ${m.color}`}>{m.value}</span>
+                    <span className="text-xs text-[#CBD5E1]">{m.sub}</span>
                   </button>
                 ))}
-              </div>
+              </section>
 
               <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4 flex flex-wrap gap-2">
                 <button type="button" onClick={() => setActiveRoute?.('oa-users')} className="rounded-lg bg-[#34D399] px-3.5 py-2 text-xs font-bold text-[#022C22]">Invite Student</button>
@@ -1277,6 +1278,31 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
           )}
         </div>
       )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav aria-label="Mobile Organizational Admin navigation" className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[#0B1628] border-t border-[#1E304D] grid grid-cols-5 z-30">
+        {[
+          { id: 'oa-dashboard', label: 'Dashboard', icon: Building2 },
+          { id: 'oa-assessments', label: 'Assessments', icon: ClipboardCheck },
+          { id: 'oa-calendar', label: 'Calendar', icon: CalendarIcon },
+          { id: 'oa-users', label: 'Users', icon: Users },
+          { id: 'oa-settings', label: 'Settings', icon: Settings }
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = route === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveRoute?.(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${active ? 'text-[#34D399]' : 'text-[#CBD5E1]'}`}
+            >
+              <Icon className="h-5 w-5" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }
