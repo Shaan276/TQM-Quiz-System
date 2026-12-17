@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from './context/AuthContext';
-import { User, Key, LogOut, ChevronDown } from 'lucide-react';
+import { User, Key, LogOut, ChevronDown, Command } from 'lucide-react';
 import Sidebar from './components/Sidebar';
+import QuickNavPalette from './components/QuickNavPalette';
 import NotificationBell from './components/NotificationBell';
 import ErrorBoundary from './components/ErrorBoundary';
 import LandingView from './views/LandingView';
@@ -33,6 +34,7 @@ import LiveSessionView from './views/LiveSessionView';
 export default function App() {
   const { user, loading, logout, workspaces, switchWorkspace } = useAuth();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [quickNavOpen, setQuickNavOpen] = useState(false);
   const [profileSection, setProfileSection] = useState('identity');
   const profileMenuRef = useRef(null);
   const [activeStudioQuizId, setActiveStudioQuizId] = useState(() => sessionStorage.getItem('quiz_active_studio_id') || null);
@@ -334,7 +336,22 @@ export default function App() {
               <span>/</span>
               <span className="text-white capitalize">{activeRoute.replace(/-/g, ' ')}</span>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-3 sm:gap-4">
+              {activeRoute !== 'quiz-attempt' && (
+                <button
+                  type="button"
+                  onClick={() => setQuickNavOpen(true)}
+                  className="hidden sm:flex items-center gap-2 py-1.5 px-3 rounded-xl bg-[#0D1524] border border-[#1F304E] hover:border-[#34D399]/50 text-xs text-[#94A3B8] hover:text-white transition-all"
+                  title="Quick Navigation (Ctrl+K or Alt+1..9)"
+                >
+                  <Command size={13} className="text-[#34D399]" />
+                  <span>Quick Jump</span>
+                  <kbd className="px-1.5 py-0.5 rounded bg-[#080D14] border border-[#1F304E] text-[10px] font-mono text-[#CBD5E1]">
+                    Ctrl+K
+                  </kbd>
+                </button>
+              )}
+
               {/* Notification Bell positioned in top right */}
               <NotificationBell setActiveRoute={setActiveRoute} />
               
@@ -590,6 +607,15 @@ export default function App() {
         </ErrorBoundary>
       </main>
       </div>
+
+      {/* Global Quick Navigation Command Palette (Ctrl+K / Alt+1..9) */}
+      <QuickNavPalette
+        user={user}
+        activeRoute={activeRoute}
+        setActiveRoute={setActiveRoute}
+        isOpen={quickNavOpen}
+        setIsOpen={setQuickNavOpen}
+      />
 
       {/* Global Interactive Quiz Preview Modal */}
       {previewQuizId && (
