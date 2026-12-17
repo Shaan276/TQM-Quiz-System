@@ -18,7 +18,8 @@ import {
   ShieldAlert,
   FileEdit,
   Send,
-  X
+  X,
+  Users
 } from 'lucide-react';
 
 const ROLE_CONFIGS = {
@@ -133,6 +134,46 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
   const [appealPassword, setAppealPassword] = useState('');
   const [appealLoading, setAppealLoading] = useState(false);
   const [appealError, setAppealError] = useState('');
+
+  // All Seeded Accounts & IDs Modal
+  const [showAllAccountsModal, setShowAllAccountsModal] = useState(false);
+  const [accountGroupFilter, setAccountGroupFilter] = useState('ALL');
+
+  const ALL_DEMO_ACCOUNTS = [
+    // Qubeix Default (Apex Institute)
+    { group: 'Qubeix Default', name: 'Student 1 (Alex)', role: 'STUDENT', email: 'student1@qubeix.com', idLabel: 'STU-DEFAULT-1', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    { group: 'Qubeix Default', name: 'Teacher 1 (Prof. Sarah)', role: 'TEACHER', email: 'teacher1@qubeix.com', idLabel: 'TCH-DEFAULT-1', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'Qubeix Default', name: 'Master Super Admin', role: 'SUPER_ADMIN', email: 'admin@qubeix.com', idLabel: 'SA-MASTER-01', mode: 'PLATFORM_ADMIN', route: 'sa-dashboard' },
+    { group: 'Qubeix Default', name: 'Apex Org Admin', role: 'ORG_ADMIN', email: 'orgadmin@qubeix.com', idLabel: 'OA-APEX-01', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
+    { group: 'Qubeix Default', name: 'HOD / Coordinator', role: 'HOD', email: 'hod@qubeix.com', idLabel: 'HOD-APEX-01', mode: 'INSTITUTIONAL', route: 'hod-dashboard' },
+    { group: 'Qubeix Default', name: 'Support Agent', role: 'SUPPORT', email: 'support@qubeix.com', idLabel: 'SUP-01', mode: 'INSTITUTIONAL', route: 'support-dashboard' },
+    // Amrapali University
+    { group: 'Amrapali University', name: 'Dr. Rakesh Joshi', role: 'ORG_ADMIN', email: 'orgadmin@amrapali.ac.in', idLabel: 'usr-amrapali-admin', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
+    { group: 'Amrapali University', name: 'Prof. Neha Bisht', role: 'TEACHER', email: 'teacher@amrapali.ac.in', idLabel: 'usr-amrapali-teacher', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'Amrapali University', name: 'Dr. Hemant Joshi', role: 'TEACHER', email: 'hod.cse@amrapali.ac.in', idLabel: 'EMP-AMRU-101', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'Amrapali University', name: 'Aarav Pant', role: 'STUDENT', email: 'student@amrapali.ac.in', idLabel: 'AMRU-2026-014', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    { group: 'Amrapali University', name: 'Kunal Bisht', role: 'STUDENT', email: 'kunal.bisht@amrapali.ac.in', idLabel: 'AMRU-2026-101', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    // IIT Delhi
+    { group: 'IIT Delhi', name: 'Prof. Vikramaditya Rao', role: 'ORG_ADMIN', email: 'orgadmin@iitd.ac.in', idLabel: 'usr-iitd-admin', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
+    { group: 'IIT Delhi', name: 'Prof. Ananya Sharma', role: 'TEACHER', email: 'teacher@iitd.ac.in', idLabel: 'usr-iitd-teacher', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'IIT Delhi', name: 'Prof. Subhashis Banerjee', role: 'TEACHER', email: 'hod.cse@iitd.ac.in', idLabel: 'FAC-IITD-201', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'IIT Delhi', name: 'Kabir Verma', role: 'STUDENT', email: 'student@iitd.ac.in', idLabel: '2026CS10421', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    { group: 'IIT Delhi', name: 'Aarush Mehta', role: 'STUDENT', email: 'aarush.mehta@iitd.ac.in', idLabel: '2026CS10422', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    // MIET Haldwani
+    { group: 'MIET Haldwani', name: 'Dr. Manoj Tiwari', role: 'ORG_ADMIN', email: 'orgadmin@mietkumaon.ac.in', idLabel: 'usr-miet-admin', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
+    { group: 'MIET Haldwani', name: 'Prof. Priya Negi', role: 'TEACHER', email: 'teacher@mietkumaon.ac.in', idLabel: 'usr-miet-teacher', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'MIET Haldwani', name: 'Rohan Mehra', role: 'STUDENT', email: 'student@mietkumaon.ac.in', idLabel: 'MIET-2026-088', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    { group: 'MIET Haldwani', name: 'Aditya Karki', role: 'STUDENT', email: 'aditya.karki@mietkumaon.ac.in', idLabel: 'MIET-2026-089', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    // MBPG Haldwani
+    { group: 'MBPG Haldwani', name: 'Dr. Suresh Chandra', role: 'ORG_ADMIN', email: 'orgadmin@mbpg.ac.in', idLabel: 'usr-mbpg-admin', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
+    { group: 'MBPG Haldwani', name: 'Prof. Kavita Rawat', role: 'TEACHER', email: 'teacher@mbpg.ac.in', idLabel: 'usr-mbpg-teacher', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'MBPG Haldwani', name: 'Diya Kandpal', role: 'STUDENT', email: 'student@mbpg.ac.in', idLabel: 'MBPG-2026-205', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    { group: 'MBPG Haldwani', name: 'Bhavna Lohani', role: 'STUDENT', email: 'bhavna.lohani@mbpg.ac.in', idLabel: 'MBPG-2026-206', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
+    // Individual Workspace
+    { group: 'Individual', name: 'Individual Creator', role: 'INDIVIDUAL', email: 'individual@qubeix.com', idLabel: 'IND-DEFAULT-01', mode: 'INDIVIDUAL', route: 'creator-dashboard' },
+    { group: 'Individual', name: 'Priya Malhotra', role: 'INDIVIDUAL', email: 'priya.ind@qubeix.com', idLabel: 'usr-mass-ind-1', mode: 'INDIVIDUAL', route: 'creator-dashboard' },
+    { group: 'Individual', name: 'Rohan Deshmukh', role: 'INDIVIDUAL', email: 'rohan.ind@qubeix.com', idLabel: 'usr-mass-ind-2', mode: 'INDIVIDUAL', route: 'creator-dashboard' }
+  ];
 
   // Switch active role tab & preset credentials
   const handleSelectRoleTab = (roleKey) => {
@@ -848,6 +889,28 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
                     );
                   })}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAllAccountsModal(true)}
+                  className="w-full mt-2 py-2 px-3 rounded-xl border border-[#1E304D] bg-[#0B1628] hover:border-[#34D399]/60 text-xs font-bold text-[#34D399] flex items-center justify-center gap-2 transition-all"
+                >
+                  <Users size={14} />
+                  Browse All Seeded Usernames & IDs (1-Click Login)
+                </button>
+              </div>
+            )}
+
+            {isDevLoginsEnabled && loginMode === 'INDIVIDUAL' && (
+              <div className="pt-4 border-t border-[#1B2A44]">
+                <button
+                  type="button"
+                  onClick={() => { setAccountGroupFilter('Individual'); setShowAllAccountsModal(true); }}
+                  className="w-full py-2 px-3 rounded-xl border border-[#1E304D] bg-[#0B1628] hover:border-[#34D399]/60 text-xs font-bold text-[#34D399] flex items-center justify-center gap-2 transition-all"
+                >
+                  <Users size={14} />
+                  Browse All Seeded Usernames & IDs (1-Click Login)
+                </button>
               </div>
             )}
 
@@ -986,6 +1049,91 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* All Seeded Usernames & IDs Modal */}
+      {showAllAccountsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="relative w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl bg-[#0D1524] border border-[#1E304D] shadow-2xl overflow-hidden text-left">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#1E304D] bg-[#0B1628]">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Users size={16} className="text-[#34D399]" />
+                  Seeded Demo Accounts & Institutional IDs
+                </h3>
+                <p className="text-[11px] text-[#94A3B8] mt-0.5">
+                  All demo accounts share password <span className="font-mono text-[#34D399]">Password123!</span> — click Login to sign in immediately.
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowAllAccountsModal(false)} className="text-[#94A3B8] hover:text-white p-1">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="px-6 py-3 border-b border-[#1E304D] flex flex-wrap gap-1.5 bg-[#07101D]">
+              {['ALL', 'Qubeix Default', 'Amrapali University', 'IIT Delhi', 'MIET Haldwani', 'MBPG Haldwani', 'Individual'].map((grp) => (
+                <button
+                  key={grp}
+                  type="button"
+                  onClick={() => setAccountGroupFilter(grp)}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                    accountGroupFilter === grp
+                      ? 'bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/40'
+                      : 'bg-[#0B1628] text-[#94A3B8] border border-[#1E304D] hover:text-white'
+                  }`}
+                >
+                  {grp}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-2">
+              {ALL_DEMO_ACCOUNTS.filter(a => accountGroupFilter === 'ALL' || a.group === accountGroupFilter).map((acc) => (
+                <div key={acc.email} className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#0B1628] border border-[#1E304D] hover:border-[#34D399]/40">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-white">{acc.name}</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#182842] text-[#38BDF8]">{acc.role}</span>
+                      <span className="text-[10px] font-mono text-[#94A3B8]">{acc.group}</span>
+                    </div>
+                    <div className="text-[11px] text-[#CBD5E1] mt-1 flex flex-wrap gap-3 font-mono">
+                      <span>{acc.email}</span>
+                      <span className="text-[#64748B]">ID: {acc.idLabel}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginMode(acc.mode === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'INSTITUTIONAL');
+                        setEmail(acc.email);
+                        setPassword('Password123!');
+                        setShowAllAccountsModal(false);
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#101E34] border border-[#1E304D] text-[11px] font-bold text-[#CBD5E1] hover:text-white"
+                    >
+                      Fill
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={async () => {
+                        setShowAllAccountsModal(false);
+                        setLoginMode(acc.mode === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'INSTITUTIONAL');
+                        setEmail(acc.email);
+                        setPassword('Password123!');
+                        await executeLogin(acc.email, 'Password123!', acc.route, acc.mode);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#34D399] text-[#022C22] text-[11px] font-bold hover:bg-[#10B981] disabled:opacity-50"
+                    >
+                      1-Click Login
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

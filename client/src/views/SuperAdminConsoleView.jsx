@@ -602,12 +602,26 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                   <option value="SUSPENDED">Suspended</option>
                   <option value="LOCKED">Locked</option>
                 </select>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const d = await api('/seed-demo-data', { method: 'POST' });
+                      notify(`Populated massive demo dataset (${d.usersCount} total users).`);
+                      loadSection();
+                    } catch (e) { setErrMsg(e.message); }
+                  }}
+                  className="ml-auto px-3 py-1.5 rounded-lg bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] hover:bg-[#34D399]/25 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Database size={13} />
+                  Populate Demo Data
+                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#1E2D4A] text-[10px] uppercase text-[#64748B]">
-                      <th className="py-2 pr-3">User</th>
+                      <th className="py-2 pr-3">User & ID</th>
                       <th className="py-2 pr-3">Account Type</th>
                       <th className="py-2 pr-3">Role</th>
                       <th className="py-2 pr-3">Organization / Dept</th>
@@ -621,12 +635,23 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                         <td className="py-2.5 pr-3">
                           <div className="font-bold text-white">{u.name}</div>
                           <div className="text-[10px] text-[#64748B]">{u.email}</div>
+                          <div className="text-[10px] font-mono text-[#475569]">{u.id}</div>
                         </td>
                         <td className="py-2.5 pr-3 font-mono text-[11px]">{u.account_type || 'INSTITUTIONAL'}</td>
                         <td className="py-2.5 pr-3 font-bold text-[#38BDF8]">{u.role}{u.is_master_admin ? ' (MASTER)' : ''}</td>
                         <td className="py-2.5 pr-3 text-[#94A3B8]">{u.organization_name || 'Personal'} {u.department_name ? `• ${u.department_name}` : ''}</td>
                         <td className="py-2.5 pr-3 font-bold">{u.account_status || 'ACTIVE'}</td>
                         <td className="py-2.5 text-right space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              try { navigator.clipboard?.writeText(`${u.email} / Password123!`); } catch {}
+                              notify(`Credentials copied: ${u.email} / Password123!`);
+                            }}
+                            className="px-2 py-1 rounded bg-[#34D399]/15 text-[#34D399] text-[11px] font-bold"
+                          >
+                            Copy Login
+                          </button>
                           <button type="button" onClick={async () => { setUserDetail(await api(`/users/${u.id}`)); setUserDetailTab('overview'); }} className="px-2 py-1 rounded bg-[#132238] text-[#38BDF8] text-[11px] font-bold">Inspect</button>
                           {(u.account_status || 'ACTIVE') === 'ACTIVE' ? (
                             <button type="button" onClick={() => handleUserAction(u.id, 'SUSPEND')} className="px-2 py-1 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[11px] font-bold">Suspend</button>

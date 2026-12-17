@@ -692,6 +692,127 @@ async function seedDemoAccounts(customDb = null) {
       db
     );
   }
+
+  // 11. Massive Realistic Dataset (Additional Departments, Faculty, Students, Individual Users, Quizzes & Attempts)
+  const massiveMarker = await dbGet(`SELECT id FROM users WHERE id = 'usr-mass-amru-s1'`, [], db);
+  if (!massiveMarker) {
+    const extraUsers = [
+      // Amrapali University (Haldwani)
+      { id: 'usr-mass-amru-hod', email: 'hod.cse@amrapali.ac.in', name: 'Dr. Hemant Joshi', role: 'TEACHER', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'EMP-AMRU-101' },
+      { id: 'usr-mass-amru-t2', email: 'anita.rawat@amrapali.ac.in', name: 'Prof. Anita Rawat', role: 'TEACHER', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'EMP-AMRU-102' },
+      { id: 'usr-mass-amru-t3', email: 'deepak.bhatt@amrapali.ac.in', name: 'Prof. Deepak Bhatt', role: 'TEACHER', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'EMP-AMRU-103' },
+      { id: 'usr-mass-amru-s1', email: 'kunal.bisht@amrapali.ac.in', name: 'Kunal Bisht', role: 'STUDENT', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'AMRU-2026-101' },
+      { id: 'usr-mass-amru-s2', email: 'ishita.pandey@amrapali.ac.in', name: 'Ishita Pandey', role: 'STUDENT', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'AMRU-2026-102' },
+      { id: 'usr-mass-amru-s3', email: 'yash.upadhyay@amrapali.ac.in', name: 'Yash Upadhyay', role: 'STUDENT', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'AMRU-2026-103' },
+      { id: 'usr-mass-amru-s4', email: 'sakshi.negi@amrapali.ac.in', name: 'Sakshi Negi', role: 'STUDENT', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'AMRU-2026-104' },
+      { id: 'usr-mass-amru-s5', email: 'harsh.tiwari@amrapali.ac.in', name: 'Harsh Tiwari', role: 'STUDENT', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'AMRU-2026-105' },
+      { id: 'usr-mass-amru-s6', email: 'tanvi.melkani@amrapali.ac.in', name: 'Tanvi Melkani', role: 'STUDENT', orgId: 'org-amrapali-haldwani', deptId: 'dept-amrapali-cs', classId: 'cls-amrapali-btech', secId: 'sec-amrapali-a', ayId: 'ay-amrapali-2627', roll: 'AMRU-2026-106' },
+
+      // IIT Delhi
+      { id: 'usr-mass-iitd-hod', email: 'hod.cse@iitd.ac.in', name: 'Prof. Subhashis Banerjee', role: 'TEACHER', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: 'FAC-IITD-201' },
+      { id: 'usr-mass-iitd-t2', email: 'mausam.ai@iitd.ac.in', name: 'Prof. Mausam Kulkarni', role: 'TEACHER', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: 'FAC-IITD-202' },
+      { id: 'usr-mass-iitd-t3', email: 'srikanta.b@iitd.ac.in', name: 'Prof. Srikanta Bedathur', role: 'TEACHER', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: 'FAC-IITD-203' },
+      { id: 'usr-mass-iitd-s1', email: 'aarush.mehta@iitd.ac.in', name: 'Aarush Mehta', role: 'STUDENT', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: '2026CS10422' },
+      { id: 'usr-mass-iitd-s2', email: 'naina.kapoor@iitd.ac.in', name: 'Naina Kapoor', role: 'STUDENT', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: '2026CS10423' },
+      { id: 'usr-mass-iitd-s3', email: 'devansh.gupta@iitd.ac.in', name: 'Devansh Gupta', role: 'STUDENT', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: '2026CS10424' },
+      { id: 'usr-mass-iitd-s4', email: 'riya.bansal@iitd.ac.in', name: 'Riya Bansal', role: 'STUDENT', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: '2026CS10425' },
+      { id: 'usr-mass-iitd-s5', email: 'siddharth.jain@iitd.ac.in', name: 'Siddharth Jain', role: 'STUDENT', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: '2026CS10426' },
+      { id: 'usr-mass-iitd-s6', email: 'anya.singhania@iitd.ac.in', name: 'Anya Singhania', role: 'STUDENT', orgId: 'org-iit-delhi', deptId: 'dept-iitd-cse', classId: 'cls-iitd-btech', secId: 'sec-iitd-a', ayId: 'ay-iitd-2627', roll: '2026CS10427' },
+
+      // MIET Kumaon, Haldwani
+      { id: 'usr-mass-miet-t2', email: 'sanjay.pant@mietkumaon.ac.in', name: 'Prof. Sanjay Pant', role: 'TEACHER', orgId: 'org-miet-haldwani', deptId: 'dept-miet-cs', classId: 'cls-miet-bca', secId: 'sec-miet-a', ayId: 'ay-miet-2627', roll: 'EMP-MIET-301' },
+      { id: 'usr-mass-miet-t3', email: 'meenu.kapoor@mietkumaon.ac.in', name: 'Prof. Meenu Kapoor', role: 'TEACHER', orgId: 'org-miet-haldwani', deptId: 'dept-miet-cs', classId: 'cls-miet-bca', secId: 'sec-miet-a', ayId: 'ay-miet-2627', roll: 'EMP-MIET-302' },
+      { id: 'usr-mass-miet-s1', email: 'aditya.karki@mietkumaon.ac.in', name: 'Aditya Karki', role: 'STUDENT', orgId: 'org-miet-haldwani', deptId: 'dept-miet-cs', classId: 'cls-miet-bca', secId: 'sec-miet-a', ayId: 'ay-miet-2627', roll: 'MIET-2026-089' },
+      { id: 'usr-mass-miet-s2', email: 'pooja.bora@mietkumaon.ac.in', name: 'Pooja Bora', role: 'STUDENT', orgId: 'org-miet-haldwani', deptId: 'dept-miet-cs', classId: 'cls-miet-bca', secId: 'sec-miet-a', ayId: 'ay-miet-2627', roll: 'MIET-2026-090' },
+      { id: 'usr-mass-miet-s3', email: 'nitin.dhami@mietkumaon.ac.in', name: 'Nitin Dhami', role: 'STUDENT', orgId: 'org-miet-haldwani', deptId: 'dept-miet-cs', classId: 'cls-miet-bca', secId: 'sec-miet-a', ayId: 'ay-miet-2627', roll: 'MIET-2026-091' },
+      { id: 'usr-mass-miet-s4', email: 'simran.chauhan@mietkumaon.ac.in', name: 'Simran Chauhan', role: 'STUDENT', orgId: 'org-miet-haldwani', deptId: 'dept-miet-cs', classId: 'cls-miet-bca', secId: 'sec-miet-a', ayId: 'ay-miet-2627', roll: 'MIET-2026-092' },
+      { id: 'usr-mass-miet-s5', email: 'rahul.belwal@mietkumaon.ac.in', name: 'Rahul Belwal', role: 'STUDENT', orgId: 'org-miet-haldwani', deptId: 'dept-miet-cs', classId: 'cls-miet-bca', secId: 'sec-miet-a', ayId: 'ay-miet-2627', roll: 'MIET-2026-093' },
+
+      // MBPG College Haldwani
+      { id: 'usr-mass-mbpg-t2', email: 'pankaj.sah@mbpg.ac.in', name: 'Dr. Pankaj Sah', role: 'TEACHER', orgId: 'org-mbpg-haldwani', deptId: 'dept-mbpg-sci', classId: 'cls-mbpg-bsc', secId: 'sec-mbpg-a', ayId: 'ay-mbpg-2627', roll: 'EMP-MBPG-401' },
+      { id: 'usr-mass-mbpg-t3', email: 'sunita.upreti@mbpg.ac.in', name: 'Dr. Sunita Upreti', role: 'TEACHER', orgId: 'org-mbpg-haldwani', deptId: 'dept-mbpg-sci', classId: 'cls-mbpg-bsc', secId: 'sec-mbpg-a', ayId: 'ay-mbpg-2627', roll: 'EMP-MBPG-402' },
+      { id: 'usr-mass-mbpg-s1', email: 'bhavna.lohani@mbpg.ac.in', name: 'Bhavna Lohani', role: 'STUDENT', orgId: 'org-mbpg-haldwani', deptId: 'dept-mbpg-sci', classId: 'cls-mbpg-bsc', secId: 'sec-mbpg-a', ayId: 'ay-mbpg-2627', roll: 'MBPG-2026-206' },
+      { id: 'usr-mass-mbpg-s2', email: 'gaurav.pande@mbpg.ac.in', name: 'Gaurav Pande', role: 'STUDENT', orgId: 'org-mbpg-haldwani', deptId: 'dept-mbpg-sci', classId: 'cls-mbpg-bsc', secId: 'sec-mbpg-a', ayId: 'ay-mbpg-2627', roll: 'MBPG-2026-207' },
+      { id: 'usr-mass-mbpg-s3', email: 'nikita.joshi@mbpg.ac.in', name: 'Nikita Joshi', role: 'STUDENT', orgId: 'org-mbpg-haldwani', deptId: 'dept-mbpg-sci', classId: 'cls-mbpg-bsc', secId: 'sec-mbpg-a', ayId: 'ay-mbpg-2627', roll: 'MBPG-2026-208' },
+      { id: 'usr-mass-mbpg-s4', email: 'ankit.koranga@mbpg.ac.in', name: 'Ankit Koranga', role: 'STUDENT', orgId: 'org-mbpg-haldwani', deptId: 'dept-mbpg-sci', classId: 'cls-mbpg-bsc', secId: 'sec-mbpg-a', ayId: 'ay-mbpg-2627', roll: 'MBPG-2026-209' },
+      { id: 'usr-mass-mbpg-s5', email: 'kajal.arya@mbpg.ac.in', name: 'Kajal Arya', role: 'STUDENT', orgId: 'org-mbpg-haldwani', deptId: 'dept-mbpg-sci', classId: 'cls-mbpg-bsc', secId: 'sec-mbpg-a', ayId: 'ay-mbpg-2627', roll: 'MBPG-2026-210' }
+    ];
+
+    for (const u of extraUsers) {
+      await dbRun(
+        `INSERT OR IGNORE INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, organization_id, department_id, account_status)
+         VALUES (?, ?, ?, ?, ?, 'INSTITUTIONAL', 1, 'APPROVED', ?, ?, 'ACTIVE')`,
+        [u.id, u.email, passwordHash, u.name, u.role, u.orgId, u.deptId],
+        db
+      );
+      if (u.role === 'STUDENT') {
+        await dbRun(
+          `INSERT OR IGNORE INTO student_enrollments (id, user_id, organization_id, academic_year_id, department_id, class_id, section_id, roll_number, status, batch, admission_year)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', '2026-2030', 2026)`,
+          [`enr-${u.id}`, u.id, u.orgId, u.ayId, u.deptId, u.classId, u.secId, u.roll],
+          db
+        );
+      }
+    }
+
+    const individualUsers = [
+      { id: 'usr-mass-ind-1', email: 'priya.ind@qubeix.com', name: 'Priya Malhotra' },
+      { id: 'usr-mass-ind-2', email: 'rohan.ind@qubeix.com', name: 'Rohan Deshmukh' },
+      { id: 'usr-mass-ind-3', email: 'meera.ind@qubeix.com', name: 'Meera Nair' },
+      { id: 'usr-mass-ind-4', email: 'arjun.ind@qubeix.com', name: 'Arjun Sengupta' },
+      { id: 'usr-mass-ind-5', email: 'sneha.ind@qubeix.com', name: 'Sneha Kulkarni' }
+    ];
+    for (const iu of individualUsers) {
+      await dbRun(
+        `INSERT OR IGNORE INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, account_status)
+         VALUES (?, ?, ?, ?, 'TEACHER', 'INDIVIDUAL', 1, 'APPROVED', 'ACTIVE')`,
+        [iu.id, iu.email, passwordHash, iu.name],
+        db
+      );
+    }
+
+    // Seed additional institutional quizzes & attempts for rich analytics
+    const extraQuizzes = [
+      { id: 'quiz-mass-amru-1', title: 'Amrapali DSA & Algorithms Mid-Term', subject: 'Data Structures & Algorithms', orgId: 'org-amrapali-haldwani', creatorId: 'usr-amrapali-teacher', status: 'PUBLISHED', timeLimit: 1800, totalMarks: 20 },
+      { id: 'quiz-mass-iitd-1', title: 'IITD Machine Learning & Statistical Inference', subject: 'Machine Learning', orgId: 'org-iit-delhi', creatorId: 'usr-iitd-teacher', status: 'PUBLISHED', timeLimit: 2400, totalMarks: 30 },
+      { id: 'quiz-mass-miet-1', title: 'MIET Database Management Systems Lab Quiz', subject: 'DBMS', orgId: 'org-miet-haldwani', creatorId: 'usr-miet-teacher', status: 'PUBLISHED', timeLimit: 1200, totalMarks: 15 },
+      { id: 'quiz-mass-mbpg-1', title: 'MBPG Quantitative Aptitude & Research Methods', subject: 'Research Methodology', orgId: 'org-mbpg-haldwani', creatorId: 'usr-mbpg-teacher', status: 'PUBLISHED', timeLimit: 1500, totalMarks: 20 }
+    ];
+    for (const qz of extraQuizzes) {
+      await dbRun(
+        `INSERT OR IGNORE INTO quizzes (id, title, category, description, creator_id, organization_id, status, visibility, time_limit_sec, passing_percentage, version, published_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'PUBLIC', ?, 60, 1, 1)`,
+        [qz.id, qz.title, qz.subject, `${qz.subject} institutional assessment`, qz.creatorId, qz.orgId, qz.status, qz.timeLimit],
+        db
+      );
+      await dbRun(
+        `INSERT OR IGNORE INTO quiz_versions (id, quiz_id, version, title, snapshot_data, published_by)
+         VALUES (?, ?, 1, ?, '{"questions":[]}', ?)`,
+        [`qv-${qz.id}`, qz.id, qz.title, qz.creatorId],
+        db
+      );
+    }
+
+    const extraAttempts = [
+      { id: 'att-mass-1', quizId: 'quiz-mass-amru-1', userId: 'usr-amrapali-student', score: 17, max: 20, pct: 85.0 },
+      { id: 'att-mass-2', quizId: 'quiz-mass-amru-1', userId: 'usr-mass-amru-s1', score: 15, max: 20, pct: 75.0 },
+      { id: 'att-mass-3', quizId: 'quiz-mass-amru-1', userId: 'usr-mass-amru-s2', score: 19, max: 20, pct: 95.0 },
+      { id: 'att-mass-4', quizId: 'quiz-mass-iitd-1', userId: 'usr-iitd-student', score: 27, max: 30, pct: 90.0 },
+      { id: 'att-mass-5', quizId: 'quiz-mass-iitd-1', userId: 'usr-mass-iitd-s1', score: 24, max: 30, pct: 80.0 },
+      { id: 'att-mass-6', quizId: 'quiz-mass-miet-1', userId: 'usr-miet-student', score: 13, max: 15, pct: 86.67 },
+      { id: 'att-mass-7', quizId: 'quiz-mass-mbpg-1', userId: 'usr-mbpg-student', score: 16, max: 20, pct: 80.0 }
+    ];
+    for (const att of extraAttempts) {
+      await dbRun(
+        `INSERT OR IGNORE INTO quiz_attempts (id, quiz_id, quiz_version, user_id, status, score, max_score, score_percentage, is_passed, total_questions, correct_answers, incorrect_answers, unanswered_count, time_limit_sec, started_at, submitted_at, time_taken_sec)
+         VALUES (?, ?, 1, ?, 'COMPLETED', ?, ?, ?, 1, 10, 8, 2, 0, 1200, DATETIME('now', '-3 hours'), DATETIME('now', '-2 hours'), 540)`,
+        [att.id, att.quizId, att.userId, att.score, att.max, att.pct],
+        db
+      );
+    }
+
+    console.log('[Seeds] Seeded massive realistic dataset (37+ institutional/individual accounts, quizzes, and attempts).');
+  }
 }
 
 module.exports = {
