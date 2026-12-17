@@ -15,6 +15,7 @@ import ProfileView from './views/ProfileView';
 import CreatorDashboardView from './views/CreatorDashboardView';
 import LearnerDashboardView from './views/LearnerDashboardView';
 import QuizStudioView from './views/QuizStudioView';
+import QuizStudioLauncherView from './views/QuizStudioLauncherView';
 import QuestionBankView from './views/QuestionBankView';
 import QuizPreviewModal from './views/QuizPreviewModal';
 import QuizAttemptView from './views/QuizAttemptView';
@@ -505,15 +506,17 @@ export default function App() {
             activeStudioQuizId ? (
               <QuizStudioView
                 quizId={activeStudioQuizId}
-                onBack={() => setActiveRoute('creator-dashboard')}
+                onBack={() => {
+                  setActiveStudioQuizId(null);
+                  try { sessionStorage.removeItem('quiz_active_studio_id'); } catch {}
+                  setActiveRoute('creator-dashboard');
+                }}
                 onOpenPreview={handleOpenPreview}
               />
             ) : (
-              <CreatorDashboardView
-                setActiveRoute={setActiveRoute}
+              <QuizStudioLauncherView
                 onOpenStudio={handleOpenStudio}
-                onOpenPreview={handleOpenPreview}
-                onHostLive={handleHostLive}
+                onBack={() => setActiveRoute('creator-dashboard')}
               />
             )
           )}
