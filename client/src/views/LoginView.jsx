@@ -445,7 +445,7 @@ export default function LoginView({ setActiveRoute }) {
 
       {/* Institutional Role Selector Tabs (Only in Institutional Mode) */}
       {loginMode === 'INSTITUTIONAL' && (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 animate-in fade-in">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 animate-in fade-in">
           {Object.values(ROLE_CONFIGS).map(role => {
             const Icon = role.icon;
             const isSelected = selectedRole === role.key;
