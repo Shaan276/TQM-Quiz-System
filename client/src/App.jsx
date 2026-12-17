@@ -318,7 +318,7 @@ export default function App() {
   const showSidebar = activeRoute !== 'landing';
 
   return (
-    <div className="min-h-screen flex bg-[#080D14] text-white selection:bg-[#10B981] selection:text-[#042F2E] overflow-x-hidden">
+    <div className="min-h-screen flex bg-[#080D14] text-white selection:bg-[#10B981] selection:text-[#042F2E] overflow-x-clip">
       
       {/* Sidebar Navigation (Hidden on Landing Page) */}
       {showSidebar && (

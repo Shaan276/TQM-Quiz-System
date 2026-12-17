@@ -19,8 +19,8 @@ import {
 
 export default function LiveSessionView({ initialPin = '', onBack }) {
   const { accessToken, user } = useAuth();
-  const [pin, setPin] = useState(initialPin || '');
-  const [guestName, setGuestName] = useState('');
+  const [pin, setPin] = useState(() => initialPin || sessionStorage.getItem('quiz_active_live_pin') || '');
+  const [guestName, setGuestName] = useState(() => sessionStorage.getItem('quiz_guest_name') || '');
   const [guestToken, setGuestToken] = useState('');
   const [joined, setJoined] = useState(false);
   const [sessionMeta, setSessionMeta] = useState(null);

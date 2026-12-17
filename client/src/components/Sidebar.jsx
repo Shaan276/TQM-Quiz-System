@@ -277,7 +277,7 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
   return (
     <>
       {/* Desktop persistent sidebar */}
-      <div className="hidden lg:flex shrink-0">{asideContent}</div>
+      <div className="hidden lg:flex shrink-0 sticky top-0 h-screen">{asideContent}</div>
 
       {/* Mobile / tablet slide-over drawer */}
       {mobileOpen && (

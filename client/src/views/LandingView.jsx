@@ -36,6 +36,21 @@ export default function LandingView({ setActiveRoute }) {
   const [requestSubmitting, setRequestSubmitting] = useState(false);
   const [requestSuccess, setRequestSuccess] = useState(false);
   const [requestError, setRequestError] = useState('');
+  const [quickPin, setQuickPin] = useState('');
+  const [quickGuestName, setQuickGuestName] = useState('');
+
+  const handleLandingJoinQuiz = (e) => {
+    e.preventDefault();
+    const cleanPin = quickPin.trim().toUpperCase();
+    if (!cleanPin) return;
+    try {
+      sessionStorage.setItem('quiz_active_live_pin', cleanPin);
+      if (quickGuestName.trim()) {
+        sessionStorage.setItem('quiz_guest_name', quickGuestName.trim());
+      }
+    } catch {}
+    setActiveRoute('live-session');
+  };
 
   const handleSubmitCollegeRequest = async (e) => {
     e.preventDefault();
@@ -179,6 +194,43 @@ export default function LandingView({ setActiveRoute }) {
               </>
             )}
           </div>
+
+          {/* Inline Quick Join Live Quiz Widget (Works with or without Login) */}
+          <form
+            onSubmit={handleLandingJoinQuiz}
+            className="mt-6 p-4 rounded-2xl bg-[#080D14]/85 border border-[#10B981]/30 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 max-w-2xl"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-[#34D399] shrink-0 px-1">
+              <Radio size={15} className="animate-pulse" />
+              <span>Join Live Quiz:</span>
+            </div>
+            {!user && (
+              <input
+                type="text"
+                maxLength={50}
+                value={quickGuestName}
+                onChange={(e) => setQuickGuestName(e.target.value)}
+                placeholder="Your Name"
+                className="input-field text-xs py-2 flex-1 min-w-[130px]"
+                required
+              />
+            )}
+            <input
+              type="text"
+              maxLength={12}
+              value={quickPin}
+              onChange={(e) => setQuickPin(e.target.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase())}
+              placeholder="Enter PIN (e.g. AJM63B17)"
+              className="input-field text-xs font-mono font-bold tracking-wider py-2 flex-1 min-w-[160px]"
+              required
+            />
+            <button
+              type="submit"
+              className="btn-emerald-primary text-xs py-2 px-4 font-bold whitespace-nowrap shrink-0"
+            >
+              Join Now
+            </button>
+          </form>
         </div>
 
         {/* Quick Platform Metrics Banner */}
