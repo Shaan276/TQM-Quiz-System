@@ -313,6 +313,21 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
     await executeLogin(config.email, config.password, config.primaryRoute);
   };
 
+  const INSTITUTION_QUICK_LOGINS = [
+    { key: 'amrapali', label: 'Amrapali Univ.', email: 'orgadmin@amrapali.ac.in', password: 'Password123!' },
+    { key: 'iitd', label: 'IIT Delhi', email: 'orgadmin@iitd.ac.in', password: 'Password123!' },
+    { key: 'miet', label: 'MIET Haldwani', email: 'orgadmin@mietkumaon.ac.in', password: 'Password123!' },
+    { key: 'mbpg', label: 'MBPG Haldwani', email: 'orgadmin@mbpg.ac.in', password: 'Password123!' }
+  ];
+
+  const handleInstitutionQuickLogin = async (inst) => {
+    setQuickLoadingRole(inst.key);
+    setSelectedRole('ORG_ADMIN');
+    setEmail(inst.email);
+    setPassword(inst.password);
+    await executeLogin(inst.email, inst.password, 'admin-dashboard');
+  };
+
   const activeRoleConfig = ROLE_CONFIGS[selectedRole] || ROLE_CONFIGS.STUDENT;
   const ActiveIcon = activeRoleConfig.icon;
 
@@ -803,6 +818,32 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
                           <Icon size={14} className={`${role.textColor} shrink-0`} />
                         )}
                         <span className="truncate">{role.title.split('/')[0].trim()}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8] flex items-center gap-1.5 pt-2">
+                  <Building2 size={13} className="text-[#38BDF8]" />
+                  1-Step Institution Org Admin Login
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {INSTITUTION_QUICK_LOGINS.map(inst => {
+                    const isBusy = quickLoadingRole === inst.key;
+                    return (
+                      <button
+                        key={inst.key}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleInstitutionQuickLogin(inst)}
+                        className="px-2.5 py-2 rounded-xl border border-[#38BDF8]/40 bg-[#38BDF8]/10 hover:border-[#38BDF8] text-left transition-all flex items-center gap-2 text-[11px] font-bold text-white disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
+                        ) : (
+                          <Building2 size={13} className="text-[#38BDF8] shrink-0" />
+                        )}
+                        <span className="truncate">{inst.label}</span>
                       </button>
                     );
                   })}

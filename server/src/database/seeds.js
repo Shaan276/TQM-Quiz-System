@@ -504,6 +504,194 @@ async function seedDemoAccounts(customDb = null) {
 
     console.log('[Seeds] Seeded Phase P6 Institutional hierarchy, student enrollment, teacher allocation, and scoped assignment.');
   }
+
+  // 10. Seed Real-World Demo Institutions (Amrapali University, IIT Delhi, MIET Haldwani, MBPG Haldwani)
+  const realInstitutions = [
+    {
+      orgId: 'org-amrapali-haldwani',
+      name: 'Amrapali University',
+      code: 'AMRU-HLD',
+      type: 'COLLEGE',
+      website: 'https://amrapali.ac.in',
+      address: 'Shiksha Nagar, Lamachaur, Kaladhungi Road, Haldwani - 263139, Uttarakhand',
+      contactEmail: 'admin@amrapali.ac.in',
+      ayId: 'ay-amrapali-2627',
+      deptId: 'dept-amrapali-cs',
+      deptName: 'Faculty of Technology & Computer Applications',
+      deptCode: 'FTCA',
+      classId: 'cls-amrapali-btech',
+      className: 'B.Tech CSE',
+      classCode: 'BT-CSE',
+      secId: 'sec-amrapali-a',
+      adminId: 'usr-amrapali-admin',
+      adminEmail: 'orgadmin@amrapali.ac.in',
+      adminName: 'Dr. Rakesh Joshi',
+      teacherId: 'usr-amrapali-teacher',
+      teacherEmail: 'teacher@amrapali.ac.in',
+      teacherName: 'Prof. Neha Bisht',
+      studentId: 'usr-amrapali-student',
+      studentEmail: 'student@amrapali.ac.in',
+      studentName: 'Aarav Pant',
+      roll: 'AMRU-2026-014',
+      eventId: 'ev-amrapali-1',
+      eventTitle: 'Amrapali End-Semester Examination',
+      eventCat: 'EXAMINATION'
+    },
+    {
+      orgId: 'org-iit-delhi',
+      name: 'Indian Institute of Technology Delhi (IIT Delhi)',
+      code: 'IITD-DEL',
+      type: 'COLLEGE',
+      website: 'https://home.iitd.ac.in',
+      address: 'Hauz Khas, New Delhi - 110016, India',
+      contactEmail: 'admin@iitd.ac.in',
+      ayId: 'ay-iitd-2627',
+      deptId: 'dept-iitd-cse',
+      deptName: 'Computer Science & Engineering',
+      deptCode: 'CSE',
+      classId: 'cls-iitd-btech',
+      className: 'B.Tech Computer Science',
+      classCode: 'CS1',
+      secId: 'sec-iitd-a',
+      adminId: 'usr-iitd-admin',
+      adminEmail: 'orgadmin@iitd.ac.in',
+      adminName: 'Prof. Vikramaditya Rao',
+      teacherId: 'usr-iitd-teacher',
+      teacherEmail: 'teacher@iitd.ac.in',
+      teacherName: 'Prof. Ananya Sharma',
+      studentId: 'usr-iitd-student',
+      studentEmail: 'student@iitd.ac.in',
+      studentName: 'Kabir Verma',
+      roll: '2026CS10421',
+      eventId: 'ev-iitd-1',
+      eventTitle: 'IIT Delhi Minor-II Examination',
+      eventCat: 'EXAMINATION'
+    },
+    {
+      orgId: 'org-miet-haldwani',
+      name: 'MIET Kumaon, Haldwani',
+      code: 'MIET-HLD',
+      type: 'COLLEGE',
+      website: 'https://mietkumaon.ac.in',
+      address: 'Kaladhungi Road, Haldwani - 263139, Nainital, Uttarakhand',
+      contactEmail: 'admin@mietkumaon.ac.in',
+      ayId: 'ay-miet-2627',
+      deptId: 'dept-miet-cs',
+      deptName: 'Department of Computer Science',
+      deptCode: 'CS',
+      classId: 'cls-miet-bca',
+      className: 'BCA / B.Sc IT',
+      classCode: 'BCA',
+      secId: 'sec-miet-a',
+      adminId: 'usr-miet-admin',
+      adminEmail: 'orgadmin@mietkumaon.ac.in',
+      adminName: 'Dr. Manoj Tiwari',
+      teacherId: 'usr-miet-teacher',
+      teacherEmail: 'teacher@mietkumaon.ac.in',
+      teacherName: 'Prof. Priya Negi',
+      studentId: 'usr-miet-student',
+      studentEmail: 'student@mietkumaon.ac.in',
+      studentName: 'Rohan Mehra',
+      roll: 'MIET-2026-088',
+      eventId: 'ev-miet-1',
+      eventTitle: 'MIET Internal Assessment Week',
+      eventCat: 'ASSESSMENT'
+    },
+    {
+      orgId: 'org-mbpg-haldwani',
+      name: 'MBPG College Haldwani',
+      code: 'MBPG-HLD',
+      type: 'COLLEGE',
+      website: 'https://mbgpgcollege.org',
+      address: 'Nainital Road, Haldwani - 263139, Nainital, Uttarakhand',
+      contactEmail: 'admin@mbgpgcollege.org',
+      ayId: 'ay-mbpg-2627',
+      deptId: 'dept-mbpg-sci',
+      deptName: 'Department of Sciences & Commerce',
+      deptCode: 'DSC',
+      classId: 'cls-mbpg-bsc',
+      className: 'B.Sc / M.Sc',
+      classCode: 'BSC',
+      secId: 'sec-mbpg-a',
+      adminId: 'usr-mbpg-admin',
+      adminEmail: 'orgadmin@mbpg.ac.in',
+      adminName: 'Dr. Suresh Chandra',
+      teacherId: 'usr-mbpg-teacher',
+      teacherEmail: 'teacher@mbpg.ac.in',
+      teacherName: 'Prof. Kavita Rawat',
+      studentId: 'usr-mbpg-student',
+      studentEmail: 'student@mbpg.ac.in',
+      studentName: 'Diya Kandpal',
+      roll: 'MBPG-2026-205',
+      eventId: 'ev-mbpg-1',
+      eventTitle: 'MBPG Semester Practical Schedule',
+      eventCat: 'INSTITUTIONAL_EVENT'
+    }
+  ];
+
+  for (const inst of realInstitutions) {
+    await dbRun(
+      `INSERT OR IGNORE INTO organizations (id, name, code, type, status, contact_email, address, website, is_archived)
+       VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, 0)`,
+      [inst.orgId, inst.name, inst.code, inst.type, inst.contactEmail, inst.address, inst.website],
+      db
+    );
+    await dbRun(
+      `INSERT OR IGNORE INTO academic_years (id, organization_id, name, start_date, end_date, is_current, is_archived)
+       VALUES (?, ?, '2026-2027', '2026-07-01', '2027-06-30', 1, 0)`,
+      [inst.ayId, inst.orgId],
+      db
+    );
+    await dbRun(
+      `INSERT OR IGNORE INTO departments (id, organization_id, name, code) VALUES (?, ?, ?, ?)`,
+      [inst.deptId, inst.orgId, inst.deptName, inst.deptCode],
+      db
+    );
+    await dbRun(
+      `INSERT OR IGNORE INTO classes (id, organization_id, department_id, name, code) VALUES (?, ?, ?, ?, ?)`,
+      [inst.classId, inst.orgId, inst.deptId, inst.className, inst.classCode],
+      db
+    );
+    await dbRun(
+      `INSERT OR IGNORE INTO sections (id, class_id, academic_year_id, name, capacity, semester) VALUES (?, ?, ?, 'A', 60, 1)`,
+      [inst.secId, inst.classId, inst.ayId],
+      db
+    );
+
+    const instUsers = [
+      { id: inst.adminId, email: inst.adminEmail, name: inst.adminName, role: 'ORG_ADMIN' },
+      { id: inst.teacherId, email: inst.teacherEmail, name: inst.teacherName, role: 'TEACHER' },
+      { id: inst.studentId, email: inst.studentEmail, name: inst.studentName, role: 'STUDENT' }
+    ];
+    for (const u of instUsers) {
+      await dbRun(
+        `INSERT OR IGNORE INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, organization_id, department_id, account_status)
+         VALUES (?, ?, ?, ?, ?, 'INSTITUTIONAL', 1, 'APPROVED', ?, ?, 'ACTIVE')`,
+        [u.id, u.email, passwordHash, u.name, u.role, inst.orgId, inst.deptId],
+        db
+      );
+    }
+
+    await dbRun(
+      `UPDATE organizations SET primary_admin_id = ? WHERE id = ? AND primary_admin_id IS NULL`,
+      [inst.adminId, inst.orgId],
+      db
+    );
+
+    await dbRun(
+      `INSERT OR IGNORE INTO student_enrollments (id, user_id, organization_id, academic_year_id, department_id, class_id, section_id, roll_number, status, batch, admission_year)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', '2026-2030', 2026)`,
+      [`enr-${inst.orgId}`, inst.studentId, inst.orgId, inst.ayId, inst.deptId, inst.classId, inst.secId, inst.roll],
+      db
+    );
+
+    await dbRun(
+      `INSERT OR IGNORE INTO calendar_events (id, organization_id, title, category, start_at, end_at, description, department_id, class_id, section_id, audience, status, created_by)
+       VALUES (?, ?, ?, ?, DATETIME('now', '+2 days'), DATETIME('now', '+2 days', '+3 hours'), ?, ?, ?, ?, 'ALL', 'SCHEDULED', ?)`,
+      [inst.eventId, inst.orgId, inst.eventTitle, inst.eventCat, `${inst.name} scheduled academic event`, inst.deptId, inst.classId, inst.secId, inst.adminId],
+      db
+    );
+  }
 }
 
 module.exports = {
