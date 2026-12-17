@@ -685,6 +685,20 @@ async function seedDemoAccounts(customDb = null) {
       db
     );
 
+    const subId = `sub-${inst.orgId}-1`;
+    await dbRun(
+      `INSERT OR IGNORE INTO subjects (id, organization_id, department_id, name, code) VALUES (?, ?, ?, ?, ?)`,
+      [subId, inst.orgId, inst.deptId, `${inst.deptCode} Core & India Studies`, `${inst.deptCode}-101`],
+      db
+    );
+
+    await dbRun(
+      `INSERT OR IGNORE INTO teacher_assignments (id, teacher_id, organization_id, academic_year_id, department_id, subject_id, class_id, section_id, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      [`ta-${inst.orgId}`, inst.teacherId, inst.orgId, inst.ayId, inst.deptId, subId, inst.classId, inst.secId],
+      db
+    );
+
     await dbRun(
       `INSERT OR IGNORE INTO calendar_events (id, organization_id, title, category, start_at, end_at, description, department_id, class_id, section_id, audience, status, created_by)
        VALUES (?, ?, ?, ?, DATETIME('now', '+2 days'), DATETIME('now', '+2 days', '+3 hours'), ?, ?, ?, ?, 'ALL', 'SCHEDULED', ?)`,
@@ -771,24 +785,129 @@ async function seedDemoAccounts(customDb = null) {
       );
     }
 
-    // Seed additional institutional quizzes & attempts for rich analytics
+    // Seed additional institutional quizzes with real India + College/Semester questions & attempts
     const extraQuizzes = [
-      { id: 'quiz-mass-amru-1', title: 'Amrapali DSA & Algorithms Mid-Term', subject: 'Data Structures & Algorithms', orgId: 'org-amrapali-haldwani', creatorId: 'usr-amrapali-teacher', status: 'PUBLISHED', timeLimit: 1800, totalMarks: 20 },
-      { id: 'quiz-mass-iitd-1', title: 'IITD Machine Learning & Statistical Inference', subject: 'Machine Learning', orgId: 'org-iit-delhi', creatorId: 'usr-iitd-teacher', status: 'PUBLISHED', timeLimit: 2400, totalMarks: 30 },
-      { id: 'quiz-mass-miet-1', title: 'MIET Database Management Systems Lab Quiz', subject: 'DBMS', orgId: 'org-miet-haldwani', creatorId: 'usr-miet-teacher', status: 'PUBLISHED', timeLimit: 1200, totalMarks: 15 },
-      { id: 'quiz-mass-mbpg-1', title: 'MBPG Quantitative Aptitude & Research Methods', subject: 'Research Methodology', orgId: 'org-mbpg-haldwani', creatorId: 'usr-mbpg-teacher', status: 'PUBLISHED', timeLimit: 1500, totalMarks: 20 }
+      {
+        id: 'quiz-mass-amru-1',
+        title: 'India General Knowledge, Polity & B.Tech CSE Sem 1 Assessment',
+        subject: 'India & Computer Science',
+        orgId: 'org-amrapali-haldwani',
+        creatorId: 'usr-amrapali-teacher',
+        secId: 'sec-amrapali-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which constitutional body conducts elections to the Parliament and State Legislatures in India?', opts: ['Election Commission of India', 'NITI Aayog', 'UPSC', 'Finance Commission'], ans: 'Election Commission of India', exp: 'Article 324 vests superintendence of elections in the Election Commission of India.' },
+          { type: 'MCQ_SINGLE', text: 'Which Indian space mission successfully soft-landed near the lunar south pole in August 2023?', opts: ['Chandrayaan-3', 'Mangalyaan', 'Aditya-L1', 'Gaganyaan'], ans: 'Chandrayaan-3', exp: 'Vikram lander of Chandrayaan-3 touched down near the lunar south pole on 23 August 2023.' },
+          { type: 'TRUE_FALSE', text: 'In C programming, an array index starts at 0.', opts: ['True', 'False'], ans: 'True', exp: 'C uses zero-based indexing for arrays.' },
+          { type: 'MCQ_SINGLE', text: 'Which city is widely known as the Silicon Valley of India?', opts: ['Bengaluru', 'Hyderabad', 'Pune', 'Chennai'], ans: 'Bengaluru', exp: 'Bengaluru is India’s primary IT and startup hub.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-iitd-1',
+        title: 'India Science, Space & Machine Learning Quiz (Sem 1)',
+        subject: 'India Science & ML',
+        orgId: 'org-iit-delhi',
+        creatorId: 'usr-iitd-teacher',
+        secId: 'sec-iitd-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Where is the headquarters of ISRO (Indian Space Research Organisation) located?', opts: ['Bengaluru', 'Sriharikota', 'Thiruvananthapuram', 'Ahmedabad'], ans: 'Bengaluru', exp: 'ISRO headquarters is at Antariksh Bhavan in Bengaluru.' },
+          { type: 'MCQ_SINGLE', text: 'Which supervised learning algorithm separates classes using a hyperplane with maximum margin?', opts: ['Support Vector Machine', 'K-Means', 'Apriori', 'DBSCAN'], ans: 'Support Vector Machine', exp: 'SVMs find the maximum-margin hyperplane.' },
+          { type: 'TRUE_FALSE', text: 'New Delhi is the capital of India and houses the Supreme Court of India.', opts: ['True', 'False'], ans: 'True', exp: 'The Supreme Court of India sits in New Delhi.' },
+          { type: 'MCQ_SINGLE', text: 'What is India’s indigenous satellite navigation system called?', opts: ['NavIC', 'Galileo', 'GLONASS', 'BeiDou'], ans: 'NavIC', exp: 'Navigation with Indian Constellation (NavIC) is India’s regional navigation system.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-miet-1',
+        title: 'Digital India, Geography & DBMS Fundamentals (Sem 1)',
+        subject: 'Digital India & DBMS',
+        orgId: 'org-miet-haldwani',
+        creatorId: 'usr-miet-teacher',
+        secId: 'sec-miet-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which state in India is Haldwani located in?', opts: ['Uttarakhand', 'Himachal Pradesh', 'Uttar Pradesh', 'Bihar'], ans: 'Uttarakhand', exp: 'Haldwani is in Nainital district, Uttarakhand.' },
+          { type: 'MCQ_SINGLE', text: 'In SQL, which command is used to remove all rows from a table without logging individual row deletions?', opts: ['TRUNCATE', 'SELECT', 'ALTER', 'GRANT'], ans: 'TRUNCATE', exp: 'TRUNCATE removes all rows quickly.' },
+          { type: 'MCQ_SINGLE', text: 'UPI (Unified Payments Interface) in India was developed by which organization?', opts: ['NPCI', 'SEBI', 'TRAI', 'NABARD'], ans: 'NPCI', exp: 'National Payments Corporation of India (NPCI) developed UPI.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-mbpg-1',
+        title: 'Indian Constitution, Economy & Research Methods (Sem 1)',
+        subject: 'Indian Polity & Research',
+        orgId: 'org-mbpg-haldwani',
+        creatorId: 'usr-mbpg-teacher',
+        secId: 'sec-mbpg-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Who was the Chairman of the Drafting Committee of the Indian Constitution?', opts: ['Dr. B. R. Ambedkar', 'Dr. Rajendra Prasad', 'Jawaharlal Nehru', 'Sardar Patel'], ans: 'Dr. B. R. Ambedkar', exp: 'Dr. B. R. Ambedkar chaired the Drafting Committee.' },
+          { type: 'MCQ_SINGLE', text: 'Which institution serves as the central bank of India?', opts: ['Reserve Bank of India', 'State Bank of India', 'NITI Aayog', 'SEBI'], ans: 'Reserve Bank of India', exp: 'RBI is India’s central bank.' },
+          { type: 'TRUE_FALSE', text: 'A null hypothesis (H0) typically assumes there is no significant difference or relationship.', opts: ['True', 'False'], ans: 'True', exp: 'H0 represents the default no-effect assumption.' }
+        ]
+      }
     ];
     for (const qz of extraQuizzes) {
       await dbRun(
-        `INSERT OR IGNORE INTO quizzes (id, title, category, description, creator_id, organization_id, status, visibility, time_limit_sec, passing_percentage, version, published_version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'PUBLIC', ?, 60, 1, 1)`,
-        [qz.id, qz.title, qz.subject, `${qz.subject} institutional assessment`, qz.creatorId, qz.orgId, qz.status, qz.timeLimit],
+        `INSERT OR IGNORE INTO quizzes (id, title, category, description, creator_id, organization_id, status, visibility, time_limit_sec, passing_percentage, shuffle_questions, shuffle_options, version, published_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'PUBLIC', ?, 60, 1, 1, 1, 1)`,
+        [qz.id, qz.title, qz.subject, `${qz.subject} — randomized college & semester assessment`, qz.creatorId, qz.orgId, qz.status, qz.timeLimit],
         db
       );
+
+      const snapshotQuestions = [];
+      for (let i = 0; i < qz.questions.length; i++) {
+        const qq = qz.questions[i];
+        const qId = `${qz.id}-q-${i + 1}`;
+        await dbRun(
+          `INSERT OR IGNORE INTO questions (id, quiz_id, question_text, question_type, marks, time_limit_sec, explanation, sort_order, settings)
+           VALUES (?, ?, ?, ?, 1, 60, ?, ?, '{}')`,
+          [qId, qz.id, qq.text, qq.type, qq.exp, i],
+          db
+        );
+
+        const qOpts = [];
+        for (let j = 0; j < qq.opts.length; j++) {
+          const optText = qq.opts[j];
+          const optId = `${qId}-opt-${j + 1}`;
+          const optKey = String.fromCharCode(65 + j);
+          const isCorrect = optText === qq.ans ? 1 : 0;
+          await dbRun(
+            `INSERT OR IGNORE INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [optId, qId, optKey, optText, isCorrect, j],
+            db
+          );
+          qOpts.push({ id: optId, option_key: optKey, option_text: optText, is_correct: isCorrect });
+        }
+
+        snapshotQuestions.push({
+          id: qId,
+          question_text: qq.text,
+          question_type: qq.type,
+          marks: 1,
+          time_limit_sec: 60,
+          explanation: qq.exp,
+          sort_order: i,
+          options: qOpts,
+          answers: []
+        });
+      }
+
       await dbRun(
         `INSERT OR IGNORE INTO quiz_versions (id, quiz_id, version, title, snapshot_data, published_by)
-         VALUES (?, ?, 1, ?, '{"questions":[]}', ?)`,
-        [`qv-${qz.id}`, qz.id, qz.title, qz.creatorId],
+         VALUES (?, ?, 1, ?, ?, ?)`,
+        [`qv-${qz.id}`, qz.id, qz.title, JSON.stringify({ quiz: { id: qz.id, title: qz.title }, questions: snapshotQuestions }), qz.creatorId],
+        db
+      );
+
+      await dbRun(
+        `INSERT OR IGNORE INTO assignments (id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions, scope_type, target_sections, target_students, due_date, time_limit_sec, max_attempts, status)
+         VALUES (?, ?, ?, 1, ?, ?, 'Randomized India & College Sem 1 Assessment. Shuffled questions and options enabled.', 'SECTION', ?, '[]', DATETIME('now', '+7 days'), ?, 3, 'PUBLISHED')`,
+        [`asgn-${qz.id}`, qz.orgId, qz.id, qz.creatorId, qz.title, JSON.stringify([qz.secId]), qz.timeLimit],
         db
       );
     }
