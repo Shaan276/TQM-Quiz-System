@@ -15,7 +15,6 @@ import {
   Calendar,
   Bookmark,
   MessageSquare,
-  Bell,
   LifeBuoy,
   Building2,
   Activity,
@@ -167,7 +166,6 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                         {navBtn('teacher-insights', 'Performance Analytics', BarChart3, 'cyan')}
                         {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
                         {navBtn('questions-requests', 'Questions & Requests', MessageSquare, 'cyan')}
-                        {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                       </div>
                     )}
                   </div>
@@ -195,7 +193,6 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                         {navBtn('saved-questions', 'Saved Questions', Bookmark, 'cyan')}
                         {navBtn('attempt-history', 'Past Attempts & Analytics', History, 'cyan')}
                         {navBtn('questions-requests', 'Questions & Requests', MessageSquare, 'cyan')}
-                        {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                       </div>
                     )}
                   </div>
@@ -223,7 +220,6 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                         {navBtn('teacher-insights', 'Question & Class Insights', BarChart3, 'cyan')}
                         {navBtn('questions-requests', 'Student Requests', MessageSquare, 'cyan')}
                         {isHodTeacher && navBtn('hod-dashboard', 'HOD Dept Oversight', ClipboardCheck, 'purple')}
-                        {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                       </div>
                     )}
                   </div>
@@ -237,7 +233,6 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                   {openGroups.primary && (
                     <div className="space-y-1">
                       {navBtn('support-dashboard', 'Tickets & Lookup', LifeBuoy)}
-                      {navBtn('notifications', 'Notifications', Bell, 'cyan')}
                     </div>
                   )}
                 </div>
@@ -252,7 +247,6 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                       <div className="space-y-1">
                         {navBtn('admin-dashboard', isSuperAdmin ? 'Organizations & Control' : 'Members & Structure', ShieldCheck, 'amber')}
                         {isSuperAdmin && navBtn('support-dashboard', 'Support Management', LifeBuoy, 'cyan')}
-                        {navBtn('notifications', 'Notifications', Bell, 'amber')}
                         {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
                       </div>
                     )}
