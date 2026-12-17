@@ -104,13 +104,13 @@ const ROLE_CONFIGS = {
   }
 };
 
-export default function LoginView({ setActiveRoute }) {
+export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }) {
   const { setSession } = useAuth();
   
   const isDevLoginsEnabled = import.meta.env.VITE_DISABLE_DEV_LOGINS !== 'true';
 
-  // Login Mode: 'INDIVIDUAL' vs 'INSTITUTIONAL'
-  const [loginMode, setLoginMode] = useState('INDIVIDUAL');
+  // Login Mode: 'INDIVIDUAL' | 'INSTITUTIONAL' | 'PLATFORM_ADMIN'
+  const [loginMode, setLoginMode] = useState(initialMode);
 
   // Selected role tab for quick presets in Institutional mode
   const [selectedRole, setSelectedRole] = useState('STUDENT');
@@ -172,13 +172,14 @@ export default function LoginView({ setActiveRoute }) {
     const activeMode = forcedMode || loginMode;
 
     try {
-      const res = await fetch('/api/v1/auth/login', {
+      const endpoint = activeMode === 'PLATFORM_ADMIN' ? '/api/v1/auth/platform-admin-login' : '/api/v1/auth/login';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: targetEmail.trim(),
           password: targetPassword,
-          loginMode: activeMode
+          ...(activeMode !== 'PLATFORM_ADMIN' ? { loginMode: activeMode } : {})
         })
       });
       const data = await res.json();
@@ -193,7 +194,9 @@ export default function LoginView({ setActiveRoute }) {
           setActiveRoute('creator-dashboard');
         } else {
           const userRole = (data.data.user.role || '').toUpperCase();
-          if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userRole === 'ORG_ADMIN') {
+          if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
+            setActiveRoute('sa-dashboard');
+          } else if (userRole === 'ORG_ADMIN') {
             setActiveRoute('admin-dashboard');
           } else if (userRole === 'HOD') {
             setActiveRoute('hod-dashboard');
@@ -368,6 +371,30 @@ export default function LoginView({ setActiveRoute }) {
         >
           <Building2 size={15} />
           <span>School / College Login</span>
+        </button>
+      </div>
+
+      {/* Dedicated Platform Admin Login Switch (Separated from Individual & School/College) */}
+      <div className="text-center">
+        <button
+          type="button"
+          onClick={() => {
+            setLoginMode('PLATFORM_ADMIN');
+            if (isDevLoginsEnabled) {
+              setEmail(ROLE_CONFIGS.SUPER_ADMIN.email);
+              setPassword(ROLE_CONFIGS.SUPER_ADMIN.password);
+            }
+            setErrorMsg('');
+            setApprovalNotice(null);
+          }}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold border transition-all ${
+            loginMode === 'PLATFORM_ADMIN'
+              ? 'bg-[#F59E0B]/20 text-[#FBBF24] border-[#F59E0B]/40'
+              : 'bg-[#0D1524] text-[#94A3B8] border-[#1E2D4A] hover:text-[#FBBF24]'
+          }`}
+        >
+          <ShieldCheck size={13} />
+          <span>Platform Admin Portal</span>
         </button>
       </div>
 

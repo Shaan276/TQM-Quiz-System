@@ -160,6 +160,8 @@ function authenticateToken(req, res, next) {
     req.user.organizationId = req.user.organizationId || null;
     req.user.isHOD = Boolean(req.user.isHOD || normalizeRole(req.user.role) === 'HOD');
     req.user.hodDepartmentId = req.user.hodDepartmentId || null;
+    req.user.isMasterAdmin = Boolean(req.user.isMasterAdmin);
+    req.user.impersonationSessionId = req.user.impersonationSessionId || null;
   }
   next();
 }
@@ -264,6 +266,20 @@ function requirePermission(...requiredPerms) {
   };
 }
 
+function requireMasterAdmin(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: { code: 'ERR_UNAUTHORIZED', message: 'Authentication required' } });
+  }
+  const norm = normalizeRole(req.user.role);
+  if (norm !== 'SUPER_ADMIN' || !req.user.isMasterAdmin) {
+    return res.status(403).json({
+      success: false,
+      error: { code: 'ERR_MASTER_REQUIRED', message: 'This operation is restricted exclusively to the Master Super Admin.' }
+    });
+  }
+  next();
+}
+
 module.exports = {
   normalizeRole,
   signAccessToken,
@@ -274,6 +290,7 @@ module.exports = {
   requireRole,
   requirePermission,
   requireWorkspace,
+  requireMasterAdmin,
   getEffectivePermissions,
   parseUserPermissions,
   ROLE_DEFAULT_PERMISSIONS,

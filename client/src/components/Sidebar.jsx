@@ -22,6 +22,11 @@ import {
   ChevronRight,
   PlusCircle,
   ClipboardCheck,
+  Sliders,
+  Server,
+  ShieldAlert,
+  Megaphone,
+  Users,
   X
 } from 'lucide-react';
 
@@ -238,15 +243,32 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                 </div>
               )}
 
-              {/* 5. ORG ADMIN & SUPER ADMIN */}
-              {(isSuperAdmin || isOrgAdmin) && (
+              {/* 5. SUPER ADMIN (8 Primary Groups + Announcements) */}
+              {isSuperAdmin && (
+                <div className="space-y-2">
+                  {navBtn('sa-dashboard', '1. Dashboard', LayoutDashboard, 'amber')}
+                  {navBtn('sa-orgs', '2. Organizations', Building2, 'amber')}
+                  {navBtn('sa-users', '3. Global Users', Users, 'cyan')}
+                  {navBtn('sa-admins', '3b. Admins & Perms', ShieldCheck, 'amber')}
+                  {navBtn('sa-interventions', '3c. Academic Intervene', ClipboardCheck, 'amber')}
+                  {navBtn('sa-impersonation', '3d. Consent Access', Activity, 'cyan')}
+                  {navBtn('sa-insights', '4. Platform Insights', BarChart3, 'cyan')}
+                  {navBtn('sa-config', '5. Configuration', Sliders, 'cyan')}
+                  {navBtn('sa-support', '6. Support Operations', LifeBuoy, 'cyan')}
+                  {navBtn('sa-infra', '7. Infrastructure', Server, 'amber')}
+                  {navBtn('sa-security', '8. Security & Audit', ShieldAlert, 'amber')}
+                  {navBtn('sa-announcements', 'Announcements', Megaphone, 'cyan')}
+                </div>
+              )}
+
+              {/* 6. ORG ADMIN */}
+              {isOrgAdmin && (
                 <>
                   <div className="space-y-1">
-                    {groupHeader('admin', isSuperAdmin ? 'Platform Control' : 'Institutional Admin', 'text-[#FBBF24]')}
+                    {groupHeader('admin', 'Institutional Admin', 'text-[#FBBF24]')}
                     {openGroups.admin && (
                       <div className="space-y-1">
-                        {navBtn('admin-dashboard', isSuperAdmin ? 'Organizations & Control' : 'Members & Structure', ShieldCheck, 'amber')}
-                        {isSuperAdmin && navBtn('support-dashboard', 'Support Management', LifeBuoy, 'cyan')}
+                        {navBtn('admin-dashboard', 'Members & Structure', ShieldCheck, 'amber')}
                         {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
                       </div>
                     )}

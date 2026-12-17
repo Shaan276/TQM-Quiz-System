@@ -285,6 +285,16 @@ router.post(
         });
       }
 
+      if (user.account_status === 'SUSPENDED' || user.account_status === 'LOCKED') {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: `ERR_ACCOUNT_${user.account_status}`,
+            message: `This account has been ${user.account_status.toLowerCase()}. Please contact Platform Support.`
+          }
+        });
+      }
+
       // Check Institutional Approval Status Gate
       if (user.approval_status === 'PENDING') {
         let orgName = 'your institution';
@@ -327,6 +337,9 @@ router.post(
       const workspaceType = (user.account_type || 'INSTITUTIONAL').toUpperCase();
       const isHOD = user.is_hod === 1 || normalizeRole(user.role) === 'HOD';
       const hodDepartmentId = user.hod_department_id || user.department_id || null;
+      const isMasterAdmin = user.is_master_admin === 1;
+
+      await dbRun(`UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?`, [user.id]);
 
       // Generate JWT Access and Refresh Tokens
       const tokenPayload = {
@@ -336,6 +349,8 @@ router.post(
         role: user.role,
         isHOD,
         hodDepartmentId,
+        isMasterAdmin,
+        permissions: user.permissions ? (() => { try { return JSON.parse(user.permissions); } catch { return []; } })() : [],
         workspaceType,
         organizationId: user.organization_id || null,
         isVerified: user.is_verified === 1
@@ -370,6 +385,8 @@ router.post(
             role: user.role,
             isHOD,
             hodDepartmentId,
+            isMasterAdmin,
+            permissions: tokenPayload.permissions,
             workspaceType,
             accountType: workspaceType,
             avatarUrl: user.avatar_url || null,
@@ -387,6 +404,81 @@ router.post(
     }
   }
 );
+
+// -------------------------------------------------------------
+// 2c. Dedicated Platform Admin Login (POST /api/v1/auth/platform-admin-login)
+// -------------------------------------------------------------
+router.post('/platform-admin-login', async (req, res, next) => {
+  try {
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      return res.status(400).json({ success: false, error: { code: 'ERR_VALIDATION', message: 'Email and password are required.' } });
+    }
+    const cleanEmail = email.trim().toLowerCase();
+    const adminUser = await dbGet(
+      `SELECT * FROM users WHERE LOWER(email) = ? AND UPPER(role) IN ('SUPER_ADMIN', 'ADMIN') LIMIT 1`,
+      [cleanEmail]
+    );
+    if (!adminUser || !(await bcrypt.compare(password, adminUser.password_hash))) {
+      return res.status(401).json({ success: false, error: { code: 'ERR_INVALID_CREDENTIALS', message: 'Invalid Platform Administrator credentials.' } });
+    }
+    if (adminUser.account_status === 'SUSPENDED' || adminUser.account_status === 'LOCKED') {
+      return res.status(403).json({ success: false, error: { code: 'ERR_ACCOUNT_SUSPENDED', message: `Administrator account is ${adminUser.account_status.toLowerCase()}.` } });
+    }
+
+    const isMasterAdmin = adminUser.is_master_admin === 1;
+    let customPerms = [];
+    try { customPerms = JSON.parse(adminUser.permissions || '[]'); } catch {}
+
+    await dbRun(`UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?`, [adminUser.id]);
+
+    const accessToken = signAccessToken({
+      id: adminUser.id,
+      email: adminUser.email,
+      name: adminUser.name,
+      role: 'SUPER_ADMIN',
+      isMasterAdmin,
+      permissions: customPerms,
+      workspaceType: 'INSTITUTIONAL',
+      organizationId: null,
+      isVerified: true
+    });
+    const rawRefreshToken = generateSecureToken();
+    const refreshHash = hashToken(rawRefreshToken);
+    const refreshExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    await dbRun(
+      `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)`,
+      [crypto.randomUUID(), adminUser.id, refreshHash, refreshExpiresAt]
+    );
+    await dbRun(
+      `INSERT INTO audit_logs (user_id, actor_role, action, target_entity, target_id, details, result)
+       VALUES (?, ?, 'PLATFORM_ADMIN_LOGIN', 'USER', ?, ?, 'SUCCESS')`,
+      [adminUser.id, isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN', adminUser.id, 'Platform Admin Portal sign-in']
+    );
+
+    res.json({
+      success: true,
+      data: {
+        accessToken,
+        refreshToken: rawRefreshToken,
+        user: {
+          id: adminUser.id,
+          name: adminUser.name,
+          email: adminUser.email,
+          role: 'SUPER_ADMIN',
+          isMasterAdmin,
+          permissions: customPerms,
+          workspaceType: 'INSTITUTIONAL',
+          accountType: 'INSTITUTIONAL',
+          isVerified: true,
+          approvalStatus: 'APPROVED'
+        }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // -------------------------------------------------------------
 // 2b. Appeal Declined Registration (POST /api/v1/auth/appeal-registration)

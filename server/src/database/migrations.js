@@ -1383,6 +1383,144 @@ const MIGRATIONS = [
         await dbRun("ALTER TABLE quizzes ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'ASSESSMENT';", [], db);
       }
     }
+  },
+  {
+    version: 22,
+    name: '022_super_admin_console',
+    up: async (db) => {
+      // 1. Extend users for Master vs Delegated Super Admin & Account Status
+      const uCols = (await dbAll('PRAGMA table_info(users);', [], db)).map(c => c.name);
+      if (!uCols.includes('is_master_admin')) await dbRun('ALTER TABLE users ADD COLUMN is_master_admin INTEGER NOT NULL DEFAULT 0;', [], db);
+      if (!uCols.includes('account_status')) await dbRun("ALTER TABLE users ADD COLUMN account_status TEXT NOT NULL DEFAULT 'ACTIVE';", [], db);
+      if (!uCols.includes('force_password_reset')) await dbRun('ALTER TABLE users ADD COLUMN force_password_reset INTEGER NOT NULL DEFAULT 0;', [], db);
+      if (!uCols.includes('last_login_at')) await dbRun('ALTER TABLE users ADD COLUMN last_login_at DATETIME NULL;', [], db);
+
+      // 2. Extend organizations for full lifecycle (ACTIVE, PENDING, SUSPENDED, ARCHIVED, REJECTED)
+      const oCols = (await dbAll('PRAGMA table_info(organizations);', [], db)).map(c => c.name);
+      if (!oCols.includes('status')) await dbRun("ALTER TABLE organizations ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE';", [], db);
+      if (!oCols.includes('suspension_reason')) await dbRun('ALTER TABLE organizations ADD COLUMN suspension_reason TEXT NULL;', [], db);
+      if (!oCols.includes('suspended_at')) await dbRun('ALTER TABLE organizations ADD COLUMN suspended_at DATETIME NULL;', [], db);
+      if (!oCols.includes('archived_at')) await dbRun('ALTER TABLE organizations ADD COLUMN archived_at DATETIME NULL;', [], db);
+      if (!oCols.includes('primary_admin_id')) await dbRun('ALTER TABLE organizations ADD COLUMN primary_admin_id TEXT NULL;', [], db);
+      await dbRun(`UPDATE organizations SET status = 'ARCHIVED' WHERE is_archived = 1 AND status = 'ACTIVE'`, [], db);
+
+      // 3. Extend college_registration_requests for hold / info request notes
+      const crCols = (await dbAll('PRAGMA table_info(college_registration_requests);', [], db)).map(c => c.name);
+      if (!crCols.includes('admin_notes')) await dbRun('ALTER TABLE college_registration_requests ADD COLUMN admin_notes TEXT NULL;', [], db);
+
+      // 4. Extend audit_logs for structured audit events
+      const aCols = (await dbAll('PRAGMA table_info(audit_logs);', [], db)).map(c => c.name);
+      if (!aCols.includes('actor_role')) await dbRun('ALTER TABLE audit_logs ADD COLUMN actor_role TEXT NULL;', [], db);
+      if (!aCols.includes('target_entity')) await dbRun('ALTER TABLE audit_logs ADD COLUMN target_entity TEXT NULL;', [], db);
+      if (!aCols.includes('target_id')) await dbRun('ALTER TABLE audit_logs ADD COLUMN target_id TEXT NULL;', [], db);
+      if (!aCols.includes('organization_id')) await dbRun('ALTER TABLE audit_logs ADD COLUMN organization_id TEXT NULL;', [], db);
+      if (!aCols.includes('previous_value')) await dbRun('ALTER TABLE audit_logs ADD COLUMN previous_value TEXT NULL;', [], db);
+      if (!aCols.includes('new_value')) await dbRun('ALTER TABLE audit_logs ADD COLUMN new_value TEXT NULL;', [], db);
+      if (!aCols.includes('reason')) await dbRun('ALTER TABLE audit_logs ADD COLUMN reason TEXT NULL;', [], db);
+      if (!aCols.includes('result')) await dbRun("ALTER TABLE audit_logs ADD COLUMN result TEXT NOT NULL DEFAULT 'SUCCESS';", [], db);
+
+      // 5. Extend announcements for drafts, scheduling, expiry, urgent, multi-org/multi-role
+      const annCols = (await dbAll('PRAGMA table_info(announcements);', [], db)).map(c => c.name);
+      if (!annCols.includes('status')) await dbRun("ALTER TABLE announcements ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED';", [], db);
+      if (!annCols.includes('scheduled_at')) await dbRun('ALTER TABLE announcements ADD COLUMN scheduled_at DATETIME NULL;', [], db);
+      if (!annCols.includes('expires_at')) await dbRun('ALTER TABLE announcements ADD COLUMN expires_at DATETIME NULL;', [], db);
+      if (!annCols.includes('is_urgent')) await dbRun('ALTER TABLE announcements ADD COLUMN is_urgent INTEGER NOT NULL DEFAULT 0;', [], db);
+      if (!annCols.includes('target_orgs')) await dbRun("ALTER TABLE announcements ADD COLUMN target_orgs TEXT NOT NULL DEFAULT '[]';", [], db);
+      if (!annCols.includes('target_roles')) await dbRun("ALTER TABLE announcements ADD COLUMN target_roles TEXT NOT NULL DEFAULT '[]';", [], db);
+
+      // 6. Platform Settings & Organization Feature Overrides
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS platform_settings (
+          setting_key TEXT PRIMARY KEY,
+          setting_value TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'GENERAL',
+          updated_by TEXT NULL,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS organization_feature_overrides (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+          feature_key TEXT NOT NULL,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          config_json TEXT NOT NULL DEFAULT '{}',
+          updated_by TEXT NULL,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(organization_id, feature_key)
+        );
+      `, [], db);
+
+      // 7. Security Incidents
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS security_incidents (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          severity TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
+          status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'INVESTIGATING', 'MITIGATED', 'RESOLVED', 'CLOSED')),
+          target_type TEXT NULL,
+          target_id TEXT NULL,
+          organization_id TEXT NULL,
+          description TEXT NOT NULL,
+          resolution_notes TEXT NULL,
+          created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          assigned_to TEXT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 8. Backup & Recovery Records
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS backup_records (
+          id TEXT PRIMARY KEY,
+          backup_name TEXT NOT NULL,
+          environment TEXT NOT NULL DEFAULT 'PRODUCTION',
+          status TEXT NOT NULL DEFAULT 'COMPLETED' CHECK (status IN ('COMPLETED', 'VERIFIED', 'RESTORED', 'FAILED')),
+          size_bytes INTEGER NOT NULL DEFAULT 0,
+          checksum TEXT NOT NULL,
+          verified_at DATETIME NULL,
+          restored_at DATETIME NULL,
+          created_by TEXT NOT NULL,
+          notes TEXT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 9. Academic Record Interventions
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS academic_interventions (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NOT NULL,
+          category TEXT NOT NULL CHECK (category IN ('IDENTITY_ENROLLMENT', 'MARKS_RESULTS', 'QUIZ_QUESTION')),
+          target_table TEXT NOT NULL,
+          target_id TEXT NOT NULL,
+          field_name TEXT NOT NULL,
+          previous_value TEXT NULL,
+          new_value TEXT NULL,
+          reason TEXT NOT NULL,
+          admin_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 10. User-Consent-Based Impersonation Requests & Sessions
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS impersonation_requests (
+          id TEXT PRIMARY KEY,
+          admin_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          reason TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'ACTIVE', 'ENDED', 'EXPIRED')),
+          duration_minutes INTEGER NOT NULL DEFAULT 30,
+          expires_at DATETIME NULL,
+          started_at DATETIME NULL,
+          ended_at DATETIME NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+    }
   }
 ];
 

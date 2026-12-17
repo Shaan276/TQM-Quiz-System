@@ -36,6 +36,7 @@ export default function ProfileView({ initialSection = 'identity' }) {
   const fileInputRef = useRef(null);
   const passwordSectionRef = useRef(null);
   const [institutionalProfile, setInstitutionalProfile] = useState(null);
+  const [consentRequests, setConsentRequests] = useState([]);
   const [name, setName] = useState(user?.name || '');
   const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [teacherId, setTeacherId] = useState(user?.teacherId || '');
@@ -111,6 +112,14 @@ export default function ProfileView({ initialSection = 'identity' }) {
         if (d.success && d.data?.profile) {
           setInstitutionalProfile(d.data.profile);
         }
+      })
+      .catch(() => {});
+    fetch('/api/v1/super-admin/my-impersonation-requests', {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (d.success) setConsentRequests(d.data.requests || []);
       })
       .catch(() => {});
   }, [accessToken]);
@@ -367,6 +376,53 @@ export default function ProfileView({ initialSection = 'identity' }) {
           <span className="text-[10px] text-[#94A3B8]">Institutional Record</span>
         </div>
       </div>
+
+      {/* User-Consent Assisted Access Requests */}
+      {consentRequests.length > 0 && (
+        <div className="p-5 rounded-2xl bg-[#F59E0B]/10 border border-[#F59E0B]/30 space-y-3">
+          <h3 className="text-sm font-bold text-[#FBBF24]">Assisted Access Consent Requests</h3>
+          {consentRequests.map(cr => (
+            <div key={cr.id} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div>
+                <div className="font-bold text-white">{cr.admin_name} ({cr.admin_email}) requested assisted access</div>
+                <div className="text-[#94A3B8]">Reason: {cr.reason} &bull; Status: {cr.status}</div>
+              </div>
+              {cr.status === 'PENDING' && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch(`/api/v1/super-admin/impersonation/${cr.id}/respond`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ decision: 'APPROVED' })
+                      });
+                      if (res.ok) setConsentRequests(prev => prev.map(x => x.id === cr.id ? { ...x, status: 'APPROVED' } : x));
+                    }}
+                    className="px-3 py-1 rounded-lg bg-[#10B981]/15 text-[#34D399] font-bold"
+                  >
+                    Approve Consent
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await fetch(`/api/v1/super-admin/impersonation/${cr.id}/respond`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ decision: 'REJECTED' })
+                      });
+                      if (res.ok) setConsentRequests(prev => prev.map(x => x.id === cr.id ? { ...x, status: 'REJECTED' } : x));
+                    }}
+                    className="px-3 py-1 rounded-lg bg-[#F43F5E]/15 text-[#F43F5E] font-bold"
+                  >
+                    Reject
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Role-Specific Verified Institutional Identity */}
       {institutionalProfile && (

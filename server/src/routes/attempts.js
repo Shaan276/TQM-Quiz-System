@@ -355,6 +355,15 @@ router.post('/start', authenticateToken, async (req, res, next) => {
         error: { code: 'ERR_ORG_ISOLATION', message: 'This quiz belongs to another institution.' }
       });
     }
+    if (quiz.organization_id) {
+      const orgRow = await dbGet(`SELECT status, suspension_reason FROM organizations WHERE id = ?`, [quiz.organization_id]);
+      if (orgRow?.status === 'SUSPENDED') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_ORG_SUSPENDED', message: `This institution is currently suspended: ${orgRow.suspension_reason || 'New attempts are disabled.'}` }
+        });
+      }
+    }
 
     // 1b. Enforce quiz availability window (start_at / end_at / late_due_date)
     const now = new Date();

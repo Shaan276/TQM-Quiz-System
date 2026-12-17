@@ -29,11 +29,12 @@ import NotificationsView from './views/NotificationsView';
 import HodDashboardView from './views/HodDashboardView';
 import SupportDashboardView from './views/SupportDashboardView';
 import SuperAdminView from './views/SuperAdminView';
+import SuperAdminConsoleView from './views/SuperAdminConsoleView';
 import LiveHostView from './views/LiveHostView';
 import LiveSessionView from './views/LiveSessionView';
 
 export default function App() {
-  const { user, loading, logout, workspaces, switchWorkspace } = useAuth();
+  const { user, accessToken, loading, logout, workspaces, switchWorkspace, setSession } = useAuth();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [quickNavOpen, setQuickNavOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -53,12 +54,15 @@ export default function App() {
   
   // Valid routes supported in Qubeix
   const VALID_ROUTES = [
-    'landing', 'register', 'login', 'forgot-password', 'reset-password',
+    'landing', 'register', 'login', 'platform-admin-login', 'forgot-password', 'reset-password',
     'verify-email', 'profile', 'creator-dashboard', 'quiz-studio',
     'question-bank', 'teacher-insights', 'learner-dashboard', 'quiz-attempt', 'quiz-result',
     'mistake-notebook', 'attempt-history', 'saved-questions', 'assessment-calendar',
     'questions-requests', 'notifications', 'announcements', 'hod-dashboard', 'support-dashboard',
-    'admin-dashboard', 'live-host', 'live-session'
+    'admin-dashboard', 'sa-dashboard', 'sa-orgs', 'sa-org-approvals', 'sa-org-manual', 'sa-org-archived',
+    'sa-users', 'sa-admins', 'sa-interventions', 'sa-impersonation', 'sa-insights',
+    'sa-config', 'sa-support', 'sa-infra', 'sa-security', 'sa-announcements',
+    'live-host', 'live-session'
   ];
 
   function resolvePathToRoute(pathname, currentUser = null) {
@@ -186,7 +190,7 @@ export default function App() {
   // CRITICAL: Wait until AuthContext finishes loading on refresh before evaluating
   useEffect(() => {
     if (loading) return;
-    if (!user && !['landing', 'login', 'register', 'forgot-password', 'reset-password', 'verify-email', 'live-session'].includes(activeRoute)) {
+    if (!user && !['landing', 'login', 'platform-admin-login', 'register', 'forgot-password', 'reset-password', 'verify-email', 'live-session'].includes(activeRoute)) {
       setActiveRoute('landing');
     }
   }, [user, loading, activeRoute, setActiveRoute]);
@@ -484,12 +488,47 @@ export default function App() {
           </header>
         )}
 
+        {/* Persistent Impersonation Indicator */}
+        {user?.impersonationSessionId && (
+          <div className="bg-[#F59E0B]/15 border-b border-[#F59E0B]/40 px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#FBBF24]">
+            <span className="font-bold">
+              Assisted Access Session Active — Acting as {user.name} ({user.role})
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await fetch(`/api/v1/super-admin/impersonation/${user.impersonationSessionId}/end`, {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${accessToken}` }
+                  });
+                } catch {}
+                const restoreTok = localStorage.getItem('qubeix_admin_restore_token');
+                const restoreUsr = localStorage.getItem('qubeix_admin_restore_user');
+                if (restoreTok && restoreUsr) {
+                  setSession(restoreTok, null, JSON.parse(restoreUsr));
+                  localStorage.removeItem('qubeix_admin_restore_token');
+                  localStorage.removeItem('qubeix_admin_restore_user');
+                  setActiveRoute('sa-impersonation');
+                } else {
+                  await logout();
+                  setActiveRoute('platform-admin-login');
+                }
+              }}
+              className="px-3 py-1 rounded-lg bg-[#F59E0B] text-black font-bold text-[11px]"
+            >
+              End Assisted Session
+            </button>
+          </div>
+        )}
+
         {/* Viewport protected by Isolated ErrorBoundary per Route */}
         <main className={`flex-1 min-w-0 ${activeRoute === 'landing' ? 'p-0' : 'p-6 lg:p-10 xl:p-12'}`}>
           <ErrorBoundary key={activeRoute} route={activeRoute} onReset={() => window.location.reload()}>
           {activeRoute === 'landing' && <LandingView setActiveRoute={setActiveRoute} />}
           {activeRoute === 'register' && <RegisterView setActiveRoute={setActiveRoute} />}
           {activeRoute === 'login' && <LoginView setActiveRoute={setActiveRoute} />}
+          {activeRoute === 'platform-admin-login' && <LoginView setActiveRoute={setActiveRoute} initialMode="PLATFORM_ADMIN" />}
           {activeRoute === 'forgot-password' && <ForgotPasswordView setActiveRoute={setActiveRoute} />}
           {activeRoute === 'reset-password' && <ResetPasswordView setActiveRoute={setActiveRoute} />}
           {activeRoute === 'verify-email' && <VerifyEmailView setActiveRoute={setActiveRoute} />}
@@ -614,11 +653,13 @@ export default function App() {
           {activeRoute === 'hod-dashboard' && <HodDashboardView />}
           {activeRoute === 'support-dashboard' && <SupportDashboardView />}
 
-          {/* Superadmin Console (P3) */}
-          {activeRoute === 'admin-dashboard' && (
-            <SuperAdminView
-              setActiveRoute={setActiveRoute}
-            />
+          {/* Superadmin Console & Org Admin Console */}
+          {(activeRoute === 'admin-dashboard' || activeRoute.startsWith('sa-')) && (
+            ['SUPER_ADMIN', 'ADMIN'].includes((user?.role || '').toUpperCase()) ? (
+              <SuperAdminConsoleView activeRoute={activeRoute} setActiveRoute={setActiveRoute} />
+            ) : (
+              <SuperAdminView setActiveRoute={setActiveRoute} />
+            )
           )}
         </ErrorBoundary>
       </main>

@@ -398,6 +398,15 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
 
     const wsScope = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase() === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'INSTITUTIONAL';
     const orgScopeId = wsScope === 'INDIVIDUAL' ? null : (req.user.organizationId || null);
+    if (orgScopeId) {
+      const orgRow = await dbGet(`SELECT status, suspension_reason FROM organizations WHERE id = ?`, [orgScopeId]);
+      if (orgRow?.status === 'SUSPENDED') {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_ORG_SUSPENDED', message: `Organization is suspended: ${orgRow.suspension_reason || 'Read-only mode active.'}` }
+        });
+      }
+    }
     const validDeliveryModes = ['ASSESSMENT', 'TIMED_SELF_PACED', 'TIMED_TEACHER_PACED'];
     const rawDeliveryMode = String(req.body.delivery_mode || req.body.deliveryMode || 'ASSESSMENT').toUpperCase();
     const effectiveDeliveryMode = validDeliveryModes.includes(rawDeliveryMode) ? rawDeliveryMode : 'ASSESSMENT';

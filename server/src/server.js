@@ -30,6 +30,7 @@ const savedQuestionsRoutes = require('./routes/savedQuestions');
 const announcementsRoutes = require('./routes/announcements');
 const supportTicketsRoutes = require('./routes/supportTickets');
 const monitoringRoutes = require('./routes/monitoring');
+const superAdminRoutes = require('./routes/superAdmin');
 const healthRoutes = require('./routes/health');
 
 function createApp(customDb = null) {
@@ -110,6 +111,7 @@ function createApp(customDb = null) {
   app.use('/api/v1/announcements', announcementsRoutes);
   app.use('/api/v1/support-tickets', supportTicketsRoutes);
   app.use('/api/v1/monitoring', monitoringRoutes);
+  app.use('/api/v1/super-admin', superAdminRoutes);
 
   // 6. Serve production client build if exists
   const clientDist = path.resolve(__dirname, '../../client/dist');
