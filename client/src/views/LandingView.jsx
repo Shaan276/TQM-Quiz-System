@@ -37,6 +37,45 @@ export default function LandingView({ setActiveRoute }) {
   const [requestSuccess, setRequestSuccess] = useState(false);
   const [requestError, setRequestError] = useState('');
 
+  const [quizPin, setQuizPin] = useState('');
+  const [activeStakeholder, setActiveStakeholder] = useState('institutions');
+
+  const STAKEHOLDER_DETAILS = {
+    institutions: {
+      title: 'Educational Institutions',
+      desc: 'Centralized assessment administration and institutional visibility across every department, academic session, and examination cycle.',
+      scope: 'Department oversight · Session governance · Institutional analytics'
+    },
+    'org-admins': {
+      title: 'Organizational Administrators',
+      desc: 'Manage institutional users, academic structure, assessments, calendar, and analytics from a unified operations console.',
+      scope: 'Bulk onboarding · Schedule conflict resolution · Audit history'
+    },
+    teachers: {
+      title: 'Teachers',
+      desc: 'Create assessments, manage assigned students, evaluate objective and descriptive responses, and understand cohort performance.',
+      scope: 'Question authoring · Script evaluation · Cohort insights'
+    },
+    students: {
+      title: 'Students',
+      desc: 'Access assigned assessments, participate in a structured exam environment, review permitted results, and raise assessment-related queries.',
+      scope: 'Scheduled exams · Permitted result review · Query tracking'
+    },
+    governance: {
+      title: 'Platform Governance',
+      desc: 'Manage organizations, users, platform settings, infrastructure, and platform-wide security with strict tenant separation. Internal controls are never exposed to ordinary users.',
+      scope: 'Tenant isolation · Platform security · Infrastructure governance'
+    }
+  };
+
+  const handleJoinPin = (e) => {
+    e.preventDefault();
+    if (quizPin.trim()) {
+      try { sessionStorage.setItem('quiz_active_live_pin', quizPin.trim().toUpperCase()); } catch {}
+    }
+    setActiveRoute('live-session');
+  };
+
   const handleSubmitCollegeRequest = async (e) => {
     e.preventDefault();
     setRequestError('');
@@ -95,216 +134,421 @@ export default function LandingView({ setActiveRoute }) {
     setNotes('');
   };
 
+  const activeStakeholderData = STAKEHOLDER_DETAILS[activeStakeholder] || STAKEHOLDER_DETAILS.institutions;
+
   return (
-    <div className="max-w-6xl mx-auto space-y-10 py-6">
-      
-      {/* Hero Welcome Card (Clean Glassmorphism & High Contrast Neumorphic Highlights) */}
-      <div className="p-8 sm:p-12 relative overflow-hidden bg-[#0D1524]/90 border border-white/[0.08] backdrop-blur-xl rounded-3xl shadow-[0_8px_32px_0_rgba(0,0,0,0.37)]">
-        
-        <div className="max-w-3xl space-y-5 relative z-10">
-          
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#111C30] border border-white/10 text-[#34D399] text-xs font-bold uppercase tracking-wider shadow-sm">
-            <Sparkles size={14} className="text-[#34D399]" />
-            Enterprise Institutional Assessment Platform
-          </div>
+    <div className="min-h-screen flex flex-col bg-[#07101D] text-[#F1F5F9]">
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-40 h-16 bg-[#0B1628] border-b border-[#1E304D] px-4 sm:px-6">
+        <div className="max-w-[1200px] mx-auto h-full flex items-center justify-between gap-4 sm:gap-6">
+          <a href="#top" className="flex items-center gap-2.5 shrink-0">
+            <div className="w-8 h-8 rounded bg-[#34D399] flex items-center justify-center">
+              <Layers size={18} className="text-[#022C22]" />
+            </div>
+            <div className="flex flex-col leading-tight">
+              <span className="font-bold text-base text-[#F1F5F9] tracking-tight">QUBEIX</span>
+              <span className="font-mono text-[11px] text-[#94A3B8]">ASSESSMENT PLATFORM</span>
+            </div>
+          </a>
 
-          <h1 className="text-3xl sm:text-5xl font-black text-white leading-tight tracking-tight">
-            Next-Generation Examination &amp; <br />
-            <span className="text-[#38BDF8]">
-              Assessment OS: QUBEIX
-            </span>
-          </h1>
+          <nav aria-label="Public navigation" className="hidden lg:flex items-center gap-6">
+            <a href="#platform" className="text-sm text-[#CBD5E1] hover:text-[#34D399] transition-colors">Platform</a>
+            <a href="#solutions" className="text-sm text-[#CBD5E1] hover:text-[#34D399] transition-colors">Solutions</a>
+            <a href="#features" className="text-sm text-[#CBD5E1] hover:text-[#34D399] transition-colors">Features</a>
+            <a href="#institutions" className="text-sm text-[#CBD5E1] hover:text-[#34D399] transition-colors">For Institutions</a>
+            <a href="#about" className="text-sm text-[#CBD5E1] hover:text-[#34D399] transition-colors">About</a>
+          </nav>
 
-          <p className="text-sm sm:text-base text-[#94A3B8] leading-relaxed max-w-2xl font-medium">
-            Empower colleges, universities, and training academies with server-authoritative live multiplayer battles, proctored self-paced tests, automated grading, and anti-cheat monitoring.
-          </p>
-
-          <div className="pt-3 flex flex-wrap items-center gap-3.5">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button type="button" onClick={() => setActiveRoute('live-session')} className="px-3 py-2 rounded text-xs font-bold text-[#34D399] hover:bg-[#101E34] transition-colors">
+              Join Quiz
+            </button>
             {user ? (
               <button
+                type="button"
                 onClick={() => {
                   const role = (user.role || '').toUpperCase();
-                  if (role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'ORG_ADMIN') {
-                    setActiveRoute('admin-dashboard');
-                  } else if (role === 'TEACHER' || role === 'CREATOR') {
-                    setActiveRoute('creator-dashboard');
-                  } else {
-                    setActiveRoute('learner-dashboard');
-                  }
+                  if (role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'ORG_ADMIN') setActiveRoute('admin-dashboard');
+                  else if (role === 'HOD') setActiveRoute('hod-dashboard');
+                  else if (role === 'SUPPORT') setActiveRoute('support-dashboard');
+                  else if (role === 'TEACHER' || role === 'CREATOR') setActiveRoute('creator-dashboard');
+                  else setActiveRoute('learner-dashboard');
                 }}
-                className="btn-emerald-primary text-sm py-3 px-6 gap-2 font-bold shadow-lg shadow-[#10B981]/20 hover:scale-[1.02] transition-transform"
+                className="px-4 py-2 rounded bg-[#34D399] text-[#022C22] text-xs font-bold hover:bg-[#10B981] transition-colors"
               >
-                Launch {
-                  ['SUPER_ADMIN', 'ADMIN', 'ORG_ADMIN'].includes((user.role || '').toUpperCase())
-                    ? 'Admin Portal'
-                    : ['TEACHER', 'CREATOR'].includes((user.role || '').toUpperCase())
-                    ? 'Teacher Studio'
-                    : 'Student Arena'
-                }
-                <ArrowRight size={16} />
+                Open Dashboard
               </button>
             ) : (
               <>
-                <button
-                  onClick={() => setActiveRoute('register')}
-                  className="btn-emerald-primary text-sm py-3 px-6 gap-2 font-bold shadow-lg shadow-[#10B981]/20 hover:scale-[1.02] transition-transform"
-                >
-                  Create Student / Teacher Account
-                  <ArrowRight size={16} />
+                <button type="button" onClick={() => setActiveRoute('login')} className="px-3 py-2 rounded text-xs font-bold text-[#CBD5E1] hover:text-white transition-colors">
+                  Log In
                 </button>
-
-                <button
-                  onClick={() => setActiveRoute('login')}
-                  className="btn-secondary text-sm py-3 px-6 font-bold hover:bg-[#1B2A44]"
-                >
-                  Sign In to Qubeix
+                <button type="button" onClick={() => setShowRequestModal(true)} className="hidden sm:inline-flex px-3.5 py-2 rounded border border-[#1E304D] text-xs font-bold text-[#F1F5F9] hover:bg-[#101E34] transition-colors">
+                  Register Your Institution
                 </button>
-
-                <button
-                  onClick={() => setActiveRoute('live-session')}
-                  className="text-xs py-3 px-5 rounded-xl bg-[#10B981]/15 border border-[#10B981]/40 hover:bg-[#10B981]/25 text-[#34D399] hover:text-white transition-all font-bold flex items-center gap-2 shadow-sm"
-                >
-                  <Radio size={15} />
-                  <span>Join Live Quiz (No Login)</span>
-                </button>
-
-                {/* Request College to Register CTA */}
-                <button
-                  onClick={() => setShowRequestModal(true)}
-                  className="text-xs py-3 px-5 rounded-xl bg-[#111A2E] border border-white/10 hover:border-[#38BDF8]/50 text-[#38BDF8] hover:text-white transition-all font-bold flex items-center gap-2 shadow-sm"
-                >
-                  <Building2 size={15} />
-                  <span>Request College to Register</span>
+                <button type="button" onClick={() => setActiveRoute('register')} className="px-4 py-2 rounded bg-[#34D399] text-[#022C22] text-xs font-bold hover:bg-[#10B981] transition-colors">
+                  Get Started
                 </button>
               </>
             )}
           </div>
         </div>
+      </header>
 
-        {/* Quick Platform Metrics Banner */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-10 pt-6 border-t border-white/[0.08] text-xs">
-          <div>
-            <span className="text-[10px] text-[#64748B] uppercase font-bold tracking-wider">Engine</span>
-            <p className="font-extrabold text-white text-sm mt-0.5 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#10B981] animate-ping" />
-              100% Real-Time
-            </p>
-          </div>
-          <div>
-            <span className="text-[10px] text-[#64748B] uppercase font-bold tracking-wider">Anti-Cheat</span>
-            <p className="font-extrabold text-white text-sm mt-0.5 text-[#38BDF8]">
-              Tab &amp; Fullscreen Audit
-            </p>
-          </div>
-          <div>
-            <span className="text-[10px] text-[#64748B] uppercase font-bold tracking-wider">Hierarchy</span>
-            <p className="font-extrabold text-white text-sm mt-0.5 text-[#A78BFA]">
-              Department &amp; Section Scoped
-            </p>
-          </div>
-          <div>
-            <span className="text-[10px] text-[#64748B] uppercase font-bold tracking-wider">Security</span>
-            <p className="font-extrabold text-white text-sm mt-0.5 text-[#FBBF24]">
-              Multi-Role Gate Approval
-            </p>
-          </div>
-        </div>
-
-      </div>
-
-      {/* 4 Professional Capability Pillars (Neumorphic Glass Panels) */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between px-1">
-          <h2 className="text-base font-extrabold text-white flex items-center gap-2">
-            <Layers size={18} className="text-[#34D399]" />
-            Core Platform Capabilities
-          </h2>
-          <span className="text-xs text-[#94A3B8] font-semibold">Institutional Grade Architecture</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          
-          <div className="p-5 rounded-2xl bg-[#0D1524]/70 border border-white/[0.06] backdrop-blur-md shadow-sm space-y-3 hover:border-[#10B981]/40 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30 flex items-center justify-center font-bold">
-              <Radio size={20} className="animate-pulse" />
+      <main id="top" className="flex-1">
+        {/* Hero Section */}
+        <section className="border-b border-[#1E304D] py-12 lg:py-16 px-4 sm:px-6 bg-[#07101D]">
+          <div className="max-w-[1200px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+            <div className="lg:col-span-5 flex flex-col gap-5">
+              <span className="self-start px-2.5 py-1 rounded bg-[#78350F] text-[#FDE68A] font-mono text-xs">
+                Assess Better. Understand More. Improve Continuously.
+              </span>
+              <h1 className="text-3xl sm:text-4xl font-bold text-[#F1F5F9] leading-tight tracking-tight">
+                Assessment Management, Built for Better Outcomes.
+              </h1>
+              <p className="text-[15px] text-[#CBD5E1] leading-relaxed">
+                Create assessments, manage participation, evaluate performance, and gain meaningful academic insights—all through one institutional platform.
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button type="button" onClick={() => setActiveRoute('register')} className="px-5 py-2.5 rounded bg-[#34D399] text-[#022C22] font-bold text-sm hover:bg-[#10B981] transition-colors">
+                  Get Started
+                </button>
+                <a href="#features" className="px-5 py-2.5 rounded border border-[#1E304D] font-bold text-sm text-[#F1F5F9] hover:bg-[#101E34] transition-colors">
+                  Explore Platform
+                </a>
+              </div>
+              <form id="join-quiz" onSubmit={handleJoinPin} className="bg-[#0B1628] border border-[#1E304D] rounded-md p-3.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="desktop-quiz-code" className="text-xs font-bold text-[#F1F5F9]">Join a Quiz Directly</label>
+                  <span className="font-mono text-xs text-[#34D399]">No login required</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="desktop-quiz-code"
+                    type="text"
+                    value={quizPin}
+                    onChange={(e) => setQuizPin(e.target.value)}
+                    placeholder="Enter Quiz Code (e.g. QBX-4829)"
+                    className="flex-1 min-w-0 px-3 py-2 rounded border border-[#1E304D] bg-[#07101D] font-mono text-xs text-[#F1F5F9] placeholder:text-[#94A3B8]"
+                  />
+                  <button type="submit" className="px-4 py-2 rounded bg-[#182842] border border-[#1E304D] font-bold text-xs text-[#F1F5F9] hover:border-[#34D399] transition-colors shrink-0">
+                    Join Quiz
+                  </button>
+                </div>
+              </form>
             </div>
-            <h3 className="text-sm font-extrabold text-white">Live Multiplayer Battles</h3>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Synchronous classroom competitions with live PIN access, countdown timers, server-side streaks, and interactive podium leaderboards.
-            </p>
-          </div>
 
-          <div className="p-5 rounded-2xl bg-[#0D1524]/70 border border-white/[0.06] backdrop-blur-md shadow-sm space-y-3 hover:border-[#38BDF8]/40 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30 flex items-center justify-center font-bold">
-              <BookOpen size={20} />
+            {/* Realistic QUBEIX Product Preview */}
+            <div className="lg:col-span-7 bg-[#0B1628] border border-[#1E304D] rounded-md overflow-hidden">
+              <div className="h-10 px-4 border-b border-[#1E304D] bg-[#101E34] flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-xs text-[#34D399]">QUBEIX</span>
+                  <span className="font-mono text-xs text-[#94A3B8]">· Institutional Assessment Command</span>
+                </div>
+                <span className="px-2 py-0.5 rounded bg-[#064E3B] text-[#A7F3D0] font-bold text-xs">Live Term</span>
+              </div>
+              <div className="p-4 flex flex-col gap-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="bg-[#07101D] border border-[#1E304D] rounded p-3">
+                    <p className="text-xs font-bold text-[#94A3B8]">Active Assessments</p>
+                    <p className="font-mono text-xl font-bold text-[#F1F5F9] tabular-nums mt-1">18</p>
+                  </div>
+                  <div className="bg-[#07101D] border border-[#1E304D] rounded p-3">
+                    <p className="text-xs font-bold text-[#94A3B8]">Participation</p>
+                    <p className="font-mono text-xl font-bold text-[#34D399] tabular-nums mt-1">96.4%</p>
+                  </div>
+                  <div className="bg-[#07101D] border border-[#1E304D] rounded p-3">
+                    <p className="text-xs font-bold text-[#94A3B8]">Mean Score</p>
+                    <p className="font-mono text-xl font-bold text-[#F1F5F9] tabular-nums mt-1">74.8%</p>
+                  </div>
+                  <div className="bg-[#07101D] border border-[#1E304D] rounded p-3">
+                    <p className="text-xs font-bold text-[#94A3B8]">Evaluated</p>
+                    <p className="font-mono text-xl font-bold text-[#FBBF24] tabular-nums mt-1">1,420</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <div className="sm:col-span-7 bg-[#07101D] border border-[#1E304D] rounded p-3 flex flex-col gap-2">
+                    <p className="text-xs font-bold text-[#CBD5E1]">Upcoming Assessments</p>
+                    <div className="divide-y divide-[#1E304D]">
+                      <div className="py-2 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-[#F1F5F9]">CS-301 Data Structures</p>
+                          <p className="font-mono text-xs text-[#94A3B8]">B.Tech CSE Sem 5 · 340 Students</p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-[#0C4A6E] text-[#BAE6FD] font-bold text-xs">Tomorrow</span>
+                      </div>
+                      <div className="py-2 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-[#F1F5F9]">EC-204 Digital Logic</p>
+                          <p className="font-mono text-xs text-[#94A3B8]">B.Tech ECE Sem 3 · 124 Students</p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-[#182842] text-[#CBD5E1] font-bold text-xs">22 Dec</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="sm:col-span-5 bg-[#07101D] border border-[#1E304D] rounded p-3 flex flex-col gap-2">
+                    <p className="text-xs font-bold text-[#CBD5E1]">Recent Activity</p>
+                    <div className="flex flex-col gap-2">
+                      <div className="border-l-2 border-[#34D399] pl-2.5">
+                        <p className="text-xs text-[#F1F5F9]">ME-310 results published</p>
+                        <p className="font-mono text-xs text-[#94A3B8]">232 scripts · 14:00</p>
+                      </div>
+                      <div className="border-l-2 border-[#FBBF24] pl-2.5">
+                        <p className="text-xs text-[#F1F5F9]">Schedule overlap flagged</p>
+                        <p className="font-mono text-xs text-[#94A3B8]">CS-305 / CS-308</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <h3 className="text-sm font-extrabold text-white">Self-Paced Assessments</h3>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Flexible practice tests and official exams featuring question and option shuffling, Mistake Notebook review, and instant evaluation.
-            </p>
           </div>
+        </section>
 
-          <div className="p-5 rounded-2xl bg-[#0D1524]/70 border border-white/[0.06] backdrop-blur-md shadow-sm space-y-3 hover:border-[#8B5CF6]/40 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-[#8B5CF6]/15 text-[#A78BFA] border border-[#8B5CF6]/30 flex items-center justify-center font-bold">
-              <GraduationCap size={20} />
+        {/* Trust & Platform Positioning */}
+        <section id="platform" className="border-b border-[#1E304D] py-12 px-4 sm:px-6 bg-[#0B1628]">
+          <div className="max-w-[1200px] mx-auto flex flex-col gap-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div>
+                <p className="font-mono text-xs text-[#34D399]">ROLE-BASED ARCHITECTURE</p>
+                <h2 className="text-2xl font-bold text-[#F1F5F9] mt-1">One institutional platform with dedicated workspaces</h2>
+              </div>
+              <p className="text-sm text-[#CBD5E1] max-w-md">Every stakeholder operates inside a permission-scoped workspace designed for their exact assessment responsibilities.</p>
             </div>
-            <h3 className="text-sm font-extrabold text-white">Institutional Hierarchy</h3>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Model departments, classes, academic cohorts, and sections. Assign tests with strict submission deadlines and attempt limits.
-            </p>
-          </div>
-
-          <div className="p-5 rounded-2xl bg-[#0D1524]/70 border border-white/[0.06] backdrop-blur-md shadow-sm space-y-3 hover:border-[#F59E0B]/40 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30 flex items-center justify-center font-bold">
-              <BarChart3 size={20} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {[
+                { title: 'Educational Institutions', desc: 'Unified academic governance & examination oversight.' },
+                { title: 'Organizational Admins', desc: 'Configure structure, users, schedules, and audits.' },
+                { title: 'Teachers', desc: 'Author assessments, evaluate scripts, inspect trends.' },
+                { title: 'Students', desc: 'Take secure assessments & review permitted results.' },
+                { title: 'Platform Admins', desc: 'Maintain tenant isolation & platform-wide security.' }
+              ].map((item) => (
+                <div key={item.title} className="bg-[#07101D] border border-[#1E304D] rounded p-4">
+                  <p className="text-xs font-bold text-[#F1F5F9]">{item.title}</p>
+                  <p className="text-xs text-[#94A3B8] mt-1">{item.desc}</p>
+                </div>
+              ))}
             </div>
-            <h3 className="text-sm font-extrabold text-white">Advanced Insights</h3>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Detailed distractor distribution, question-level accuracy metrics, difficulty ratings, and individual student mastery tracking.
-            </p>
           </div>
+        </section>
 
+        {/* Platform Capabilities */}
+        <section id="features" className="border-b border-[#1E304D] py-16 px-4 sm:px-6 bg-[#07101D]">
+          <div className="max-w-[1200px] mx-auto flex flex-col gap-10">
+            <div>
+              <p className="font-mono text-xs text-[#34D399]">PLATFORM CAPABILITIES</p>
+              <h2 className="text-2xl font-bold text-[#F1F5F9] mt-1">Built for the full institutional assessment lifecycle</h2>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <article className="lg:col-span-7 bg-[#0B1628] border border-[#1E304D] rounded-md p-6 flex flex-col justify-between gap-5">
+                <div>
+                  <span className="font-mono text-xs text-[#FBBF24]">AUTHORING &amp; DELIVERY</span>
+                  <h3 className="text-xl font-semibold text-[#F1F5F9] mt-1">Assessment Creation &amp; Management</h3>
+                  <p className="text-sm text-[#CBD5E1] mt-1">Create, configure, schedule, publish, and manage objective and descriptive assessments with strict timing windows.</p>
+                </div>
+                <div className="bg-[#07101D] border border-[#1E304D] rounded divide-y divide-[#1E304D]">
+                  <div className="px-3.5 py-2.5 flex items-center justify-between"><span className="text-xs font-bold text-[#F1F5F9]">Question Bank &amp; Weightage</span><span className="font-mono text-xs text-[#34D399]">MCQ · Descriptive</span></div>
+                  <div className="px-3.5 py-2.5 flex items-center justify-between"><span className="text-xs font-bold text-[#F1F5F9]">Window &amp; Cohort Targeting</span><span className="font-mono text-xs text-[#CBD5E1]">Section-scoped</span></div>
+                </div>
+              </article>
+
+              <article className="lg:col-span-5 bg-[#0B1628] border border-[#1E304D] rounded-md p-6 flex flex-col justify-between gap-4">
+                <div>
+                  <span className="font-mono text-xs text-[#34D399]">ACADEMIC HIERARCHY</span>
+                  <h3 className="text-xl font-semibold text-[#F1F5F9] mt-1">Institutional Administration</h3>
+                  <p className="text-sm text-[#CBD5E1] mt-1">Manage students, teachers, departments, courses, sections, and memberships in one structured model.</p>
+                </div>
+                <div className="bg-[#07101D] border border-[#1E304D] rounded p-3 flex flex-col gap-1.5 font-mono text-xs">
+                  <span className="text-[#F1F5F9]">Institution → Department (CSE)</span>
+                  <span className="text-[#CBD5E1] pl-3">→ Course (B.Tech) → Section (Sem 5-A)</span>
+                  <span className="text-[#34D399] pl-6">→ Teacher &amp; Student Memberships</span>
+                </div>
+              </article>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <article className="bg-[#0B1628] border border-[#1E304D] rounded-md p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <Clock size={22} className="text-[#34D399]" />
+                  <span className="px-2 py-0.5 rounded bg-[#064E3B] text-[#A7F3D0] font-bold text-xs">Focus Mode</span>
+                </div>
+                <h3 className="text-base font-semibold text-[#F1F5F9]">Assessment Participation</h3>
+                <p className="text-xs text-[#CBD5E1]">Structured, distraction-free exam delivery with server-verified timers and session continuity.</p>
+              </article>
+
+              <article className="bg-[#0B1628] border border-[#1E304D] rounded-md p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <CheckCircle2 size={22} className="text-[#FBBF24]" />
+                  <span className="px-2 py-0.5 rounded bg-[#78350F] text-[#FDE68A] font-bold text-xs">Audited</span>
+                </div>
+                <h3 className="text-base font-semibold text-[#F1F5F9]">Evaluation &amp; Results</h3>
+                <p className="text-xs text-[#CBD5E1]">Objective auto-scoring, descriptive rubric grading, and authorized result modification tracking.</p>
+              </article>
+
+              <article className="bg-[#0B1628] border border-[#1E304D] rounded-md p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <BarChart3 size={22} className="text-[#38BDF8]" />
+                  <span className="font-mono text-xs text-[#34D399] tabular-nums">74.8% Avg</span>
+                </div>
+                <h3 className="text-base font-semibold text-[#F1F5F9]">Analytics &amp; Insights</h3>
+                <p className="text-xs text-[#CBD5E1]">Understand participation rates, item difficulty, score distributions, and department trends.</p>
+              </article>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <article className="bg-[#101E34] border border-[#1E304D] rounded-md p-5 flex items-start gap-4">
+                <GraduationCap size={24} className="text-[#34D399] shrink-0" />
+                <div>
+                  <h3 className="text-base font-semibold text-[#F1F5F9]">Academic Calendar</h3>
+                  <p className="text-xs text-[#CBD5E1] mt-1">Coordinate examination schedules, academic sessions, and institutional events with cohort conflict visibility.</p>
+                </div>
+              </article>
+
+              <article className="bg-[#101E34] border border-[#1E304D] rounded-md p-5 flex items-start gap-4">
+                <ShieldCheck size={24} className="text-[#FBBF24] shrink-0" />
+                <div>
+                  <h3 className="text-base font-semibold text-[#F1F5F9]">Governance &amp; Accountability</h3>
+                  <p className="text-xs text-[#CBD5E1] mt-1">Role-based permissions, administrative history logs, and controlled institutional access at every step.</p>
+                </div>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        {/* How QUBEIX Works */}
+        <section id="solutions" className="border-b border-[#1E304D] py-14 px-4 sm:px-6 bg-[#0B1628]">
+          <div className="max-w-[1200px] mx-auto flex flex-col gap-8">
+            <div>
+              <p className="font-mono text-xs text-[#34D399]">WORKFLOW</p>
+              <h2 className="text-2xl font-bold text-[#F1F5F9] mt-1">How QUBEIX Works</h2>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              {[
+                { step: 'Step 1', text: 'Institution joins QUBEIX', warn: false },
+                { step: 'Step 2', text: 'Org Admin configures structure', warn: false },
+                { step: 'Step 3', text: 'Teachers create & publish', warn: false },
+                { step: 'Step 4', text: 'Students participate', warn: false },
+                { step: 'Step 5', text: 'Evaluators assess responses', warn: false },
+                { step: 'Step 6', text: 'Admins inspect analytics', warn: false },
+                { step: 'Step 7', text: 'Evidence improves quality', warn: true }
+              ].map((s) => (
+                <div key={s.step} className="bg-[#07101D] border border-[#1E304D] rounded p-3.5 flex flex-col gap-2">
+                  <span className={`font-mono text-xs ${s.warn ? 'text-[#FBBF24]' : 'text-[#34D399]'}`}>{s.step}</span>
+                  <p className="text-xs font-bold text-[#F1F5F9]">{s.text}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Built for Every Institutional Role */}
+        <section id="institutions" className="border-b border-[#1E304D] py-14 px-4 sm:px-6 bg-[#07101D]">
+          <div className="max-w-[1200px] mx-auto flex flex-col gap-6">
+            <div>
+              <p className="font-mono text-xs text-[#34D399]">STAKEHOLDER WORKSPACES</p>
+              <h2 className="text-2xl font-bold text-[#F1F5F9] mt-1">Built for every institutional role</h2>
+            </div>
+
+            <div role="tablist" className="flex flex-wrap items-center gap-2 border-b border-[#1E304D] pb-3">
+              {[
+                { id: 'institutions', label: 'Institutions' },
+                { id: 'org-admins', label: 'Organizational Admins' },
+                { id: 'teachers', label: 'Teachers' },
+                { id: 'students', label: 'Students' },
+                { id: 'governance', label: 'Platform Governance' }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveStakeholder(t.id)}
+                  className={`px-4 py-2 rounded font-bold text-xs transition-colors ${
+                    activeStakeholder === t.id
+                      ? 'bg-[#34D399] text-[#022C22]'
+                      : 'border border-[#1E304D] text-[#CBD5E1] hover:text-white'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+              <div className="md:col-span-7 flex flex-col gap-2">
+                <h3 className="text-xl font-semibold text-[#F1F5F9]">{activeStakeholderData.title}</h3>
+                <p className="text-[15px] text-[#CBD5E1]">{activeStakeholderData.desc}</p>
+              </div>
+              <div className="md:col-span-5 bg-[#07101D] border border-[#1E304D] rounded p-4 flex flex-col gap-2">
+                <p className="font-mono text-xs text-[#34D399]">Workspace Scope</p>
+                <p className="text-xs text-[#F1F5F9]">{activeStakeholderData.scope}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Quality & Security */}
+        <section id="about" className="border-b border-[#1E304D] py-16 px-4 sm:px-6 bg-[#0B1628]">
+          <div className="max-w-[1200px] mx-auto grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div className="bg-[#07101D] border border-[#1E304D] rounded-md p-6 flex flex-col gap-4">
+              <span className="font-mono text-xs text-[#FBBF24]">QUALITY PHILOSOPHY</span>
+              <h2 className="text-2xl font-bold text-[#F1F5F9]">Better Assessment Processes. Stronger Academic Quality.</h2>
+              <p className="text-sm text-[#CBD5E1]">QUBEIX applies Total Quality Management principles to academic evaluation—supporting continuous improvement, stakeholder focus, evidence-based decisions, and error prevention.</p>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs text-[#F1F5F9]">
+                <li className="flex items-center gap-2"><CheckCircle2 size={15} className="text-[#34D399] shrink-0" />Reliable assessment processes</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={15} className="text-[#34D399] shrink-0" />Evidence-based decisions</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={15} className="text-[#34D399] shrink-0" />Error prevention workflows</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={15} className="text-[#34D399] shrink-0" />Data integrity &amp; accountability</li>
+              </ul>
+            </div>
+
+            <div className="bg-[#07101D] border border-[#1E304D] rounded-md p-6 flex flex-col gap-4">
+              <span className="font-mono text-xs text-[#34D399]">SECURITY &amp; GOVERNANCE</span>
+              <h2 className="text-2xl font-bold text-[#F1F5F9]">Controlled institutional access and verifiable auditability</h2>
+              <p className="text-sm text-[#CBD5E1]">Every administrative action, result modification, and examination window is governed by strict role boundaries and institutional data isolation.</p>
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs text-[#F1F5F9]">
+                <li className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#34D399] shrink-0" />Role-based access control</li>
+                <li className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#34D399] shrink-0" />Institutional data separation</li>
+                <li className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#34D399] shrink-0" />Controlled result modification</li>
+                <li className="flex items-center gap-2"><ShieldCheck size={15} className="text-[#34D399] shrink-0" />Administrative audit trails</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        {/* Final CTA */}
+        <section id="final-cta" className="py-16 px-4 sm:px-6 bg-[#07101D]">
+          <div className="max-w-[900px] mx-auto bg-[#0B1628] border border-[#1E304D] rounded-md p-8 sm:p-10 text-center flex flex-col items-center gap-4">
+            <h2 className="text-2xl font-bold text-[#F1F5F9]">Bring Your Institution&#39;s Assessments Together.</h2>
+            <p className="text-[15px] text-[#CBD5E1] max-w-xl">Start managing assessments, participation, and academic insights through one connected platform.</p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button type="button" onClick={() => setShowRequestModal(true)} className="px-5 py-2.5 rounded bg-[#34D399] text-[#022C22] font-bold text-sm hover:bg-[#10B981] transition-colors">
+                Register Your Institution
+              </button>
+              <button type="button" onClick={() => setActiveRoute('login')} className="px-5 py-2.5 rounded border border-[#1E304D] font-bold text-sm text-[#F1F5F9] hover:bg-[#101E34] transition-colors">
+                Log In
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-[#1E304D] bg-[#0B1628] py-8 px-4 sm:px-6">
+        <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-sm text-[#F1F5F9]">QUBEIX</span>
+            <span className="font-mono text-xs text-[#94A3B8]">© 2026 QUBEIX. All rights reserved.</span>
+          </div>
+          <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-center gap-5 text-xs text-[#CBD5E1]">
+            <a href="#about" className="hover:text-white">About QUBEIX</a>
+            <a href="#platform" className="hover:text-white">Platform</a>
+            <a href="#features" className="hover:text-white">Features</a>
+            <button type="button" onClick={() => setShowRequestModal(true)} className="hover:text-white">Institutional Registration</button>
+            <button type="button" onClick={() => setActiveRoute('login')} className="hover:text-white">Login</button>
+          </nav>
         </div>
-      </div>
-
-      {/* Manual Testing Credentials Quick Reference Card */}
-      <div className="p-6 rounded-2xl bg-[#0D1524]/90 border border-white/[0.08] backdrop-blur-md shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
-          <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-            <Users size={16} className="text-[#38BDF8]" />
-            Quick Demo Accounts for Testing
-          </h3>
-          <span className="text-xs text-[#34D399] font-mono">Password: Password123! (for all demo accounts)</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-          
-          <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
-            <span className="text-[10px] font-bold text-[#F59E0B] uppercase">Super Admin</span>
-            <p className="font-mono text-white select-all">admin@qubeix.com</p>
-            <p className="text-[11px] text-[#64748B]">Full platform &amp; user control</p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
-            <span className="text-[10px] font-bold text-[#38BDF8] uppercase">Organization Admin</span>
-            <p className="font-mono text-white select-all">orgadmin@qubeix.com</p>
-            <p className="text-[11px] text-[#64748B]">Hierarchy &amp; teacher approvals</p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
-            <span className="text-[10px] font-bold text-[#8B5CF6] uppercase">Instructors / Teachers</span>
-            <p className="font-mono text-white select-all">teacher1@qubeix.com</p>
-            <p className="text-[11px] text-[#64748B]">Also teacher2@qubeix.com</p>
-          </div>
-
-          <div className="p-3.5 rounded-xl bg-[#080E18] border border-white/[0.06] space-y-1">
-            <span className="text-[10px] font-bold text-[#10B981] uppercase">Students / Learners</span>
-            <p className="font-mono text-white select-all">student1@qubeix.com</p>
-            <p className="text-[11px] text-[#64748B]">Also student2 &amp; student3@qubeix.com</p>
-          </div>
-
-        </div>
-      </div>
+      </footer>
 
       {/* Modal: Request College to Register */}
       {showRequestModal && (
