@@ -48,7 +48,27 @@ const ROLE_DEFAULT_PERMISSIONS = {
     'org:structure_manage',
     'org:users_view',
     'org:permissions_manage',
-    'analytics:org_view'
+    'analytics:org_view',
+    'org:students:view',
+    'org:students:manage',
+    'org:students:invite',
+    'org:teachers:request',
+    'org:teachers:approve',
+    'org:admins:request',
+    'org:structure:manage',
+    'org:assessments:create',
+    'org:assessments:edit',
+    'org:assessments:publish',
+    'org:assessments:manage',
+    'org:submissions:view',
+    'org:submissions:export',
+    'org:results:view',
+    'org:results:export',
+    'org:reports:export',
+    'org:announcements:manage',
+    'org:settings:manage',
+    'org:permissions:manage',
+    'org:audit:view'
   ],
   SUPER_ADMIN: ['*']
 };

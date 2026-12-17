@@ -30,6 +30,7 @@ import HodDashboardView from './views/HodDashboardView';
 import SupportDashboardView from './views/SupportDashboardView';
 import SuperAdminView from './views/SuperAdminView';
 import SuperAdminConsoleView from './views/SuperAdminConsoleView';
+import OrgAdminConsoleView from './views/OrgAdminConsoleView';
 import LiveHostView from './views/LiveHostView';
 import LiveSessionView from './views/LiveSessionView';
 
@@ -59,7 +60,10 @@ export default function App() {
     'question-bank', 'teacher-insights', 'learner-dashboard', 'quiz-attempt', 'quiz-result',
     'mistake-notebook', 'attempt-history', 'saved-questions', 'assessment-calendar',
     'questions-requests', 'notifications', 'announcements', 'hod-dashboard', 'support-dashboard',
-    'admin-dashboard', 'sa-dashboard', 'sa-orgs', 'sa-org-approvals', 'sa-org-manual', 'sa-org-archived',
+    'admin-dashboard', 'oa-dashboard', 'oa-institution', 'oa-structure', 'oa-students',
+    'oa-teachers', 'oa-admins', 'oa-academic', 'oa-assessments', 'oa-submissions',
+    'oa-results', 'oa-analytics', 'oa-announcements', 'oa-settings', 'oa-support-audit',
+    'sa-dashboard', 'sa-orgs', 'sa-org-approvals', 'sa-org-manual', 'sa-org-archived',
     'sa-users', 'sa-admins', 'sa-interventions', 'sa-impersonation', 'sa-insights',
     'sa-config', 'sa-support', 'sa-infra', 'sa-security', 'sa-announcements',
     'live-host', 'live-session'
@@ -654,9 +658,11 @@ export default function App() {
           {activeRoute === 'support-dashboard' && <SupportDashboardView />}
 
           {/* Superadmin Console & Org Admin Console */}
-          {(activeRoute === 'admin-dashboard' || activeRoute.startsWith('sa-')) && (
+          {(activeRoute === 'admin-dashboard' || activeRoute.startsWith('sa-') || activeRoute.startsWith('oa-')) && (
             ['SUPER_ADMIN', 'ADMIN'].includes((user?.role || '').toUpperCase()) ? (
               <SuperAdminConsoleView activeRoute={activeRoute} setActiveRoute={setActiveRoute} />
+            ) : (user?.role || '').toUpperCase() === 'ORG_ADMIN' ? (
+              <OrgAdminConsoleView activeRoute={activeRoute} setActiveRoute={setActiveRoute} />
             ) : (
               <SuperAdminView setActiveRoute={setActiveRoute} />
             )

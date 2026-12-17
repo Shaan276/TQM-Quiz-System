@@ -261,14 +261,27 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                 </div>
               )}
 
-              {/* 6. ORG ADMIN */}
+              {/* 6. ORG ADMIN — 9-GROUP ORGANIZATIONAL CONSOLE */}
               {isOrgAdmin && (
                 <>
                   <div className="space-y-1">
-                    {groupHeader('admin', 'Institutional Admin', 'text-[#FBBF24]')}
+                    {groupHeader('admin', 'Organization Admin', 'text-[#FBBF24]')}
                     {openGroups.admin && (
                       <div className="space-y-1">
-                        {navBtn('admin-dashboard', 'Members & Structure', ShieldCheck, 'amber')}
+                        {navBtn('oa-dashboard', '1. Dashboard', LayoutDashboard, 'amber')}
+                        {navBtn('oa-institution', '2. Institution Profile', Building2, 'amber')}
+                        {navBtn('oa-structure', '2b. Academic Structure', FolderKanban, 'cyan')}
+                        {navBtn('oa-students', '3. Student Directory', Users, 'emerald')}
+                        {navBtn('oa-teachers', '3b. Teacher Management', GraduationCap, 'sky')}
+                        {navBtn('oa-admins', '3c. Admin Directory', ShieldCheck, 'purple')}
+                        {navBtn('oa-academic', '4. Academic Admin', BookMarked, 'cyan')}
+                        {navBtn('oa-assessments', '5. Assessments Control', ClipboardCheck, 'emerald')}
+                        {navBtn('oa-submissions', '5b. Inspect Submissions', History, 'amber')}
+                        {navBtn('oa-results', '5c. Results Governance', BarChart3, 'purple')}
+                        {navBtn('oa-analytics', '6. Analytics & Reports', BarChart3, 'sky')}
+                        {navBtn('oa-announcements', '7. Announcements', Megaphone, 'amber')}
+                        {navBtn('oa-settings', '8. Org Settings', Sliders, 'cyan')}
+                        {navBtn('oa-support-audit', '9. Support & Audit', ShieldAlert, 'rose')}
                         {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
                       </div>
                     )}

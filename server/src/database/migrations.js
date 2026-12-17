@@ -1521,6 +1521,74 @@ const MIGRATIONS = [
         );
       `, [], db);
     }
+  },
+  {
+    version: 23,
+    name: '023_org_admin_console',
+    up: async (db) => {
+      // 1. Extend organizations with contact & settings fields
+      const oCols = (await dbAll('PRAGMA table_info(organizations);', [], db)).map(c => c.name);
+      if (!oCols.includes('contact_email')) await dbRun('ALTER TABLE organizations ADD COLUMN contact_email TEXT NULL;', [], db);
+      if (!oCols.includes('contact_phone')) await dbRun('ALTER TABLE organizations ADD COLUMN contact_phone TEXT NULL;', [], db);
+      if (!oCols.includes('address')) await dbRun('ALTER TABLE organizations ADD COLUMN address TEXT NULL;', [], db);
+      if (!oCols.includes('website')) await dbRun('ALTER TABLE organizations ADD COLUMN website TEXT NULL;', [], db);
+      if (!oCols.includes('org_settings_json')) await dbRun("ALTER TABLE organizations ADD COLUMN org_settings_json TEXT NOT NULL DEFAULT '{}';", [], db);
+
+      // 2. Student Invitations
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS student_invitations (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+          email TEXT NOT NULL,
+          name TEXT NOT NULL,
+          department_id TEXT NULL,
+          class_id TEXT NULL,
+          section_id TEXT NULL,
+          roll_number TEXT NULL,
+          invite_token TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'ACCEPTED', 'EXPIRED', 'CANCELLED', 'REJECTED')),
+          invited_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at DATETIME NOT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 3. Teacher & Institutional Admin Onboarding Requests (Approval Required)
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS onboarding_requests (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+          target_role TEXT NOT NULL CHECK (target_role IN ('TEACHER', 'ORG_ADMIN')),
+          email TEXT NOT NULL,
+          name TEXT NOT NULL,
+          department_id TEXT NULL,
+          proposed_responsibilities TEXT NULL,
+          status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL' CHECK (status IN ('PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'INVITED', 'ACTIVE')),
+          requested_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          approved_by TEXT NULL,
+          notes TEXT NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 4. Result Modification Audit Records
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS result_modifications (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NOT NULL,
+          attempt_id TEXT NOT NULL REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+          quiz_id TEXT NOT NULL,
+          student_id TEXT NOT NULL,
+          previous_score REAL NOT NULL,
+          new_score REAL NOT NULL,
+          was_published INTEGER NOT NULL DEFAULT 0,
+          reason TEXT NOT NULL,
+          modified_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+    }
   }
 ];
 
