@@ -8,7 +8,7 @@ process.env.AUTO_VERIFY = 'true';
 process.env.JWT_ACCESS_SECRET = 'test-access-secret-sa';
 process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-sa';
 
-const { setDatabaseInstance, dbGet } = require('../src/database');
+const { setDatabaseInstance, dbGet, dbAll } = require('../src/database');
 const { runMigrations } = require('../src/database/migrations');
 const { seedDemoAccounts } = require('../src/database/seeds');
 
@@ -16,6 +16,7 @@ const authRoutes = require('../src/routes/auth');
 const quizRoutes = require('../src/routes/quizzes');
 const attemptRoutes = require('../src/routes/attempts');
 const superAdminRoutes = require('../src/routes/superAdmin');
+const institutionRoutes = require('../src/routes/institutions');
 
 function createTestApp() {
   const app = express();
@@ -24,6 +25,7 @@ function createTestApp() {
   app.use('/api/v1/quizzes', quizRoutes);
   app.use('/api/v1/attempts', attemptRoutes);
   app.use('/api/v1/super-admin', superAdminRoutes);
+  app.use('/api/v1/institutions', institutionRoutes);
   app.use((err, req, res, next) => {
     res.status(err.status || 500).json({ success: false, error: { message: err.message } });
   });
@@ -58,7 +60,7 @@ function request(server, method, path, body = null, token = null) {
 async function run() {
   let server;
   let passed = 0;
-  const total = 8;
+  const total = 10;
 
   try {
     const db = new sqlite3.Database(':memory:');
@@ -201,50 +203,94 @@ async function run() {
     console.log('✓ Test 6/8 PASS: Infrastructure backups, Master-only restore, and security incidents');
     passed++;
 
-    // 7. Academic Record Intervention (Identity/Enrollment + Audit Trail + No Raw Answers)
-    const enrollRow = await dbGet(`SELECT id, organization_id FROM student_enrollments LIMIT 1`);
-    const intRes = await request(server, 'POST', '/api/v1/super-admin/interventions', {
-      organizationId: enrollRow.organization_id,
-      category: 'IDENTITY_ENROLLMENT',
-      targetId: enrollRow.id,
-      fieldName: 'semester',
-      newValue: '4',
-      reason: 'Registrar approved semester correction'
-    }, masterToken);
-    assert.strictEqual(intRes.status, 201);
-    console.log('✓ Test 7/8 PASS: Academic Record Intervention with mandatory reason & audit trail');
+    // 7. Removed modules return 404 & Audit logs are immutable
+    const remInt = await request(server, 'GET', '/api/v1/super-admin/interventions', null, masterToken);
+    assert.strictEqual(remInt.status, 404, 'Removed Academic Intervention route must return 404');
+    const remImp = await request(server, 'GET', '/api/v1/super-admin/impersonation', null, masterToken);
+    assert.strictEqual(remImp.status, 404, 'Removed Consent Access route must return 404');
+    const auditDel = await request(server, 'DELETE', '/api/v1/super-admin/security/audit', null, masterToken);
+    assert.strictEqual(auditDel.status, 403, 'Audit logs must be immutable');
+    assert.strictEqual(auditDel.body?.error?.code, 'ERR_AUDIT_IMMUTABLE');
+    console.log('✓ Test 7/10 PASS: Removed modules have no active routes & audit logs are immutable');
     passed++;
 
-    // 8. User-Consent-Based Impersonation (Blocked without consent; only target user can approve)
-    const s1Login = await request(server, 'POST', '/api/v1/auth/login', {
-      email: 'student1@qubeix.com', password: 'Password123!', loginMode: 'INSTITUTIONAL'
+    // 8. Org Registration Role Restriction, Request Info (no 500), Idempotent Double-Click Prevention & Primary Org Admin Assignment
+    const stuReg = await request(server, 'POST', '/api/v1/institutions/request-college-registration', {
+      collegeName: 'Blocked Student Univ', requesterName: 'Stu', requesterEmail: 'stu@univ.edu', requesterRole: 'STUDENT'
     });
-    const s1Token = s1Login.body.data.accessToken;
-    const s1Id = s1Login.body.data.user.id;
+    assert.strictEqual(stuReg.status, 403, 'Student must not be allowed to register an organization');
+    const tchReg = await request(server, 'POST', '/api/v1/institutions/request-college-registration', {
+      collegeName: 'Blocked Teacher Univ', requesterName: 'Tch', requesterEmail: 'tch@univ.edu', requesterRole: 'TEACHER'
+    });
+    assert.strictEqual(tchReg.status, 403, 'Teacher must not be allowed to register an organization');
 
-    const impReq = await request(server, 'POST', '/api/v1/super-admin/impersonation/request', {
-      targetUserId: s1Id, reason: 'Troubleshoot assignment visibility'
+    const headReg = await request(server, 'POST', '/api/v1/institutions/request-college-registration', {
+      collegeName: 'Amrapali University',
+      collegeCode: 'AMRA',
+      collegeType: 'UNIVERSITY',
+      city: 'Haldwani',
+      requesterName: 'Dr. Head Admin',
+      requesterEmail: 'head@amrapali.edu',
+      requesterRole: 'INSTITUTION_HEAD'
+    });
+    assert.strictEqual(headReg.status, 201);
+    const reqId = headReg.body.data.requestId;
+
+    // Request Info without message -> 400 validation
+    const reqInfoBlank = await request(server, 'POST', `/api/v1/super-admin/organizations/requests/${reqId}/decision`, {
+      decision: 'REQUEST_INFO', notes: '   '
     }, masterToken);
-    assert.strictEqual(impReq.status, 201);
-    const impId = impReq.body.data.id;
+    assert.strictEqual(reqInfoBlank.status, 400);
 
-    const startWithoutConsent = await request(server, 'POST', `/api/v1/super-admin/impersonation/${impId}/start`, {}, masterToken);
-    assert.strictEqual(startWithoutConsent.status, 403, 'Impersonation must fail without user consent');
+    // Request Info with message -> 200 INFO_REQUESTED (no 500!)
+    const reqInfoOk = await request(server, 'POST', `/api/v1/super-admin/organizations/requests/${reqId}/decision`, {
+      decision: 'REQUEST_INFO', notes: 'Please provide AICTE affiliation letter.'
+    }, masterToken);
+    assert.strictEqual(reqInfoOk.status, 200);
+    assert.strictEqual(reqInfoOk.body.data.status, 'INFO_REQUESTED');
 
-    const orgAdminSubstitute = await request(server, 'POST', `/api/v1/super-admin/impersonation/${impId}/respond`, {
-      decision: 'APPROVED'
-    }, betaToken);
-    assert.strictEqual(orgAdminSubstitute.status, 403, 'Org Admin cannot substitute user consent');
+    // Applicant responds -> back to PENDING
+    const respOk = await request(server, 'POST', `/api/v1/super-admin/organizations/requests/${reqId}/respond`, {
+      responseNotes: 'AICTE Ref #2026-991 attached.'
+    });
+    assert.strictEqual(respOk.status, 200);
+    assert.strictEqual(respOk.body.data.status, 'PENDING');
 
-    const userApprove = await request(server, 'POST', `/api/v1/super-admin/impersonation/${impId}/respond`, {
-      decision: 'APPROVED'
-    }, s1Token);
-    assert.strictEqual(userApprove.status, 200);
+    // Double-click / concurrent approval test
+    const [app1, app2] = await Promise.all([
+      request(server, 'POST', `/api/v1/super-admin/organizations/requests/${reqId}/decision`, { decision: 'APPROVE', notes: 'Verified' }, masterToken),
+      request(server, 'POST', `/api/v1/super-admin/organizations/requests/${reqId}/decision`, { decision: 'APPROVE', notes: 'Verified' }, masterToken)
+    ]);
+    const statuses = [app1.status, app2.status].sort();
+    assert.deepStrictEqual(statuses, [200, 409], 'Double-click approval must succeed once and reject duplicate with 409');
 
-    const startWithConsent = await request(server, 'POST', `/api/v1/super-admin/impersonation/${impId}/start`, {}, masterToken);
-    assert.strictEqual(startWithConsent.status, 200);
-    assert(startWithConsent.body.data.accessToken);
-    console.log('✓ Test 8/8 PASS: User-consent impersonation enforced & verified');
+    const orgsFromReq = await dbAll(`SELECT * FROM organizations WHERE source_request_id = ?`, [reqId]);
+    assert.strictEqual(orgsFromReq.length, 1, 'Exactly one organization must be created from a registration request');
+    const firstOrgAdmin = await dbGet(`SELECT * FROM users WHERE id = ?`, [orgsFromReq[0].primary_admin_id]);
+    assert.strictEqual(firstOrgAdmin.email, 'head@amrapali.edu', 'Supplied primary email must become Primary Organizational Admin');
+    assert.strictEqual(firstOrgAdmin.role, 'ORG_ADMIN');
+    console.log('✓ Test 8/10 PASS: Org registration role guard, Request Info workflow, double-click duplicate prevention & Primary Org Admin assignment');
+    passed++;
+
+    // 9. Passwordless Delegated Admin Invitation + Status Management
+    const invAdmin = await request(server, 'POST', '/api/v1/super-admin/admins', {
+      name: 'Invited Delegated Admin',
+      email: 'invited.sa@qubeix.com',
+      permissions: ['sa:dashboard:view', 'sa:insights:view']
+    }, masterToken);
+    assert.strictEqual(invAdmin.status, 201);
+    assert(invAdmin.body.data.setupToken, 'Secure setup token must be generated when no password is provided');
+    const suspAdmin = await request(server, 'PATCH', `/api/v1/super-admin/admins/${invAdmin.body.data.id}/status`, { action: 'SUSPEND' }, masterToken);
+    assert.strictEqual(suspAdmin.status, 200);
+    console.log('✓ Test 9/10 PASS: Secure passwordless delegated admin invite & suspension');
+    passed++;
+
+    // 10. Platform Insights privacy (aggregated metadata only)
+    const insRes = await request(server, 'GET', '/api/v1/super-admin/insights', null, masterToken);
+    assert.strictEqual(insRes.status, 200);
+    assert(insRes.body.data.userAnalytics && insRes.body.data.assessmentAgg);
+    assert(!JSON.stringify(insRes.body.data).includes('user_answer'), 'Insights must never expose raw student answers');
+    console.log('✓ Test 10/10 PASS: Platform Insights exposes aggregated metadata only');
     passed++;
 
     console.log(`\nALL SUPER ADMIN CONSOLE TESTS PASSED (${passed}/${total})`);

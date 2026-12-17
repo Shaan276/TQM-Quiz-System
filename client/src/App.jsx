@@ -64,7 +64,7 @@ export default function App() {
     'oa-teachers', 'oa-admins', 'oa-academic', 'oa-assessments', 'oa-submissions',
     'oa-results', 'oa-analytics', 'oa-announcements', 'oa-settings', 'oa-support-audit',
     'sa-dashboard', 'sa-orgs', 'sa-org-approvals', 'sa-org-manual', 'sa-org-archived',
-    'sa-users', 'sa-admins', 'sa-interventions', 'sa-impersonation', 'sa-insights',
+    'sa-users', 'sa-admins', 'sa-insights',
     'sa-config', 'sa-support', 'sa-infra', 'sa-security', 'sa-announcements',
     'live-host', 'live-session'
   ];
@@ -356,7 +356,23 @@ export default function App() {
               )}
               <span className="text-[#38BDF8] font-bold uppercase tracking-wider shrink-0">{user.role}</span>
               <span className="shrink-0">/</span>
-              <span className="text-white capitalize truncate">{activeRoute.replace(/-/g, ' ')}</span>
+              <span className="text-white capitalize truncate">
+                {({
+                  'sa-dashboard': 'Dashboard',
+                  'sa-orgs': 'Organizations',
+                  'sa-org-approvals': 'Pending Approvals',
+                  'sa-org-manual': 'Manual Registration',
+                  'sa-org-archived': 'Archived Organizations',
+                  'sa-users': 'Global Users',
+                  'sa-admins': 'Admins & Permissions',
+                  'sa-insights': 'Platform Insights',
+                  'sa-config': 'Configuration',
+                  'sa-support': 'Support Operations',
+                  'sa-infra': 'Infrastructure',
+                  'sa-security': 'Security & Audit',
+                  'sa-announcements': 'Announcements'
+                })[activeRoute] || activeRoute.replace(/^(sa|oa)-/, '').replace(/-/g, ' ')}
+              </span>
             </div>
             <div className="flex items-center gap-3 sm:gap-4">
               {activeRoute !== 'quiz-attempt' && (
@@ -513,7 +529,7 @@ export default function App() {
                   setSession(restoreTok, null, JSON.parse(restoreUsr));
                   localStorage.removeItem('qubeix_admin_restore_token');
                   localStorage.removeItem('qubeix_admin_restore_user');
-                  setActiveRoute('sa-impersonation');
+                  setActiveRoute('sa-dashboard');
                 } else {
                   await logout();
                   setActiveRoute('platform-admin-login');

@@ -243,20 +243,18 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                 </div>
               )}
 
-              {/* 5. SUPER ADMIN (8 Primary Groups + Announcements) */}
+              {/* 5. SUPER ADMIN */}
               {isSuperAdmin && (
-                <div className="space-y-2">
-                  {navBtn('sa-dashboard', '1. Dashboard', LayoutDashboard, 'amber')}
-                  {navBtn('sa-orgs', '2. Organizations', Building2, 'amber')}
-                  {navBtn('sa-users', '3. Global Users', Users, 'cyan')}
-                  {navBtn('sa-admins', '3b. Admins & Perms', ShieldCheck, 'amber')}
-                  {navBtn('sa-interventions', '3c. Academic Intervene', ClipboardCheck, 'amber')}
-                  {navBtn('sa-impersonation', '3d. Consent Access', Activity, 'cyan')}
-                  {navBtn('sa-insights', '4. Platform Insights', BarChart3, 'cyan')}
-                  {navBtn('sa-config', '5. Configuration', Sliders, 'cyan')}
-                  {navBtn('sa-support', '6. Support Operations', LifeBuoy, 'cyan')}
-                  {navBtn('sa-infra', '7. Infrastructure', Server, 'amber')}
-                  {navBtn('sa-security', '8. Security & Audit', ShieldAlert, 'amber')}
+                <div className="space-y-1.5">
+                  {navBtn('sa-dashboard', 'Dashboard', LayoutDashboard, 'amber')}
+                  {navBtn('sa-orgs', 'Organizations', Building2, 'amber')}
+                  {navBtn('sa-users', 'Global Users', Users, 'cyan')}
+                  {navBtn('sa-admins', 'Admins & Permissions', ShieldCheck, 'amber')}
+                  {navBtn('sa-insights', 'Platform Insights', BarChart3, 'cyan')}
+                  {navBtn('sa-config', 'Configuration', Sliders, 'cyan')}
+                  {navBtn('sa-support', 'Support Operations', LifeBuoy, 'cyan')}
+                  {navBtn('sa-infra', 'Infrastructure', Server, 'amber')}
+                  {navBtn('sa-security', 'Security & Audit', ShieldAlert, 'amber')}
                   {navBtn('sa-announcements', 'Announcements', Megaphone, 'cyan')}
                 </div>
               )}

@@ -1589,6 +1589,96 @@ const MIGRATIONS = [
         );
       `, [], db);
     }
+  },
+  {
+    version: 24,
+    name: '024_super_admin_refinement',
+    up: async (db) => {
+      // 1. Rebuild college_registration_requests to support INFO_REQUESTED, HOLD, updated_at, and approved_org_id
+      await dbRun('PRAGMA foreign_keys = OFF;', [], db);
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS college_registration_requests_v24 (
+          id TEXT PRIMARY KEY,
+          college_name TEXT NOT NULL,
+          college_code TEXT NULL,
+          college_type TEXT NOT NULL DEFAULT 'COLLEGE',
+          city TEXT NULL,
+          website TEXT NULL,
+          requester_name TEXT NOT NULL,
+          requester_email TEXT NOT NULL,
+          requester_role TEXT NOT NULL DEFAULT 'INSTITUTION_HEAD',
+          notes TEXT NULL,
+          admin_notes TEXT NULL,
+          info_response_notes TEXT NULL,
+          approved_org_id TEXT NULL,
+          status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'INFO_REQUESTED', 'HOLD', 'APPROVED', 'REJECTED')),
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      const crCols = (await dbAll('PRAGMA table_info(college_registration_requests);', [], db)).map(c => c.name);
+      const hasAdminNotes = crCols.includes('admin_notes');
+      await dbRun(`
+        INSERT INTO college_registration_requests_v24
+          (id, college_name, city, website, requester_name, requester_email, requester_role, notes, admin_notes, status, created_at, updated_at)
+        SELECT
+          id, college_name, city, website, requester_name, requester_email, requester_role, notes,
+          ${hasAdminNotes ? 'admin_notes' : 'NULL'},
+          CASE WHEN status IN ('PENDING', 'INFO_REQUESTED', 'HOLD', 'APPROVED', 'REJECTED') THEN status ELSE 'PENDING' END,
+          created_at, created_at
+        FROM college_registration_requests;
+      `, [], db);
+      await dbRun('DROP TABLE college_registration_requests;', [], db);
+      await dbRun('ALTER TABLE college_registration_requests_v24 RENAME TO college_registration_requests;', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_college_req_status ON college_registration_requests(status);', [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_college_req_created ON college_registration_requests(status, created_at DESC);', [], db);
+      await dbRun('PRAGMA foreign_keys = ON;', [], db);
+
+      // 2. Prevent duplicate organizations from the same registration request
+      const orgCols = (await dbAll('PRAGMA table_info(organizations);', [], db)).map(c => c.name);
+      if (!orgCols.includes('source_request_id')) {
+        await dbRun('ALTER TABLE organizations ADD COLUMN source_request_id TEXT NULL;', [], db);
+      }
+      await dbRun('CREATE UNIQUE INDEX IF NOT EXISTS idx_org_source_request_unique ON organizations(source_request_id) WHERE source_request_id IS NOT NULL;', [], db);
+
+      // 3. Optional delegated admin expiry date
+      const userCols = (await dbAll('PRAGMA table_info(users);', [], db)).map(c => c.name);
+      if (!userCols.includes('expires_at')) {
+        await dbRun('ALTER TABLE users ADD COLUMN expires_at DATETIME NULL;', [], db);
+      }
+
+      // 4. Secure admin / first org-admin setup invitations
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS admin_setup_tokens (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          token TEXT NOT NULL UNIQUE,
+          purpose TEXT NOT NULL DEFAULT 'ADMIN_INVITE',
+          expires_at DATETIME NOT NULL,
+          used_at DATETIME NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+
+      // 5. Extend security_incidents for full incident lifecycle
+      const incCols = (await dbAll('PRAGMA table_info(security_incidents);', [], db)).map(c => c.name);
+      if (!incCols.includes('category')) await dbRun("ALTER TABLE security_incidents ADD COLUMN category TEXT NOT NULL DEFAULT 'SECURITY';", [], db);
+      if (!incCols.includes('affected_user_id')) await dbRun('ALTER TABLE security_incidents ADD COLUMN affected_user_id TEXT NULL;', [], db);
+      if (!incCols.includes('affected_org_id')) await dbRun('ALTER TABLE security_incidents ADD COLUMN affected_org_id TEXT NULL;', [], db);
+      if (!incCols.includes('evidence_ref')) await dbRun('ALTER TABLE security_incidents ADD COLUMN evidence_ref TEXT NULL;', [], db);
+      if (!incCols.includes('assigned_to')) await dbRun('ALTER TABLE security_incidents ADD COLUMN assigned_to TEXT NULL;', [], db);
+      if (!incCols.includes('investigation_notes')) await dbRun('ALTER TABLE security_incidents ADD COLUMN investigation_notes TEXT NULL;', [], db);
+      if (!incCols.includes('resolution_notes')) await dbRun('ALTER TABLE security_incidents ADD COLUMN resolution_notes TEXT NULL;', [], db);
+      if (!incCols.includes('updated_at')) await dbRun('ALTER TABLE security_incidents ADD COLUMN updated_at DATETIME NULL;', [], db);
+
+      // 6. Extend announcements for draft, schedule, expiry, and targeting
+      const annCols = (await dbAll('PRAGMA table_info(announcements);', [], db)).map(c => c.name);
+      if (!annCols.includes('status')) await dbRun("ALTER TABLE announcements ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED';", [], db);
+      if (!annCols.includes('target_account_type')) await dbRun("ALTER TABLE announcements ADD COLUMN target_account_type TEXT NOT NULL DEFAULT 'ALL';", [], db);
+      if (!annCols.includes('schedule_at')) await dbRun('ALTER TABLE announcements ADD COLUMN schedule_at DATETIME NULL;', [], db);
+      if (!annCols.includes('expires_at')) await dbRun('ALTER TABLE announcements ADD COLUMN expires_at DATETIME NULL;', [], db);
+    }
   }
 ];
 

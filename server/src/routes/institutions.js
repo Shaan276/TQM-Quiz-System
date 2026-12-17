@@ -253,23 +253,56 @@ router.post('/colleges', authenticateToken, requireRole(['SUPER_ADMIN', 'ADMIN']
 // -------------------------------------------------------------
 router.post('/request-college-registration', async (req, res, next) => {
   try {
-    const { collegeName, city, website, requesterName, requesterEmail, requesterRole = 'STUDENT', notes = '' } = req.body;
+    const {
+      collegeName,
+      collegeCode = '',
+      collegeType = 'COLLEGE',
+      city,
+      website,
+      requesterName,
+      requesterEmail,
+      requesterRole = '',
+      notes = ''
+    } = req.body || {};
+
+    const normalizedReqRole = String(requesterRole || '').trim().toUpperCase();
+    const ALLOWED_HEAD_ROLES = ['INSTITUTION_HEAD', 'SCHOOL_HEAD', 'PRINCIPAL', 'DIRECTOR', 'DEAN', 'CHANCELLOR', 'VICE_CHANCELLOR', 'HEAD_OF_INSTITUTION', 'ORG_ADMIN', 'ADMIN'];
+    if (!normalizedReqRole || ['STUDENT', 'LEARNER', 'TEACHER', 'CREATOR', 'FACULTY', 'INSTRUCTOR'].includes(normalizedReqRole) || !ALLOWED_HEAD_ROLES.includes(normalizedReqRole)) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'ERR_ORG_REG_ROLE_FORBIDDEN',
+          message: 'Only an authorized School/Institution Head (Principal, Director, Dean, or Institution Head) may request organization registration. Students and Teachers cannot register organizations.'
+        }
+      });
+    }
 
     if (!collegeName || !collegeName.trim()) {
       return res.status(400).json({ success: false, error: { message: 'College or University name is required' } });
     }
     if (!requesterName || !requesterName.trim()) {
-      return res.status(400).json({ success: false, error: { message: 'Your full name is required' } });
+      return res.status(400).json({ success: false, error: { message: 'Authorized representative full name is required' } });
     }
-    if (!requesterEmail || !requesterEmail.trim()) {
-      return res.status(400).json({ success: false, error: { message: 'Your email address is required' } });
+    if (!requesterEmail || !requesterEmail.trim() || !requesterEmail.includes('@')) {
+      return res.status(400).json({ success: false, error: { message: 'A valid primary institutional email address is required' } });
     }
 
     const id = generateUUID();
     await dbRun(`
-      INSERT INTO college_registration_requests (id, college_name, city, website, requester_name, requester_email, requester_role, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `, [id, collegeName.trim(), city ? city.trim() : null, website ? website.trim() : null, requesterName.trim(), requesterEmail.trim().toLowerCase(), requesterRole, notes.trim()]);
+      INSERT INTO college_registration_requests (id, college_name, college_code, college_type, city, website, requester_name, requester_email, requester_role, notes, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
+    `, [
+      id,
+      collegeName.trim(),
+      collegeCode ? collegeCode.trim().toUpperCase() : null,
+      ['COLLEGE', 'UNIVERSITY', 'SCHOOL', 'INSTITUTE', 'CORPORATE'].includes(String(collegeType).toUpperCase()) ? String(collegeType).toUpperCase() : 'COLLEGE',
+      city ? city.trim() : null,
+      website ? website.trim() : null,
+      requesterName.trim(),
+      requesterEmail.trim().toLowerCase(),
+      normalizedReqRole,
+      notes.trim()
+    ]);
 
     // Send notification to Super Admins
     try {

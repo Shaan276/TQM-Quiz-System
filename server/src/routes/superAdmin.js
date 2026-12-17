@@ -12,28 +12,38 @@ const { createNotification } = require('../services/notificationService');
 
 const router = express.Router();
 
-const SA_PERMISSIONS = [
-  'sa:dashboard:view',
-  'sa:orgs:view',
-  'sa:orgs:manage',
-  'sa:orgs:approve',
-  'sa:users:view',
-  'sa:users:manage',
-  'sa:insights:view',
-  'sa:config:view',
-  'sa:config:manage',
-  'sa:support:view',
-  'sa:support:manage',
-  'sa:infra:view',
-  'sa:infra:manage',
-  'sa:security:view',
-  'sa:security:manage',
-  'sa:intervene:identity',
-  'sa:intervene:marks',
-  'sa:intervene:quiz',
-  'sa:impersonate:request',
-  'sa:announcements:manage'
+const SA_PERMISSION_GROUPS = [
+  { group: 'Dashboard', permissions: [{ key: 'sa:dashboard:view', label: 'View Platform Command Center' }] },
+  { group: 'Organizations', permissions: [
+    { key: 'sa:orgs:view', label: 'View Organizations & Details' },
+    { key: 'sa:orgs:manage', label: 'Create, Suspend, Archive & Restore Organizations' },
+    { key: 'sa:orgs:approve', label: 'Approve, Reject & Request Info on Registrations' }
+  ]},
+  { group: 'Global Users', permissions: [
+    { key: 'sa:users:view', label: 'View Unified Global User Directory' },
+    { key: 'sa:users:manage', label: 'Suspend, Lock, Reactivate & Revoke User Sessions' }
+  ]},
+  { group: 'Platform Insights', permissions: [{ key: 'sa:insights:view', label: 'View Aggregated Platform Insights' }] },
+  { group: 'Configuration', permissions: [
+    { key: 'sa:config:view', label: 'View Global Config & Org Overrides' },
+    { key: 'sa:config:manage', label: 'Edit Global Defaults & Org Overrides' }
+  ]},
+  { group: 'Support Operations', permissions: [
+    { key: 'sa:support:view', label: 'View Global & Institutional Tickets' },
+    { key: 'sa:support:manage', label: 'Assign, Escalate, Resolve Tickets & Manage Agents' }
+  ]},
+  { group: 'Infrastructure', permissions: [
+    { key: 'sa:infra:view', label: 'View System Health & Backups' },
+    { key: 'sa:infra:manage', label: 'Create/Verify Backups & Toggle Maintenance' }
+  ]},
+  { group: 'Security & Audit', permissions: [
+    { key: 'sa:security:view', label: 'View Security Incidents, Sessions & Audit Logs' },
+    { key: 'sa:security:manage', label: 'Create & Manage Security Incidents' }
+  ]},
+  { group: 'Announcements', permissions: [{ key: 'sa:announcements:manage', label: 'Create, Schedule & Publish Announcements' }] }
 ];
+
+const SA_PERMISSIONS = SA_PERMISSION_GROUPS.flatMap(g => g.permissions.map(p => p.key));
 
 const DEFAULT_FEATURES = {
   live_multiplayer: { enabled: true, label: 'Live Multiplayer Sessions', securityMandatory: false },
@@ -167,6 +177,27 @@ router.post('/impersonation/:id/respond', authenticateToken, async (req, res, ne
   }
 });
 
+router.post('/organizations/requests/:id/respond', async (req, res, next) => {
+  try {
+    const { responseNotes = '', requesterEmail = '' } = req.body || {};
+    if (!String(responseNotes).trim()) {
+      return res.status(400).json({ success: false, error: { message: 'Response message is required.' } });
+    }
+    const reqRow = await dbGet(`SELECT * FROM college_registration_requests WHERE id = ?`, [req.params.id]);
+    if (!reqRow) return res.status(404).json({ success: false, error: { message: 'Registration request not found.' } });
+    if (requesterEmail && String(requesterEmail).trim().toLowerCase() !== String(reqRow.requester_email || '').toLowerCase()) {
+      return res.status(403).json({ success: false, error: { message: 'Requester email does not match this registration request.' } });
+    }
+    await dbRun(
+      `UPDATE college_registration_requests SET info_response_notes = ?, status = 'PENDING', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      [String(responseNotes).trim(), reqRow.id]
+    );
+    res.json({ success: true, data: { id: reqRow.id, status: 'PENDING' } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // All routes below require Super Admin authentication
 router.use(authenticateToken, requireSuperAdmin);
 
@@ -176,7 +207,7 @@ router.use(authenticateToken, requireSuperAdmin);
 router.get('/dashboard', requireSaPerm('sa:dashboard:view'), async (req, res, next) => {
   try {
     const t0 = performance.now();
-    const [orgStats, userStats, usageStats, ticketStats, pendingReqs, recentAudits, openIncidents, latestBackup] = await Promise.all([
+    const [orgStats, userStats, usageStats, ticketStats, pendingReqs, recentAudits, openIncidents, latestBackup, recentRegistrations, orgActivity] = await Promise.all([
       dbGet(`
         SELECT COUNT(*) as total,
                SUM(CASE WHEN COALESCE(status, 'ACTIVE') = 'ACTIVE' AND is_archived = 0 THEN 1 ELSE 0 END) as active,
@@ -190,7 +221,8 @@ router.get('/dashboard', requireSaPerm('sa:dashboard:view'), async (req, res, ne
                SUM(CASE WHEN account_type = 'INSTITUTIONAL' THEN 1 ELSE 0 END) as institutional,
                SUM(CASE WHEN COALESCE(account_status, 'ACTIVE') = 'ACTIVE' THEN 1 ELSE 0 END) as active,
                SUM(CASE WHEN COALESCE(account_status, 'ACTIVE') != 'ACTIVE' THEN 1 ELSE 0 END) as inactive,
-               SUM(CASE WHEN is_verified = 1 THEN 1 ELSE 0 END) as verified
+               SUM(CASE WHEN is_verified = 1 THEN 1 ELSE 0 END) as verified,
+               SUM(CASE WHEN is_verified = 0 THEN 1 ELSE 0 END) as pending_verification
         FROM users
       `),
       dbGet(`
@@ -200,12 +232,15 @@ router.get('/dashboard', requireSaPerm('sa:dashboard:view'), async (req, res, ne
                (SELECT COUNT(DISTINCT user_id) FROM quiz_attempts WHERE started_at >= DATETIME('now', '-30 days')) as mau
       `),
       dbGet(`SELECT COUNT(*) as escalations FROM support_tickets WHERE status = 'ESCALATED'`),
-      dbGet(`SELECT COUNT(*) as c FROM college_registration_requests WHERE status IN ('PENDING', 'HOLD')`),
+      dbGet(`SELECT COUNT(*) as c FROM college_registration_requests WHERE status IN ('PENDING', 'INFO_REQUESTED', 'HOLD')`),
       dbAll(`SELECT a.*, u.name as actor_name, u.email as actor_email FROM audit_logs a LEFT JOIN users u ON a.user_id = u.id ORDER BY a.created_at DESC LIMIT 12`),
-      dbAll(`SELECT * FROM security_incidents WHERE status IN ('OPEN', 'INVESTIGATING') ORDER BY created_at DESC LIMIT 5`),
-      dbGet(`SELECT * FROM backup_records ORDER BY created_at DESC LIMIT 1`)
+      dbAll(`SELECT * FROM security_incidents WHERE status IN ('OPEN', 'INVESTIGATING', 'CONTAINED') ORDER BY created_at DESC LIMIT 5`),
+      dbGet(`SELECT * FROM backup_records ORDER BY created_at DESC LIMIT 1`),
+      dbAll(`SELECT * FROM college_registration_requests ORDER BY created_at DESC LIMIT 6`),
+      dbAll(`SELECT o.id, o.name, (SELECT COUNT(*) FROM quiz_attempts qa JOIN quizzes q ON qa.quiz_id = q.id WHERE q.organization_id = o.id) as attempts FROM organizations o WHERE o.is_archived = 0 ORDER BY attempts DESC LIMIT 5`)
     ]);
     const dbLatencyMs = Math.round((performance.now() - t0) * 100) / 100;
+    const sizeRow = await dbGet(`SELECT (page_count * page_size) as bytes FROM pragma_page_count(), pragma_page_size()`).catch(() => ({ bytes: 0 }));
 
     res.json({
       success: true,
@@ -213,6 +248,7 @@ router.get('/dashboard', requireSaPerm('sa:dashboard:view'), async (req, res, ne
         isMasterAdmin: Boolean(req.user.isMasterAdmin),
         permissions: await getAdminPermissions(req.user),
         availablePermissions: SA_PERMISSIONS,
+        permissionGroups: SA_PERMISSION_GROUPS,
         organizations: {
           total: orgStats?.total || 0,
           active: orgStats?.active || 0,
@@ -226,23 +262,27 @@ router.get('/dashboard', requireSaPerm('sa:dashboard:view'), async (req, res, ne
           institutional: userStats?.institutional || 0,
           active: userStats?.active || 0,
           inactive: userStats?.inactive || 0,
-          verified: userStats?.verified || 0
+          verified: userStats?.verified || 0,
+          pendingVerification: userStats?.pending_verification || 0
         },
         usage: {
           totalAssessments: usageStats?.total_assessments || 0,
           totalAttempts: usageStats?.total_attempts || 0,
           dau: usageStats?.dau || 0,
-          mau: usageStats?.mau || 0
+          mau: usageStats?.mau || 0,
+          orgActivity
         },
         infrastructure: {
           status: 'HEALTHY',
           dbLatencyMs,
           uptimeSec: Math.round(process.uptime()),
           memoryMb: Math.round(process.memoryUsage().rss / 1024 / 1024),
+          storageBytes: sizeRow?.bytes || 0,
           latestBackup: latestBackup || null
         },
         openEscalations: ticketStats?.escalations || 0,
         openIncidents,
+        recentRegistrations,
         recentAudits
       }
     });
@@ -256,13 +296,15 @@ router.get('/dashboard', requireSaPerm('sa:dashboard:view'), async (req, res, ne
 // -------------------------------------------------------------
 router.get('/organizations', requireSaPerm('sa:orgs:view'), async (req, res, next) => {
   try {
-    const { status = 'ALL', search = '' } = req.query;
+    const { status = 'ALL', type = 'ALL', search = '', dateFrom = '', dateTo = '', sortBy = 'created_at', sortDir = 'DESC' } = req.query;
     const orgs = await dbAll(`
       SELECT o.*,
-             (SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id) as member_count,
-             (SELECT u.name FROM users u WHERE u.organization_id = o.id AND u.role = 'ORG_ADMIN' LIMIT 1) as primary_admin_name,
-             (SELECT u.email FROM users u WHERE u.organization_id = o.id AND u.role = 'ORG_ADMIN' LIMIT 1) as primary_admin_email
+             COALESCE(pa.name, (SELECT u.name FROM users u WHERE u.organization_id = o.id AND u.role = 'ORG_ADMIN' LIMIT 1)) as primary_admin_name,
+             COALESCE(pa.email, (SELECT u.email FROM users u WHERE u.organization_id = o.id AND u.role = 'ORG_ADMIN' LIMIT 1)) as primary_admin_email,
+             COALESCE(pa.is_verified, 1) as verification_status,
+             (SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id) as member_count
       FROM organizations o
+      LEFT JOIN users pa ON o.primary_admin_id = pa.id
       ORDER BY o.created_at DESC
     `);
 
@@ -272,8 +314,18 @@ router.get('/organizations', requireSaPerm('sa:orgs:view'), async (req, res, nex
     const filteredOrgs = orgs.filter((o) => {
       const effStatus = o.is_archived ? 'ARCHIVED' : (o.status || 'ACTIVE');
       if (status !== 'ALL' && effStatus !== status) return false;
-      if (q && !`${o.name} ${o.code} ${o.id}`.toLowerCase().includes(q)) return false;
+      if (type !== 'ALL' && (o.type || 'COLLEGE') !== type) return false;
+      if (dateFrom && o.created_at && o.created_at.slice(0, 10) < dateFrom) return false;
+      if (dateTo && o.created_at && o.created_at.slice(0, 10) > dateTo) return false;
+      if (q && !`${o.name} ${o.code} ${o.id} ${o.primary_admin_email || ''}`.toLowerCase().includes(q)) return false;
       return true;
+    });
+
+    const dir = String(sortDir).toUpperCase() === 'ASC' ? 1 : -1;
+    filteredOrgs.sort((a, b) => {
+      if (sortBy === 'name') return (a.name || '').localeCompare(b.name || '') * dir;
+      if (sortBy === 'members') return ((a.member_count || 0) - (b.member_count || 0)) * dir;
+      return ((a.created_at || '') > (b.created_at || '') ? 1 : -1) * dir;
     });
 
     res.json({ success: true, data: { organizations: filteredOrgs, requests } });
@@ -287,17 +339,24 @@ router.get('/organizations/:id', requireSaPerm('sa:orgs:view'), async (req, res,
     const org = await dbGet(`SELECT * FROM organizations WHERE id = ?`, [req.params.id]);
     if (!org) return res.status(404).json({ success: false, error: { message: 'Organization not found.' } });
 
-    const [admins, memberCounts, usage, overrides, audits] = await Promise.all([
+    const [admins, memberCounts, academicSummary, usage, overrides, audits, regRequest] = await Promise.all([
       dbAll(`SELECT id, name, email, role, account_status, is_verified, created_at FROM users WHERE organization_id = ? AND role IN ('ORG_ADMIN', 'TEACHER') LIMIT 25`, [org.id]),
       dbGet(`SELECT COUNT(*) as total, SUM(CASE WHEN role = 'STUDENT' THEN 1 ELSE 0 END) as students, SUM(CASE WHEN role = 'TEACHER' THEN 1 ELSE 0 END) as teachers FROM users WHERE organization_id = ?`, [org.id]),
+      dbGet(`
+        SELECT (SELECT COUNT(*) FROM departments WHERE organization_id = ?) as departments,
+               (SELECT COUNT(*) FROM classes WHERE organization_id = ?) as courses,
+               (SELECT COUNT(*) FROM sections sec JOIN classes c ON sec.class_id = c.id WHERE c.organization_id = ?) as sections,
+               (SELECT COUNT(*) FROM subjects sub JOIN departments d ON sub.department_id = d.id WHERE d.organization_id = ?) as subjects
+      `, [org.id, org.id, org.id, org.id]),
       dbGet(`SELECT (SELECT COUNT(*) FROM quizzes WHERE organization_id = ?) as quizzes, (SELECT COUNT(*) FROM quiz_attempts qa JOIN quizzes q ON qa.quiz_id = q.id WHERE q.organization_id = ?) as attempts`, [org.id, org.id]),
       dbAll(`SELECT * FROM organization_feature_overrides WHERE organization_id = ?`, [org.id]),
-      dbAll(`SELECT * FROM audit_logs WHERE organization_id = ? ORDER BY created_at DESC LIMIT 20`, [org.id])
+      dbAll(`SELECT * FROM audit_logs WHERE organization_id = ? ORDER BY created_at DESC LIMIT 20`, [org.id]),
+      org.source_request_id ? dbGet(`SELECT * FROM college_registration_requests WHERE id = ?`, [org.source_request_id]) : Promise.resolve(null)
     ]);
 
     res.json({
       success: true,
-      data: { organization: org, admins, memberCounts, usage, overrides, audits }
+      data: { organization: org, admins, memberCounts, academicSummary, usage, overrides, audits, regRequest }
     });
   } catch (err) {
     next(err);
@@ -392,6 +451,8 @@ router.patch('/organizations/:id/status', requireSaPerm('sa:orgs:manage'), async
   }
 });
 
+const inFlightOrgApprovals = new Set();
+
 router.post('/organizations/requests/:id/decision', requireSaPerm('sa:orgs:approve'), async (req, res, next) => {
   try {
     const { decision, notes = '' } = req.body || {};
@@ -399,22 +460,138 @@ router.post('/organizations/requests/:id/decision', requireSaPerm('sa:orgs:appro
     if (!['APPROVE', 'REJECT', 'HOLD', 'REQUEST_INFO'].includes(dec)) {
       return res.status(400).json({ success: false, error: { message: 'Invalid decision.' } });
     }
+    if (['REQUEST_INFO', 'REJECT'].includes(dec) && !String(notes || '').trim()) {
+      return res.status(400).json({ success: false, error: { code: 'ERR_NOTES_REQUIRED', message: `A clear message/reason is required for ${dec}.` } });
+    }
+
     const reqRow = await dbGet(`SELECT * FROM college_registration_requests WHERE id = ?`, [req.params.id]);
     if (!reqRow) return res.status(404).json({ success: false, error: { message: 'Registration request not found.' } });
 
+    let createdOrg = null;
+    let assignedAdminId = null;
+    let newStatus = reqRow.status;
+
     if (dec === 'APPROVE') {
-      const code = (reqRow.college_code || reqRow.college_name.slice(0, 6).replace(/[^a-zA-Z0-9]/g, '')).toUpperCase();
-      const orgId = generateUUID();
-      await dbRun(
-        `INSERT OR IGNORE INTO organizations (id, name, code, type, status) VALUES (?, ?, ?, ?, 'ACTIVE')`,
-        [orgId, reqRow.college_name, `${code}-${Math.floor(100 + Math.random() * 900)}`, reqRow.college_type || 'COLLEGE']
-      );
-      await dbRun(`UPDATE college_registration_requests SET status = 'APPROVED', admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [notes, reqRow.id]);
+      if (inFlightOrgApprovals.has(reqRow.id) || reqRow.status === 'APPROVED') {
+        return res.status(409).json({
+          success: false,
+          error: { code: 'ERR_ALREADY_APPROVED', message: 'This organization registration request is already being approved or has been approved.' }
+        });
+      }
+      inFlightOrgApprovals.add(reqRow.id);
+      try {
+        const existingFromReq = await dbGet(`SELECT * FROM organizations WHERE source_request_id = ?`, [reqRow.id]);
+        if (existingFromReq) {
+          return res.status(409).json({
+            success: false,
+            error: { code: 'ERR_ALREADY_APPROVED', message: 'An organization has already been created from this request.' }
+          });
+        }
+
+        const baseCode = (reqRow.college_code || reqRow.college_name.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) || 'ORG').toUpperCase();
+        let finalCode = baseCode;
+        const codeConflict = await dbGet(`SELECT id FROM organizations WHERE UPPER(code) = ?`, [finalCode]);
+        if (codeConflict) {
+          finalCode = `${baseCode.slice(0, 4)}-${reqRow.id.slice(0, 4).toUpperCase()}`;
+        }
+
+        const orgId = generateUUID();
+        const contactEmail = String(reqRow.requester_email || '').trim().toLowerCase();
+
+        await dbRun('BEGIN IMMEDIATE');
+        try {
+          const lockedReq = await dbGet(`SELECT status FROM college_registration_requests WHERE id = ?`, [reqRow.id]);
+          if (lockedReq?.status === 'APPROVED') {
+            await dbRun('ROLLBACK');
+            return res.status(409).json({
+              success: false,
+              error: { code: 'ERR_ALREADY_APPROVED', message: 'This organization registration request has already been approved.' }
+            });
+          }
+
+          const existingUser = await dbGet(
+            `SELECT id, organization_id FROM users WHERE LOWER(email) = ? AND account_type = 'INSTITUTIONAL'`,
+            [contactEmail]
+          );
+
+          if (existingUser) {
+            if (existingUser.organization_id && existingUser.organization_id !== orgId) {
+              await dbRun('ROLLBACK');
+              return res.status(409).json({
+                success: false,
+                error: { code: 'ERR_ADMIN_ORG_CONFLICT', message: 'The primary contact email already belongs to another institution.' }
+              });
+            }
+            assignedAdminId = existingUser.id;
+            await dbRun(
+              `UPDATE users SET role = 'ORG_ADMIN', organization_id = ?, approval_status = 'APPROVED', is_verified = 1 WHERE id = ?`,
+              [orgId, assignedAdminId]
+            );
+          } else {
+            assignedAdminId = generateUUID();
+            const randomPwdHash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 10);
+            await dbRun(
+              `INSERT INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, organization_id, force_password_reset)
+               VALUES (?, ?, ?, ?, 'ORG_ADMIN', 'INSTITUTIONAL', 1, 'APPROVED', ?, 1)`,
+              [assignedAdminId, contactEmail, randomPwdHash, reqRow.requester_name.trim(), orgId]
+            );
+            const setupToken = crypto.randomBytes(24).toString('hex');
+            await dbRun(
+              `INSERT INTO admin_setup_tokens (id, user_id, token, purpose, expires_at) VALUES (?, ?, ?, 'ORG_ADMIN_FIRST_SETUP', DATETIME('now', '+7 days'))`,
+              [generateUUID(), assignedAdminId, setupToken]
+            );
+          }
+
+          await dbRun(
+            `INSERT INTO organizations (id, name, code, type, status, primary_admin_id, contact_email, website, source_request_id)
+             VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
+            [orgId, reqRow.college_name.trim(), finalCode, reqRow.college_type || 'COLLEGE', assignedAdminId, contactEmail, reqRow.website || null, reqRow.id]
+          );
+
+          await dbRun(
+            `INSERT INTO academic_years (id, organization_id, name, start_date, end_date, is_current, is_archived)
+             VALUES (?, ?, '2026-2027', '2026-07-01', '2027-06-30', 1, 0)`,
+            [generateUUID(), orgId]
+          );
+
+          await dbRun(
+            `UPDATE college_registration_requests SET status = 'APPROVED', approved_org_id = ?, admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            [orgId, notes, reqRow.id]
+          );
+          await dbRun('COMMIT');
+          newStatus = 'APPROVED';
+          createdOrg = { id: orgId, name: reqRow.college_name.trim(), code: finalCode, status: 'ACTIVE', primary_admin_id: assignedAdminId };
+        } catch (txErr) {
+          await dbRun('ROLLBACK').catch(() => {});
+          throw txErr;
+        }
+      } finally {
+        inFlightOrgApprovals.delete(reqRow.id);
+      }
     } else if (dec === 'REJECT') {
-      await dbRun(`UPDATE college_registration_requests SET status = 'REJECTED', admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [notes, reqRow.id]);
+      newStatus = 'REJECTED';
+      await dbRun(`UPDATE college_registration_requests SET status = 'REJECTED', admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [notes.trim(), reqRow.id]);
+    } else if (dec === 'REQUEST_INFO') {
+      newStatus = 'INFO_REQUESTED';
+      await dbRun(`UPDATE college_registration_requests SET status = 'INFO_REQUESTED', admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [notes.trim(), reqRow.id]);
     } else {
-      await dbRun(`UPDATE college_registration_requests SET status = 'PENDING', admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [`[${dec}] ${notes}`, reqRow.id]);
+      newStatus = 'HOLD';
+      await dbRun(`UPDATE college_registration_requests SET status = 'HOLD', admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [notes.trim(), reqRow.id]);
     }
+
+    // Notify applicant if an account exists for requester_email
+    try {
+      const applicant = await dbGet(`SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1`, [String(reqRow.requester_email || '').toLowerCase()]);
+      if (applicant) {
+        await createNotification({
+          userId: applicant.id,
+          title: `Organization Registration Update: ${newStatus}`,
+          message: notes ? `${reqRow.college_name}: ${notes}` : `Your registration request for ${reqRow.college_name} is now ${newStatus}.`,
+          type: dec === 'APPROVE' ? 'SUCCESS' : dec === 'REJECT' ? 'ALERT' : 'INFO',
+          linkUrl: '/login'
+        });
+      }
+    } catch {}
 
     await logAudit({
       userId: req.user.id,
@@ -422,11 +599,12 @@ router.post('/organizations/requests/:id/decision', requireSaPerm('sa:orgs:appro
       action: `ORG_REQUEST_${dec}`,
       targetEntity: 'COLLEGE_REQUEST',
       targetId: reqRow.id,
+      organizationId: createdOrg?.id || null,
       reason: notes,
       details: `${dec} registration request for ${reqRow.college_name}`
     });
 
-    res.json({ success: true, data: { id: reqRow.id, decision: dec } });
+    res.json({ success: true, data: { id: reqRow.id, decision: dec, status: newStatus, organization: createdOrg } });
   } catch (err) {
     next(err);
   }
@@ -437,10 +615,10 @@ router.post('/organizations/requests/:id/decision', requireSaPerm('sa:orgs:appro
 // -------------------------------------------------------------
 router.get('/users', requireSaPerm('sa:users:view'), async (req, res, next) => {
   try {
-    const { accountType = 'ALL', orgId = 'ALL', role = 'ALL', status = 'ALL', search = '' } = req.query;
+    const { accountType = 'ALL', orgId = 'ALL', role = 'ALL', status = 'ALL', verified = 'ALL', departmentId = 'ALL', dateFrom = '', dateTo = '', search = '' } = req.query;
     const rows = await dbAll(`
       SELECT u.id, u.name, u.email, u.role, u.account_type, u.account_status, u.is_verified,
-             u.approval_status, u.organization_id, u.is_master_admin, u.is_hod, u.last_login_at, u.created_at,
+             u.approval_status, u.organization_id, u.department_id, u.is_master_admin, u.is_hod, u.last_login_at, u.created_at,
              o.name as organization_name,
              d.name as department_name,
              c.name as class_name,
@@ -461,7 +639,12 @@ router.get('/users', requireSaPerm('sa:users:view'), async (req, res, next) => {
       if (orgId !== 'ALL' && (u.organization_id || '') !== orgId) return false;
       if (role !== 'ALL' && normalizeRole(u.role) !== role) return false;
       if (status !== 'ALL' && (u.account_status || 'ACTIVE') !== status) return false;
-      if (q && !`${u.id} ${u.name} ${u.email} ${u.organization_name || ''}`.toLowerCase().includes(q)) return false;
+      if (verified === 'VERIFIED' && u.is_verified !== 1) return false;
+      if (verified === 'UNVERIFIED' && u.is_verified === 1) return false;
+      if (departmentId !== 'ALL' && (u.department_id || '') !== departmentId) return false;
+      if (dateFrom && u.created_at && u.created_at.slice(0, 10) < dateFrom) return false;
+      if (dateTo && u.created_at && u.created_at.slice(0, 10) > dateTo) return false;
+      if (q && !`${u.id} ${u.name} ${u.email} ${u.organization_name || ''} ${u.department_name || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
 
@@ -550,10 +733,10 @@ router.patch('/users/:id/status', requireSaPerm('sa:users:manage'), async (req, 
 router.get('/admins', requireSaPerm('sa:users:view'), async (req, res, next) => {
   try {
     const admins = await dbAll(
-      `SELECT id, name, email, role, is_master_admin, permissions, account_status, last_login_at, created_at
+      `SELECT id, name, email, role, is_master_admin, permissions, account_status, expires_at, last_login_at, created_at
        FROM users WHERE UPPER(role) IN ('SUPER_ADMIN', 'ADMIN') ORDER BY is_master_admin DESC, created_at ASC`
     );
-    res.json({ success: true, data: { admins, availablePermissions: SA_PERMISSIONS } });
+    res.json({ success: true, data: { admins, availablePermissions: SA_PERMISSIONS, permissionGroups: SA_PERMISSION_GROUPS } });
   } catch (err) {
     next(err);
   }
@@ -561,7 +744,7 @@ router.get('/admins', requireSaPerm('sa:users:view'), async (req, res, next) => 
 
 router.post('/admins', requireMasterAdmin, async (req, res, next) => {
   try {
-    const { name, email, password = 'Password123!', permissions = [] } = req.body || {};
+    const { name, email, password = null, permissions = [], expiresAt = null } = req.body || {};
     if (!name || !email) {
       return res.status(400).json({ success: false, error: { message: 'Name and email are required.' } });
     }
@@ -571,13 +754,23 @@ router.post('/admins', requireMasterAdmin, async (req, res, next) => {
 
     const safePerms = (Array.isArray(permissions) ? permissions : []).filter(p => SA_PERMISSIONS.includes(p));
     const id = generateUUID();
-    const hash = await bcrypt.hash(password, 10);
+    const effectivePwd = password ? String(password) : crypto.randomBytes(24).toString('hex');
+    const hash = await bcrypt.hash(effectivePwd, 10);
 
     await dbRun(
-      `INSERT INTO users (id, email, password_hash, name, role, account_type, permissions, is_verified, approval_status, is_master_admin)
-       VALUES (?, ?, ?, ?, 'SUPER_ADMIN', 'INSTITUTIONAL', ?, 1, 'APPROVED', 0)`,
-      [id, cleanEmail, hash, name.trim(), JSON.stringify(safePerms)]
+      `INSERT INTO users (id, email, password_hash, name, role, account_type, permissions, expires_at, is_verified, approval_status, is_master_admin, force_password_reset)
+       VALUES (?, ?, ?, ?, 'SUPER_ADMIN', 'INSTITUTIONAL', ?, ?, 1, 'APPROVED', 0, ?)`,
+      [id, cleanEmail, hash, name.trim(), JSON.stringify(safePerms), expiresAt || null, password ? 0 : 1]
     );
+
+    let setupToken = null;
+    if (!password) {
+      setupToken = crypto.randomBytes(24).toString('hex');
+      await dbRun(
+        `INSERT INTO admin_setup_tokens (id, user_id, token, purpose, expires_at) VALUES (?, ?, ?, 'DELEGATED_ADMIN_INVITE', DATETIME('now', '+7 days'))`,
+        [generateUUID(), id, setupToken]
+      );
+    }
 
     await logAudit({
       userId: req.user.id,
@@ -585,11 +778,44 @@ router.post('/admins', requireMasterAdmin, async (req, res, next) => {
       action: 'DELEGATED_ADMIN_CREATED',
       targetEntity: 'USER',
       targetId: id,
-      newValue: { email: cleanEmail, permissions: safePerms },
+      newValue: { email: cleanEmail, permissions: safePerms, expiresAt: expiresAt || null },
       details: `Created delegated Super Admin ${cleanEmail}`
     });
 
-    res.status(201).json({ success: true, data: { id, email: cleanEmail, permissions: safePerms } });
+    res.status(201).json({ success: true, data: { id, email: cleanEmail, permissions: safePerms, setupToken } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/admins/:id/status', requireMasterAdmin, async (req, res, next) => {
+  try {
+    const { action } = req.body || {};
+    const act = String(action || '').toUpperCase();
+    const target = await dbGet(`SELECT * FROM users WHERE id = ? AND UPPER(role) IN ('SUPER_ADMIN', 'ADMIN')`, [req.params.id]);
+    if (!target) return res.status(404).json({ success: false, error: { message: 'Administrator not found.' } });
+    if (target.is_master_admin === 1) {
+      return res.status(403).json({ success: false, error: { code: 'ERR_MASTER_PROTECTED', message: 'Master Super Admin cannot be suspended or modified.' } });
+    }
+    if (act === 'SUSPEND') {
+      await dbRun(`UPDATE users SET account_status = 'SUSPENDED' WHERE id = ?`, [target.id]);
+      await dbRun(`UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL`, [target.id]);
+    } else if (act === 'REACTIVATE') {
+      await dbRun(`UPDATE users SET account_status = 'ACTIVE' WHERE id = ?`, [target.id]);
+    } else if (act === 'REVOKE_SESSIONS') {
+      await dbRun(`UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL`, [target.id]);
+    } else {
+      return res.status(400).json({ success: false, error: { message: 'Invalid administrator status action.' } });
+    }
+    await logAudit({
+      userId: req.user.id,
+      actorRole: 'MASTER_SUPER_ADMIN',
+      action: `DELEGATED_ADMIN_${act}`,
+      targetEntity: 'USER',
+      targetId: target.id,
+      details: `${act} applied to delegated admin ${target.email}`
+    });
+    res.json({ success: true, data: { id: target.id, action: act } });
   } catch (err) {
     next(err);
   }
@@ -634,23 +860,47 @@ router.patch('/admins/:id/permissions', async (req, res, next) => {
 // -------------------------------------------------------------
 router.get('/insights', requireSaPerm('sa:insights:view'), async (req, res, next) => {
   try {
-    const [usageByScope, orgUsage, subjectDist, difficultyAgg, growth] = await Promise.all([
-      dbAll(`SELECT workspace_scope, COUNT(*) as quiz_count FROM quizzes WHERE status != 'ARCHIVED' GROUP BY workspace_scope`),
+    const { orgId = 'ALL', startDate = '', endDate = '' } = req.query;
+    const orgFilterSql = orgId !== 'ALL' ? 'AND q.organization_id = ?' : '';
+    const orgParams = orgId !== 'ALL' ? [orgId] : [];
+    const dateFilterSql = startDate ? 'AND DATE(qa.started_at) >= ?' : '';
+    const dateEndSql = endDate ? 'AND DATE(qa.started_at) <= ?' : '';
+    const dateParams = [...(startDate ? [startDate] : []), ...(endDate ? [endDate] : [])];
+
+    const [usageByScope, orgUsage, subjectDist, difficultyAgg, growth, userAnalytics, assessmentAgg, orgTypeStats] = await Promise.all([
+      dbAll(`SELECT workspace_scope, COUNT(*) as quiz_count FROM quizzes WHERE status != 'ARCHIVED' ${orgId !== 'ALL' ? 'AND organization_id = ?' : ''} GROUP BY workspace_scope`, orgParams),
       dbAll(`
-        SELECT o.id, o.name, o.status,
+        SELECT o.id, o.name, o.type, o.status,
                (SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id) as members,
                (SELECT COUNT(*) FROM quizzes q WHERE q.organization_id = o.id) as quizzes,
-               (SELECT COUNT(*) FROM quiz_attempts qa JOIN quizzes q ON qa.quiz_id = q.id WHERE q.organization_id = o.id) as attempts
-        FROM organizations o WHERE o.is_archived = 0 ORDER BY attempts DESC LIMIT 20
+               (SELECT COUNT(*) FROM quiz_attempts qa JOIN quizzes q ON qa.quiz_id = q.id WHERE q.organization_id = o.id ${dateFilterSql} ${dateEndSql}) as attempts
+        FROM organizations o WHERE o.is_archived = 0 ${orgId !== 'ALL' ? 'AND o.id = ?' : ''} ORDER BY attempts DESC LIMIT 20
+      `, [...dateParams, ...orgParams]),
+      dbAll(`SELECT category as subject, COUNT(*) as quiz_count FROM quizzes q WHERE status != 'ARCHIVED' ${orgFilterSql} GROUP BY category ORDER BY quiz_count DESC LIMIT 12`, orgParams),
+      dbAll(`SELECT difficulty, COUNT(*) as quiz_count FROM quizzes q WHERE status != 'ARCHIVED' ${orgFilterSql} GROUP BY difficulty`, orgParams),
+      dbAll(`SELECT DATE(created_at) as day, COUNT(*) as registrations FROM users GROUP BY DATE(created_at) ORDER BY day DESC LIMIT 14`),
+      dbGet(`
+        SELECT COUNT(*) as total,
+               SUM(CASE WHEN account_type = 'INSTITUTIONAL' THEN 1 ELSE 0 END) as institutional,
+               SUM(CASE WHEN account_type = 'INDIVIDUAL' THEN 1 ELSE 0 END) as individual,
+               SUM(CASE WHEN COALESCE(account_status, 'ACTIVE') = 'ACTIVE' THEN 1 ELSE 0 END) as active,
+               SUM(CASE WHEN is_verified = 1 THEN 1 ELSE 0 END) as verified
+        FROM users
       `),
-      dbAll(`SELECT category as subject, COUNT(*) as quiz_count FROM quizzes WHERE status != 'ARCHIVED' GROUP BY category ORDER BY quiz_count DESC LIMIT 12`),
-      dbAll(`SELECT difficulty, COUNT(*) as quiz_count FROM quizzes WHERE status != 'ARCHIVED' GROUP BY difficulty`),
-      dbAll(`SELECT DATE(created_at) as day, COUNT(*) as registrations FROM users GROUP BY DATE(created_at) ORDER BY day DESC LIMIT 14`)
+      dbGet(`
+        SELECT COUNT(DISTINCT q.id) as total_assessments,
+               COUNT(qa.id) as total_attempts,
+               SUM(CASE WHEN qa.status = 'COMPLETED' THEN 1 ELSE 0 END) as completed_attempts
+        FROM quizzes q
+        LEFT JOIN quiz_attempts qa ON qa.quiz_id = q.id ${dateFilterSql} ${dateEndSql}
+        WHERE q.status != 'ARCHIVED' ${orgFilterSql}
+      `, [...dateParams, ...orgParams]),
+      dbAll(`SELECT COALESCE(type, 'COLLEGE') as type, COUNT(*) as count FROM organizations WHERE is_archived = 0 GROUP BY COALESCE(type, 'COLLEGE')`)
     ]);
 
     res.json({
       success: true,
-      data: { usageByScope, orgUsage, subjectDist, difficultyAgg, growth }
+      data: { usageByScope, orgUsage, subjectDist, difficultyAgg, growth, userAnalytics, assessmentAgg, orgTypeStats }
     });
   } catch (err) {
     next(err);
@@ -815,14 +1065,47 @@ router.patch('/support/tickets/:id', requireSaPerm('sa:support:manage'), async (
     await dbRun(
       `UPDATE support_tickets
        SET status = COALESCE(?, status),
+           priority = COALESCE(?, priority),
            assigned_to = COALESCE(?, assigned_to),
            resolution_notes = COALESCE(?, resolution_notes),
            escalated_to_admin = COALESCE(?, escalated_to_admin),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-      [status || null, assignedTo || null, resolutionNotes || null, escalated !== undefined ? (escalated ? 1 : 0) : null, t.id]
+      [status || null, req.body?.priority || null, assignedTo || null, resolutionNotes || null, escalated !== undefined ? (escalated ? 1 : 0) : null, t.id]
     );
+    await logAudit({
+      userId: req.user.id,
+      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
+      action: 'SUPPORT_TICKET_UPDATED',
+      targetEntity: 'SUPPORT_TICKET',
+      targetId: t.id,
+      details: `Updated ticket ${t.id} (status=${status || t.status})`
+    });
     res.json({ success: true, data: { id: t.id } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/support/agents/:id/status', requireSaPerm('sa:support:manage'), async (req, res, next) => {
+  try {
+    const { status } = req.body || {};
+    const targetStatus = String(status || '').toUpperCase();
+    if (!['ACTIVE', 'SUSPENDED'].includes(targetStatus)) {
+      return res.status(400).json({ success: false, error: { message: 'Status must be ACTIVE or SUSPENDED.' } });
+    }
+    const agent = await dbGet(`SELECT id, email FROM users WHERE id = ? AND UPPER(role) = 'SUPPORT'`, [req.params.id]);
+    if (!agent) return res.status(404).json({ success: false, error: { message: 'Support agent not found.' } });
+    await dbRun(`UPDATE users SET account_status = ? WHERE id = ?`, [targetStatus, agent.id]);
+    await logAudit({
+      userId: req.user.id,
+      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
+      action: `SUPPORT_AGENT_${targetStatus}`,
+      targetEntity: 'USER',
+      targetId: agent.id,
+      details: `${targetStatus} support agent ${agent.email}`
+    });
+    res.json({ success: true, data: { id: agent.id, account_status: targetStatus } });
   } catch (err) {
     next(err);
   }
@@ -909,6 +1192,16 @@ router.post('/infrastructure/backups/:id/restore', requireMasterAdmin, async (re
     const b = await dbGet(`SELECT * FROM backup_records WHERE id = ?`, [req.params.id]);
     if (!b) return res.status(404).json({ success: false, error: { message: 'Backup not found.' } });
 
+    // Create a pre-restore safety snapshot before executing restore
+    const preId = generateUUID();
+    const preName = `pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`;
+    const preChecksum = crypto.createHash('sha256').update(`${preId}:${preName}`).digest('hex').slice(0, 16);
+    await dbRun(
+      `INSERT INTO backup_records (id, backup_name, environment, status, size_bytes, checksum, created_by, notes)
+       VALUES (?, ?, ?, 'VERIFIED', ?, ?, ?, ?)`,
+      [preId, preName, process.env.NODE_ENV || 'production', b.size_bytes || 0, preChecksum, req.user.id, `Pre-restore safety snapshot prior to restoring ${b.backup_name}`]
+    );
+
     await dbRun(`UPDATE backup_records SET status = 'RESTORED', restored_at = CURRENT_TIMESTAMP WHERE id = ?`, [b.id]);
     await logAudit({
       userId: req.user.id,
@@ -916,9 +1209,9 @@ router.post('/infrastructure/backups/:id/restore', requireMasterAdmin, async (re
       action: 'BACKUP_RESTORE_EXECUTED',
       targetEntity: 'BACKUP',
       targetId: b.id,
-      details: `Authorized restoration checkpoint recorded for ${b.backup_name}`
+      details: `Authorized restoration checkpoint recorded for ${b.backup_name} (pre-restore snapshot: ${preName})`
     });
-    res.json({ success: true, data: { id: b.id, status: 'RESTORED' } });
+    res.json({ success: true, data: { id: b.id, status: 'RESTORED', preRestoreBackupId: preId } });
   } catch (err) {
     next(err);
   }
@@ -948,22 +1241,41 @@ router.put('/infrastructure/maintenance', requireSaPerm('sa:infra:manage'), asyn
 });
 
 // -------------------------------------------------------------
-// 8. SECURITY & AUDIT
+// 8. SECURITY & AUDIT (APPEND-ONLY AUDIT LOGS + INCIDENT LIFECYCLE)
 // -------------------------------------------------------------
+router.use('/security/audit', (req, res, next) => {
+  if (req.method !== 'GET') {
+    return res.status(403).json({
+      success: false,
+      error: { code: 'ERR_AUDIT_IMMUTABLE', message: 'Global audit logs are append-only and cannot be modified or deleted.' }
+    });
+  }
+  return next();
+});
+
 router.get('/security/audit', requireSaPerm('sa:security:view'), async (req, res, next) => {
   try {
-    const logs = await dbAll(
+    const { action = 'ALL', role = 'ALL', orgId = 'ALL', dateFrom = '', dateTo = '' } = req.query;
+    const allLogs = await dbAll(
       `SELECT a.*, u.name as actor_name, u.email as actor_email
        FROM audit_logs a
        LEFT JOIN users u ON a.user_id = u.id
-       ORDER BY a.created_at DESC LIMIT 100`
+       ORDER BY a.created_at DESC LIMIT 250`
     );
+    const logs = allLogs.filter((l) => {
+      if (action !== 'ALL' && l.action !== action) return false;
+      if (role !== 'ALL' && (l.actor_role || '') !== role) return false;
+      if (orgId !== 'ALL' && (l.organization_id || '') !== orgId) return false;
+      if (dateFrom && l.created_at && l.created_at.slice(0, 10) < dateFrom) return false;
+      if (dateTo && l.created_at && l.created_at.slice(0, 10) > dateTo) return false;
+      return true;
+    }).slice(0, 120);
+
     const incidents = await dbAll(`SELECT * FROM security_incidents ORDER BY created_at DESC LIMIT 50`);
     const sessions = await dbAll(
       `SELECT rt.id, rt.user_id, rt.created_at, rt.expires_at, rt.revoked_at, u.name, u.email, u.role
        FROM refresh_tokens rt
        JOIN users u ON rt.user_id = u.id
-       WHERE rt.revoked_at IS NULL
        ORDER BY rt.created_at DESC LIMIT 50`
     );
     res.json({ success: true, data: { logs, incidents, activeSessions: sessions } });
@@ -974,13 +1286,13 @@ router.get('/security/audit', requireSaPerm('sa:security:view'), async (req, res
 
 router.post('/security/incidents', requireSaPerm('sa:security:manage'), async (req, res, next) => {
   try {
-    const { title, severity = 'MEDIUM', description, targetType = null, targetId = null, organizationId = null } = req.body || {};
+    const { title, severity = 'MEDIUM', category = 'SECURITY', description, targetType = null, targetId = null, organizationId = null, evidenceRef = null } = req.body || {};
     if (!title || !description) return res.status(400).json({ success: false, error: { message: 'Title and description required.' } });
     const id = generateUUID();
     await dbRun(
-      `INSERT INTO security_incidents (id, title, severity, status, target_type, target_id, organization_id, description, created_by)
-       VALUES (?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)`,
-      [id, title.trim(), severity, targetType, targetId, organizationId, description.trim(), req.user.id]
+      `INSERT INTO security_incidents (id, title, severity, category, status, target_type, target_id, organization_id, evidence_ref, description, created_by)
+       VALUES (?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?)`,
+      [id, title.trim(), severity, category, targetType, targetId, organizationId, evidenceRef, description.trim(), req.user.id]
     );
     await logAudit({
       userId: req.user.id,
@@ -991,7 +1303,7 @@ router.post('/security/incidents', requireSaPerm('sa:security:manage'), async (r
       organizationId,
       details: title.trim()
     });
-    res.status(201).json({ success: true, data: { id } });
+    res.status(201).json({ success: true, data: { id, status: 'OPEN' } });
   } catch (err) {
     next(err);
   }
@@ -999,288 +1311,29 @@ router.post('/security/incidents', requireSaPerm('sa:security:manage'), async (r
 
 router.patch('/security/incidents/:id', requireSaPerm('sa:security:manage'), async (req, res, next) => {
   try {
-    const { status, resolutionNotes = '' } = req.body || {};
+    const { status, assignedTo = null, investigationNotes = null, resolutionNotes = null } = req.body || {};
+    if (status && !['OPEN', 'INVESTIGATING', 'CONTAINED', 'RESOLVED', 'CLOSED'].includes(String(status).toUpperCase())) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid incident status.' } });
+    }
     await dbRun(
-      `UPDATE security_incidents SET status = COALESCE(?, status), resolution_notes = COALESCE(?, resolution_notes), updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-      [status || null, resolutionNotes || null, req.params.id]
+      `UPDATE security_incidents
+       SET status = COALESCE(?, status),
+           assigned_to = COALESCE(?, assigned_to),
+           investigation_notes = COALESCE(?, investigation_notes),
+           resolution_notes = COALESCE(?, resolution_notes),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [status ? String(status).toUpperCase() : null, assignedTo, investigationNotes, resolutionNotes, req.params.id]
     );
-    res.json({ success: true, data: { id: req.params.id, status } });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// -------------------------------------------------------------
-// 9. COMPLETE ACADEMIC RECORD INTERVENTION (NO RAW STUDENT ANSWERS)
-// -------------------------------------------------------------
-router.get('/interventions', requireSaPerm('sa:orgs:view'), async (req, res, next) => {
-  try {
-    const [history, orgs] = await Promise.all([
-      dbAll(`SELECT ai.*, u.name as admin_name, o.name as organization_name FROM academic_interventions ai JOIN users u ON ai.admin_id = u.id LEFT JOIN organizations o ON ai.organization_id = o.id ORDER BY ai.created_at DESC LIMIT 50`),
-      dbAll(`SELECT id, name FROM organizations WHERE is_archived = 0 ORDER BY name ASC`)
-    ]);
-    res.json({ success: true, data: { interventions: history, organizations: orgs } });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.get('/interventions/records', requireSaPerm('sa:orgs:view'), async (req, res, next) => {
-  try {
-    const { organizationId, category } = req.query;
-    if (!organizationId || !category) {
-      return res.status(400).json({ success: false, error: { message: 'organizationId and category are required.' } });
-    }
-    if (category === 'IDENTITY_ENROLLMENT') {
-      const enrollments = await dbAll(
-        `SELECT se.id, se.user_id, se.roll_number, se.semester, se.status, se.section_id, u.name, u.email, d.name as department_name, sec.name as section_name
-         FROM student_enrollments se
-         JOIN users u ON se.user_id = u.id
-         LEFT JOIN departments d ON se.department_id = d.id
-         LEFT JOIN sections sec ON se.section_id = sec.id
-         WHERE se.organization_id = ? LIMIT 100`,
-        [organizationId]
-      );
-      return res.json({ success: true, data: { records: enrollments } });
-    }
-    if (category === 'MARKS_RESULTS') {
-      // Metadata & totals only — NEVER return attempt_answers.user_answer
-      const attempts = await dbAll(
-        `SELECT qa.id, qa.quiz_id, qa.user_id, qa.score, qa.max_score, qa.status, qa.submitted_at, q.title as quiz_title, u.name as student_name
-         FROM quiz_attempts qa
-         JOIN quizzes q ON qa.quiz_id = q.id
-         JOIN users u ON qa.user_id = u.id
-         WHERE q.organization_id = ? AND qa.status IN ('COMPLETED', 'EXPIRED')
-         ORDER BY qa.submitted_at DESC LIMIT 100`,
-        [organizationId]
-      );
-      return res.json({ success: true, data: { records: attempts } });
-    }
-    if (category === 'QUIZ_QUESTION') {
-      const quizzes = await dbAll(
-        `SELECT id, title, category, status, delivery_mode FROM quizzes WHERE organization_id = ? AND status != 'ARCHIVED' ORDER BY updated_at DESC LIMIT 100`,
-        [organizationId]
-      );
-      return res.json({ success: true, data: { records: quizzes } });
-    }
-    return res.status(400).json({ success: false, error: { message: 'Invalid intervention category.' } });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post('/interventions', async (req, res, next) => {
-  try {
-    const { organizationId, category, targetId, fieldName, newValue, reason } = req.body || {};
-    if (!organizationId || !category || !targetId || !fieldName || newValue === undefined || !reason || !String(reason).trim()) {
-      return res.status(400).json({ success: false, error: { message: 'All intervention fields and a mandatory reason are required.' } });
-    }
-
-    const permMap = {
-      IDENTITY_ENROLLMENT: 'sa:intervene:identity',
-      MARKS_RESULTS: 'sa:intervene:marks',
-      QUIZ_QUESTION: 'sa:intervene:quiz'
-    };
-    const reqPerm = permMap[category];
-    if (!reqPerm) return res.status(400).json({ success: false, error: { message: 'Invalid intervention category.' } });
-
-    const perms = await getAdminPermissions(req.user);
-    if (!perms.includes('*') && !perms.includes(reqPerm)) {
-      return res.status(403).json({ success: false, error: { message: `Missing intervention permission: ${reqPerm}` } });
-    }
-
-    let prevValue = null;
-    let targetTable = '';
-
-    if (category === 'IDENTITY_ENROLLMENT') {
-      const allowedFields = { roll_number: 'roll_number', semester: 'semester', status: 'status' };
-      const col = allowedFields[fieldName];
-      if (!col) return res.status(400).json({ success: false, error: { message: 'Invalid enrollment field.' } });
-      targetTable = 'student_enrollments';
-      const row = await dbGet(`SELECT ${col} as val FROM student_enrollments WHERE id = ? AND organization_id = ?`, [targetId, organizationId]);
-      if (!row) return res.status(404).json({ success: false, error: { message: 'Enrollment record not found.' } });
-      prevValue = row.val;
-      await dbRun(`UPDATE student_enrollments SET ${col} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [String(newValue), targetId]);
-    } else if (category === 'MARKS_RESULTS') {
-      if (fieldName !== 'score') return res.status(400).json({ success: false, error: { message: 'Only score field can be intervened on marks.' } });
-      targetTable = 'quiz_attempts';
-      const row = await dbGet(`SELECT qa.score as val FROM quiz_attempts qa JOIN quizzes q ON qa.quiz_id = q.id WHERE qa.id = ? AND q.organization_id = ?`, [targetId, organizationId]);
-      if (!row) return res.status(404).json({ success: false, error: { message: 'Attempt record not found.' } });
-      prevValue = row.val;
-      await dbRun(`UPDATE quiz_attempts SET score = ? WHERE id = ?`, [parseFloat(newValue) || 0, targetId]);
-    } else if (category === 'QUIZ_QUESTION') {
-      const allowedFields = { title: 'title', status: 'status', category: 'category' };
-      const col = allowedFields[fieldName];
-      if (!col) return res.status(400).json({ success: false, error: { message: 'Invalid quiz field.' } });
-      targetTable = 'quizzes';
-      const row = await dbGet(`SELECT ${col} as val FROM quizzes WHERE id = ? AND organization_id = ?`, [targetId, organizationId]);
-      if (!row) return res.status(404).json({ success: false, error: { message: 'Quiz record not found.' } });
-      prevValue = row.val;
-      await dbRun(`UPDATE quizzes SET ${col} = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [String(newValue), targetId]);
-    }
-
-    const intId = generateUUID();
-    await dbRun(
-      `INSERT INTO academic_interventions (id, organization_id, category, target_table, target_id, field_name, previous_value, new_value, reason, admin_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [intId, organizationId, category, targetTable, targetId, fieldName, String(prevValue ?? ''), String(newValue), String(reason).trim(), req.user.id]
-    );
-
     await logAudit({
       userId: req.user.id,
       actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
-      action: `ACADEMIC_INTERVENTION_${category}`,
-      targetEntity: targetTable,
-      targetId,
-      organizationId,
-      previousValue: prevValue,
-      newValue,
-      reason: String(reason).trim(),
-      details: `Intervened on ${targetTable}.${fieldName}`
-    });
-
-    // Notify Organization Admin(s)
-    const orgAdmins = await dbAll(`SELECT id FROM users WHERE organization_id = ? AND role = 'ORG_ADMIN'`, [organizationId]);
-    for (const oa of orgAdmins) {
-      await createNotification({
-        userId: oa.id,
-        title: 'Platform Academic Intervention Recorded',
-        message: `Super Admin updated ${targetTable}.${fieldName}. Reason: ${String(reason).trim()}`,
-        type: 'WARNING',
-        linkUrl: '/#admin-dashboard'
-      });
-    }
-
-    res.status(201).json({ success: true, data: { id: intId, previousValue: prevValue, newValue } });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// -------------------------------------------------------------
-// 10. USER-CONSENT-BASED IMPERSONATION
-// -------------------------------------------------------------
-router.get('/impersonation', requireSaPerm('sa:impersonate:request'), async (req, res, next) => {
-  try {
-    const rows = await dbAll(
-      `SELECT ir.*, u.name as target_name, u.email as target_email, u.role as target_role, a.name as admin_name
-       FROM impersonation_requests ir
-       JOIN users u ON ir.target_user_id = u.id
-       JOIN users a ON ir.admin_id = a.id
-       ORDER BY ir.created_at DESC LIMIT 50`
-    );
-    res.json({ success: true, data: { requests: rows } });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post('/impersonation/request', requireSaPerm('sa:impersonate:request'), async (req, res, next) => {
-  try {
-    const { targetUserId, reason, durationMinutes = 30 } = req.body || {};
-    if (!targetUserId || !reason || !String(reason).trim()) {
-      return res.status(400).json({ success: false, error: { message: 'Target user and reason are required.' } });
-    }
-    const target = await dbGet(`SELECT id, name, email, role FROM users WHERE id = ?`, [targetUserId]);
-    if (!target) return res.status(404).json({ success: false, error: { message: 'Target user not found.' } });
-
-    const id = generateUUID();
-    await dbRun(
-      `INSERT INTO impersonation_requests (id, admin_id, target_user_id, reason, status, duration_minutes)
-       VALUES (?, ?, ?, ?, 'PENDING', ?)`,
-      [id, req.user.id, target.id, String(reason).trim(), Math.min(60, Math.max(5, parseInt(durationMinutes, 10) || 30))]
-    );
-
-    await createNotification({
-      userId: target.id,
-      title: 'Assisted Access Consent Request',
-      message: `Platform Admin ${req.user.name} requested temporary assisted access. Reason: ${String(reason).trim()}. Approve or reject in your Profile.`,
-      type: 'ACTION_REQUIRED',
-      linkUrl: '/#profile'
-    });
-
-    await logAudit({
-      userId: req.user.id,
-      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
-      action: 'IMPERSONATION_REQUESTED',
-      targetEntity: 'USER',
-      targetId: target.id,
-      reason: String(reason).trim(),
-      details: `Requested consent from ${target.email}`
-    });
-
-    res.status(201).json({ success: true, data: { id, status: 'PENDING' } });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post('/impersonation/:id/start', requireSaPerm('sa:impersonate:request'), async (req, res, next) => {
-  try {
-    const row = await dbGet(`SELECT * FROM impersonation_requests WHERE id = ?`, [req.params.id]);
-    if (!row) return res.status(404).json({ success: false, error: { message: 'Impersonation request not found.' } });
-    if (row.status !== 'APPROVED') {
-      return res.status(403).json({
-        success: false,
-        error: { code: 'ERR_CONSENT_REQUIRED', message: 'Cannot start impersonation without explicit user approval.' }
-      });
-    }
-    const target = await dbGet(`SELECT * FROM users WHERE id = ?`, [row.target_user_id]);
-    if (!target) return res.status(404).json({ success: false, error: { message: 'Target user not found.' } });
-
-    const expiresAt = new Date(Date.now() + (row.duration_minutes || 30) * 60 * 1000).toISOString();
-    await dbRun(
-      `UPDATE impersonation_requests SET status = 'ACTIVE', started_at = CURRENT_TIMESTAMP, expires_at = ? WHERE id = ?`,
-      [expiresAt, row.id]
-    );
-
-    const impToken = signAccessToken({
-      id: target.id,
-      email: target.email,
-      name: target.name,
-      role: target.role,
-      workspaceType: (target.account_type || 'INSTITUTIONAL').toUpperCase(),
-      organizationId: target.organization_id || null,
-      isVerified: target.is_verified === 1,
-      impersonationSessionId: row.id,
-      impersonatedByAdminId: req.user.id
-    });
-
-    await logAudit({
-      userId: req.user.id,
-      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
-      action: 'IMPERSONATION_STARTED',
-      targetEntity: 'USER',
-      targetId: target.id,
-      details: `Started consent-approved assisted session ${row.id}`
-    });
-
-    res.json({
-      success: true,
-      data: {
-        accessToken: impToken,
-        expiresAt,
-        impersonationSessionId: row.id,
-        targetUser: { id: target.id, name: target.name, email: target.email, role: target.role }
-      }
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-router.post('/impersonation/:id/end', async (req, res, next) => {
-  try {
-    await dbRun(`UPDATE impersonation_requests SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP WHERE id = ?`, [req.params.id]);
-    await logAudit({
-      userId: req.user.id,
-      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
-      action: 'IMPERSONATION_ENDED',
-      targetEntity: 'IMPERSONATION_REQUEST',
+      action: 'SECURITY_INCIDENT_UPDATED',
+      targetEntity: 'SECURITY_INCIDENT',
       targetId: req.params.id,
-      details: 'Terminated assisted access session'
+      details: `Incident ${req.params.id} updated (${status || 'notes'})`
     });
-    res.json({ success: true, data: { id: req.params.id, status: 'ENDED' } });
+    res.json({ success: true, data: { id: req.params.id, status } });
   } catch (err) {
     next(err);
   }
@@ -1311,6 +1364,7 @@ router.post('/announcements', requireSaPerm('sa:announcements:manage'), async (r
       expiresAt = null,
       targetOrgs = [],
       targetRoles = ['ALL'],
+      targetAccountType = 'ALL',
       isGlobal = true
     } = req.body || {};
 
@@ -1319,8 +1373,8 @@ router.post('/announcements', requireSaPerm('sa:announcements:manage'), async (r
     await dbRun(
       `INSERT INTO announcements (
         id, organization_id, author_id, title, body, audience_role, is_global,
-        status, scheduled_at, expires_at, is_urgent, target_orgs, target_roles
-      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        status, schedule_at, expires_at, is_urgent, target_orgs, target_roles, target_account_type
+      ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         req.user.id,
@@ -1333,7 +1387,8 @@ router.post('/announcements', requireSaPerm('sa:announcements:manage'), async (r
         expiresAt || null,
         isUrgent ? 1 : 0,
         JSON.stringify(Array.isArray(targetOrgs) ? targetOrgs : []),
-        JSON.stringify(Array.isArray(targetRoles) ? targetRoles : ['ALL'])
+        JSON.stringify(Array.isArray(targetRoles) ? targetRoles : ['ALL']),
+        targetAccountType || 'ALL'
       ]
     );
     res.status(201).json({ success: true, data: { id, status } });

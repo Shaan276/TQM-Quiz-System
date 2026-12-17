@@ -46,23 +46,26 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
   const [orgSearch, setOrgSearch] = useState('');
   const [orgDetail, setOrgDetail] = useState(null);
   const [orgDetailTab, setOrgDetailTab] = useState('overview');
-  const [manualOrgForm, setManualOrgForm] = useState({ name: '', code: '', type: 'COLLEGE', adminName: '', adminEmail: '', adminPassword: 'Password123!' });
+  const [manualOrgForm, setManualOrgForm] = useState({ name: '', code: '', type: 'COLLEGE', adminName: '', adminEmail: '', adminPassword: '' });
+  const [submittingReqId, setSubmittingReqId] = useState(null);
+  const [infoModal, setInfoModal] = useState(null); // { id, collegeName, decision, notes }
 
   const [usersList, setUsersList] = useState([]);
-  const [userFilters, setUserFilters] = useState({ accountType: 'ALL', orgId: 'ALL', role: 'ALL', status: 'ALL', search: '' });
+  const [userFilters, setUserFilters] = useState({ accountType: 'ALL', orgId: 'ALL', role: 'ALL', status: 'ALL', verified: 'ALL', search: '' });
   const [userDetail, setUserDetail] = useState(null);
   const [userDetailTab, setUserDetailTab] = useState('overview');
 
-  const [adminsData, setAdminsData] = useState({ admins: [], availablePermissions: [] });
-  const [newAdminForm, setNewAdminForm] = useState({ name: '', email: '', password: 'Password123!', permissions: ['sa:dashboard:view'] });
+  const [adminsData, setAdminsData] = useState({ admins: [], availablePermissions: [], permissionGroups: [] });
+  const [newAdminForm, setNewAdminForm] = useState({ name: '', email: '', expiresAt: '', permissions: ['sa:dashboard:view'] });
   const [permEditAdmin, setPermEditAdmin] = useState(null);
 
   const [insights, setInsights] = useState(null);
+  const [insightFilters, setInsightFilters] = useState({ orgId: 'ALL', startDate: '', endDate: '' });
   const [configData, setConfigData] = useState(null);
   const [selectedOverrideOrg, setSelectedOverrideOrg] = useState('');
 
   const [supportData, setSupportData] = useState({ tickets: [], agents: [] });
-  const [newAgentForm, setNewAgentForm] = useState({ name: '', email: '', password: 'Password123!' });
+  const [newAgentForm, setNewAgentForm] = useState({ name: '', email: '' });
 
   const [infraData, setInfraData] = useState(null);
   const [maintDraft, setMaintDraft] = useState({ enabled: false, message: '' });
@@ -70,13 +73,6 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
 
   const [securityData, setSecurityData] = useState({ logs: [], incidents: [], activeSessions: [] });
   const [incidentForm, setIncidentForm] = useState({ title: '', severity: 'MEDIUM', description: '' });
-
-  const [interventionsData, setInterventionsData] = useState({ interventions: [], organizations: [] });
-  const [intForm, setIntForm] = useState({ organizationId: '', category: 'IDENTITY_ENROLLMENT', targetId: '', fieldName: 'roll_number', newValue: '', reason: '' });
-  const [intRecords, setIntRecords] = useState([]);
-
-  const [impersonationList, setImpersonationList] = useState([]);
-  const [impForm, setImpForm] = useState({ targetUserId: '', reason: '', durationMinutes: 30 });
 
   const [announcements, setAnnouncements] = useState([]);
   const [annForm, setAnnForm] = useState({ title: '', body: '', status: 'PUBLISHED', isUrgent: false, targetRoles: ['ALL'], scheduledAt: '', expiresAt: '' });
@@ -123,7 +119,8 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
         const d = await api('/admins');
         setAdminsData(d);
       } else if (activeRoute === 'sa-insights') {
-        const d = await api('/insights');
+        const qs = new URLSearchParams(insightFilters).toString();
+        const d = await api(`/insights?${qs}`);
         setInsights(d);
       } else if (activeRoute === 'sa-config') {
         const d = await api('/config');
@@ -139,13 +136,6 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
       } else if (activeRoute === 'sa-security') {
         const d = await api('/security/audit');
         setSecurityData(d);
-      } else if (activeRoute === 'sa-interventions') {
-        const d = await api('/interventions');
-        setInterventionsData(d);
-      } else if (activeRoute === 'sa-impersonation') {
-        const [imp, uData] = await Promise.all([api('/impersonation'), api('/users')]);
-        setImpersonationList(imp.requests || []);
-        setUsersList(uData.users || []);
       } else if (activeRoute === 'sa-announcements') {
         const d = await api('/announcements');
         setAnnouncements(d.announcements || []);
@@ -155,19 +145,11 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
     } finally {
       setLoading(false);
     }
-  }, [accessToken, activeRoute, api, userFilters, selectedOverrideOrg]);
+  }, [accessToken, activeRoute, api, userFilters, insightFilters, selectedOverrideOrg]);
 
   useEffect(() => {
     loadSection();
   }, [loadSection]);
-
-  useEffect(() => {
-    if (activeRoute === 'sa-interventions' && intForm.organizationId) {
-      api(`/interventions/records?organizationId=${encodeURIComponent(intForm.organizationId)}&category=${encodeURIComponent(intForm.category)}`)
-        .then(d => setIntRecords(d.records || []))
-        .catch(() => setIntRecords([]));
-    }
-  }, [activeRoute, intForm.organizationId, intForm.category, api]);
 
   const handleOrgStatus = async (orgId, status) => {
     let reason = '';
@@ -182,13 +164,26 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
     } catch (e) { setErrMsg(e.message); }
   };
 
-  const handleOrgDecision = async (reqId, decision) => {
-    const notes = decision === 'APPROVE' ? 'Approved by Super Admin' : (window.prompt(`Notes / Reason for ${decision}:`) || '');
+  const handleOrgDecision = async (reqId, decision, explicitNotes = null) => {
+    if (submittingReqId) return;
+    const notes = explicitNotes !== null ? explicitNotes : (decision === 'APPROVE' ? 'Approved by Super Admin' : '');
+    if (['REQUEST_INFO', 'REJECT'].includes(decision) && explicitNotes === null) {
+      const target = (orgsData.requests || []).find(r => r.id === reqId);
+      setInfoModal({ id: reqId, collegeName: target?.college_name || 'Organization', decision, notes: '' });
+      return;
+    }
+    setSubmittingReqId(reqId);
     try {
-      await api(`/organizations/requests/${reqId}/decision`, { method: 'POST', body: JSON.stringify({ decision, notes }) });
-      notify(`Registration request: ${decision}.`);
-      loadSection();
-    } catch (e) { setErrMsg(e.message); }
+      const res = await api(`/organizations/requests/${reqId}/decision`, { method: 'POST', body: JSON.stringify({ decision, notes }) });
+      setInfoModal(null);
+      notify(`Registration request updated: ${res?.status || decision}.`);
+      await loadSection();
+    } catch (e) {
+      setErrMsg(e.message);
+      await loadSection();
+    } finally {
+      setSubmittingReqId(null);
+    }
   };
 
   const handleCreateManualOrg = async (e) => {
@@ -196,7 +191,7 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
     try {
       await api('/organizations/manual', { method: 'POST', body: JSON.stringify(manualOrgForm) });
       notify('Organization created and initial Org Admin activated.');
-      setManualOrgForm({ name: '', code: '', type: 'COLLEGE', adminName: '', adminEmail: '', adminPassword: 'Password123!' });
+      setManualOrgForm({ name: '', code: '', type: 'COLLEGE', adminName: '', adminEmail: '', adminPassword: '' });
       setActiveRoute('sa-orgs');
     } catch (e) { setErrMsg(e.message); }
   };
@@ -217,9 +212,11 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
   const handleCreateDelegatedAdmin = async (e) => {
     e.preventDefault();
     try {
-      await api('/admins', { method: 'POST', body: JSON.stringify(newAdminForm) });
-      notify('Delegated Super Admin created.');
-      setNewAdminForm({ name: '', email: '', password: 'Password123!', permissions: ['sa:dashboard:view'] });
+      const created = await api('/admins', { method: 'POST', body: JSON.stringify(newAdminForm) });
+      notify(created?.setupToken
+        ? `Delegated Super Admin invited. Secure setup token issued for ${created.email}.`
+        : 'Delegated Super Admin created.');
+      setNewAdminForm({ name: '', email: '', expiresAt: '', permissions: ['sa:dashboard:view'] });
       loadSection();
     } catch (e) { setErrMsg(e.message); }
   };
@@ -234,13 +231,11 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
     } catch (e) { setErrMsg(e.message); }
   };
 
-  const handleStartImpersonation = async (impId) => {
+  const handleAdminStatus = async (adminId, action) => {
     try {
-      const d = await api(`/impersonation/${impId}/start`, { method: 'POST' });
-      localStorage.setItem('qubeix_admin_restore_token', accessToken);
-      localStorage.setItem('qubeix_admin_restore_user', JSON.stringify(user));
-      setSession(d.accessToken, null, { ...d.targetUser, impersonationSessionId: d.impersonationSessionId });
-      setActiveRoute(d.targetUser.role === 'TEACHER' ? 'creator-dashboard' : 'learner-dashboard');
+      await api(`/admins/${adminId}/status`, { method: 'PATCH', body: JSON.stringify({ action }) });
+      notify(`Updated administrator status (${action}).`);
+      loadSection();
     } catch (e) { setErrMsg(e.message); }
   };
 
@@ -267,8 +262,6 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
              activeRoute === 'sa-support' ? 'Support Operations' :
              activeRoute === 'sa-infra' ? 'Infrastructure, Backups & Maintenance' :
              activeRoute === 'sa-security' ? 'Security Incidents & Global Audit' :
-             activeRoute === 'sa-interventions' ? 'Academic Record Intervention' :
-             activeRoute === 'sa-impersonation' ? 'User-Consent Assisted Access' :
              'Global Announcement Manager'}
           </h1>
         </div>
@@ -296,38 +289,40 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
           {(activeRoute === 'sa-dashboard' || activeRoute === 'admin-dashboard') && dashboard && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <div className="dashboard-card p-4 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase text-[#64748B]">A. Organizations</span>
+                <button type="button" onClick={() => setActiveRoute('sa-orgs')} className="dashboard-card p-4 space-y-1.5 text-left hover:border-[#38BDF8]/40 transition-colors">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B]">Organizations</span>
                   <div className="text-2xl font-black text-white">{dashboard.organizations.total}</div>
                   <div className="text-[11px] text-[#94A3B8] flex flex-wrap gap-2">
                     <span className="text-[#34D399]">{dashboard.organizations.active} Active</span>
                     <span className="text-[#FBBF24]">{dashboard.organizations.pendingApprovals} Pending</span>
                     <span className="text-[#F43F5E]">{dashboard.organizations.suspended} Suspended</span>
+                    <span>{dashboard.organizations.archived} Archived</span>
                   </div>
-                </div>
-                <div className="dashboard-card p-4 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase text-[#64748B]">B. Global Users</span>
+                </button>
+                <button type="button" onClick={() => setActiveRoute('sa-users')} className="dashboard-card p-4 space-y-1.5 text-left hover:border-[#38BDF8]/40 transition-colors">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B]">Global Users</span>
                   <div className="text-2xl font-black text-white">{dashboard.users.total}</div>
                   <div className="text-[11px] text-[#94A3B8] flex flex-wrap gap-2">
                     <span className="text-[#38BDF8]">{dashboard.users.institutional} Institutional</span>
                     <span>{dashboard.users.individual} Individual</span>
                     <span className="text-[#34D399]">{dashboard.users.verified} Verified</span>
+                    <span className="text-[#FBBF24]">{dashboard.users.pendingVerification || 0} Unverified</span>
                   </div>
-                </div>
-                <div className="dashboard-card p-4 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase text-[#64748B]">C. Platform Usage</span>
+                </button>
+                <button type="button" onClick={() => setActiveRoute('sa-insights')} className="dashboard-card p-4 space-y-1.5 text-left hover:border-[#38BDF8]/40 transition-colors">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B]">Platform Usage</span>
                   <div className="text-2xl font-black text-white">{dashboard.usage.totalAttempts} Attempts</div>
                   <div className="text-[11px] text-[#94A3B8]">
                     {dashboard.usage.totalAssessments} Assessments &bull; DAU: {dashboard.usage.dau} &bull; MAU: {dashboard.usage.mau}
                   </div>
-                </div>
-                <div className="dashboard-card p-4 space-y-1.5">
-                  <span className="text-[10px] font-bold uppercase text-[#64748B]">D. Infrastructure Health</span>
+                </button>
+                <button type="button" onClick={() => setActiveRoute('sa-infra')} className="dashboard-card p-4 space-y-1.5 text-left hover:border-[#38BDF8]/40 transition-colors">
+                  <span className="text-[10px] font-bold uppercase text-[#64748B]">Infrastructure Health</span>
                   <div className="text-2xl font-black text-[#34D399]">{dashboard.infrastructure.status}</div>
                   <div className="text-[11px] text-[#94A3B8] font-mono">
                     DB: {dashboard.infrastructure.dbLatencyMs}ms &bull; RAM: {dashboard.infrastructure.memoryMb}MB &bull; Escalations: {dashboard.openEscalations}
                   </div>
-                </div>
+                </button>
               </div>
 
               {/* Quick Actions */}
@@ -335,6 +330,7 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                 <span className="text-xs font-bold text-[#94A3B8] mr-2">Quick Actions:</span>
                 <button type="button" onClick={() => setActiveRoute('sa-org-manual')} className="btn-emerald-primary text-xs py-1.5 px-3">Register Organization</button>
                 <button type="button" onClick={() => setActiveRoute('sa-org-approvals')} className="btn-secondary text-xs py-1.5 px-3">Pending Approvals ({dashboard.organizations.pendingApprovals})</button>
+                <button type="button" onClick={() => setActiveRoute('sa-users')} className="btn-secondary text-xs py-1.5 px-3">Global Users</button>
                 {isMaster && <button type="button" onClick={() => setActiveRoute('sa-admins')} className="btn-secondary text-xs py-1.5 px-3">Create Delegated Admin</button>}
                 <button type="button" onClick={() => setActiveRoute('sa-announcements')} className="btn-secondary text-xs py-1.5 px-3">Publish Announcement</button>
                 <button type="button" onClick={() => setActiveRoute('sa-security')} className="btn-secondary text-xs py-1.5 px-3">Security Incidents ({dashboard.openIncidents?.length || 0})</button>
@@ -381,7 +377,7 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
               <div className="flex flex-wrap gap-2">
                 {[
                   { id: 'sa-orgs', label: 'All Organizations' },
-                  { id: 'sa-org-approvals', label: `Pending Approvals (${orgsData.requests.filter(r => r.status === 'PENDING').length})` },
+                  { id: 'sa-org-approvals', label: `Pending Approvals (${orgsData.requests.filter(r => ['PENDING', 'INFO_REQUESTED', 'HOLD'].includes(r.status)).length})` },
                   { id: 'sa-org-manual', label: 'Manual Registration' },
                   { id: 'sa-org-archived', label: 'Archived Organizations' }
                 ].map(t => (
@@ -419,24 +415,81 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
               {activeRoute === 'sa-org-approvals' && (
                 <div className="dashboard-card p-5 space-y-3">
                   <h3 className="text-sm font-bold text-white">Organization Registration Requests</h3>
-                  {orgsData.requests.length === 0 ? <p className="text-xs text-[#64748B]">No registration requests.</p> : (
-                    orgsData.requests.map(r => (
-                      <div key={r.id} className="p-4 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex flex-wrap items-center justify-between gap-3">
-                        <div className="text-xs">
-                          <div className="font-bold text-white">{r.college_name} <span className="text-[#38BDF8] font-mono">({r.status})</span></div>
-                          <div className="text-[#94A3B8]">Contact: {r.requester_name} ({r.requester_email}) &bull; {r.city || 'N/A'}</div>
-                          {r.admin_notes && <div className="text-[#FBBF24] mt-1">Notes: {r.admin_notes}</div>}
-                        </div>
-                        {r.status === 'PENDING' && (
-                          <div className="flex flex-wrap gap-2">
-                            <button type="button" onClick={() => handleOrgDecision(r.id, 'APPROVE')} className="px-3 py-1 rounded-lg bg-[#10B981]/15 text-[#34D399] text-xs font-bold">Approve</button>
-                            <button type="button" onClick={() => handleOrgDecision(r.id, 'HOLD')} className="px-3 py-1 rounded-lg bg-[#F59E0B]/15 text-[#FBBF24] text-xs font-bold">Hold</button>
-                            <button type="button" onClick={() => handleOrgDecision(r.id, 'REQUEST_INFO')} className="px-3 py-1 rounded-lg bg-[#38BDF8]/15 text-[#38BDF8] text-xs font-bold">Request Info</button>
-                            <button type="button" onClick={() => handleOrgDecision(r.id, 'REJECT')} className="px-3 py-1 rounded-lg bg-[#F43F5E]/15 text-[#F43F5E] text-xs font-bold">Reject</button>
+                  {orgsData.requests.filter(r => ['PENDING', 'INFO_REQUESTED', 'HOLD'].includes(r.status)).length === 0 ? (
+                    <p className="text-xs text-[#64748B]">No pending registration requests.</p>
+                  ) : (
+                    orgsData.requests
+                      .filter(r => ['PENDING', 'INFO_REQUESTED', 'HOLD'].includes(r.status))
+                      .map(r => (
+                        <div key={r.id} className="p-4 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex flex-wrap items-center justify-between gap-3">
+                          <div className="text-xs">
+                            <div className="font-bold text-white">{r.college_name} <span className="text-[#38BDF8] font-mono">({r.status})</span></div>
+                            <div className="text-[#94A3B8]">Primary Contact (First Org Admin): {r.requester_name} ({r.requester_email}) &bull; {r.requester_role} &bull; {r.city || 'N/A'}</div>
+                            {r.admin_notes && <div className="text-[#FBBF24] mt-1">Admin Notes: {r.admin_notes}</div>}
+                            {r.info_response_notes && <div className="text-[#34D399] mt-1">Applicant Response: {r.info_response_notes}</div>}
                           </div>
-                        )}
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={submittingReqId === r.id}
+                              onClick={() => handleOrgDecision(r.id, 'APPROVE')}
+                              className="px-3 py-1 rounded-lg bg-[#10B981]/15 text-[#34D399] text-xs font-bold disabled:opacity-50"
+                            >
+                              {submittingReqId === r.id ? 'Processing...' : 'Approve'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submittingReqId === r.id}
+                              onClick={() => handleOrgDecision(r.id, 'HOLD', 'Held pending verification')}
+                              className="px-3 py-1 rounded-lg bg-[#F59E0B]/15 text-[#FBBF24] text-xs font-bold disabled:opacity-50"
+                            >
+                              Hold
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submittingReqId === r.id}
+                              onClick={() => handleOrgDecision(r.id, 'REQUEST_INFO')}
+                              className="px-3 py-1 rounded-lg bg-[#38BDF8]/15 text-[#38BDF8] text-xs font-bold disabled:opacity-50"
+                            >
+                              Request Info
+                            </button>
+                            <button
+                              type="button"
+                              disabled={submittingReqId === r.id}
+                              onClick={() => handleOrgDecision(r.id, 'REJECT')}
+                              className="px-3 py-1 rounded-lg bg-[#F43F5E]/15 text-[#F43F5E] text-xs font-bold disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                  )}
+
+                  {infoModal && (
+                    <div className="p-4 rounded-xl bg-[#070B14] border border-[#38BDF8]/40 space-y-3">
+                      <h4 className="text-xs font-bold text-[#38BDF8]">
+                        {infoModal.decision === 'REQUEST_INFO' ? 'Request Additional Information' : 'Reject Registration'} — {infoModal.collegeName}
+                      </h4>
+                      <textarea
+                        rows={3}
+                        placeholder="Enter required message / reason for the applicant..."
+                        value={infoModal.notes}
+                        onChange={e => setInfoModal(p => ({ ...p, notes: e.target.value }))}
+                        className="input-field text-xs w-full"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={submittingReqId === infoModal.id || !infoModal.notes.trim()}
+                          onClick={() => handleOrgDecision(infoModal.id, infoModal.decision, infoModal.notes.trim())}
+                          className="btn-emerald-primary text-xs py-1.5 px-4 disabled:opacity-50"
+                        >
+                          {submittingReqId === infoModal.id ? 'Sending...' : 'Confirm & Notify'}
+                        </button>
+                        <button type="button" onClick={() => setInfoModal(null)} className="btn-secondary text-xs py-1.5 px-3">Cancel</button>
                       </div>
-                    ))
+                    </div>
                   )}
                 </div>
               )}
@@ -572,33 +625,38 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
             </div>
           )}
 
-          {/* 4. ADMINISTRATOR & PERMISSION MANAGEMENT */}
+          {/* ADMINISTRATOR & PERMISSION MANAGEMENT */}
           {activeRoute === 'sa-admins' && (
             <div className="space-y-5">
               {isMaster && (
-                <form onSubmit={handleCreateDelegatedAdmin} className="dashboard-card p-5 space-y-3">
+                <form onSubmit={handleCreateDelegatedAdmin} className="dashboard-card p-5 space-y-4">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2"><Crown size={15} className="text-[#FBBF24]" /> Create Delegated Super Admin (Master Only)</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <input type="text" placeholder="Full Name" value={newAdminForm.name} onChange={e => setNewAdminForm(p => ({ ...p, name: e.target.value }))} className="input-field text-xs py-2" required />
-                    <input type="email" placeholder="Email Address" value={newAdminForm.email} onChange={e => setNewAdminForm(p => ({ ...p, email: e.target.value }))} className="input-field text-xs py-2" required />
-                    <input type="text" placeholder="Temporary Password" value={newAdminForm.password} onChange={e => setNewAdminForm(p => ({ ...p, password: e.target.value }))} className="input-field text-xs py-2" required />
+                    <input type="text" placeholder="Full Name *" value={newAdminForm.name} onChange={e => setNewAdminForm(p => ({ ...p, name: e.target.value }))} className="input-field text-xs py-2" required />
+                    <input type="email" placeholder="Institutional Email *" value={newAdminForm.email} onChange={e => setNewAdminForm(p => ({ ...p, email: e.target.value }))} className="input-field text-xs py-2" required />
+                    <input type="date" title="Optional Expiry / Review Date" value={newAdminForm.expiresAt} onChange={e => setNewAdminForm(p => ({ ...p, expiresAt: e.target.value }))} className="input-field text-xs py-2" />
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {adminsData.availablePermissions.map(p => (
-                      <label key={p} className="flex items-center gap-1.5 text-[11px] bg-[#0B111D] px-2.5 py-1 rounded-lg border border-[#1E2D4A]">
-                        <input
-                          type="checkbox"
-                          checked={newAdminForm.permissions.includes(p)}
-                          onChange={e => setNewAdminForm(prev => ({
-                            ...prev,
-                            permissions: e.target.checked ? [...prev.permissions, p] : prev.permissions.filter(x => x !== p)
-                          }))}
-                        />
-                        {p}
-                      </label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {(adminsData.permissionGroups || []).map(grp => (
+                      <div key={grp.group} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] space-y-1.5">
+                        <div className="text-[11px] font-bold text-[#38BDF8] uppercase">{grp.group}</div>
+                        {grp.permissions.map(p => (
+                          <label key={p.key} className="flex items-center gap-2 text-[11px] text-[#CBD5E1]">
+                            <input
+                              type="checkbox"
+                              checked={newAdminForm.permissions.includes(p.key)}
+                              onChange={e => setNewAdminForm(prev => ({
+                                ...prev,
+                                permissions: e.target.checked ? [...prev.permissions, p.key] : prev.permissions.filter(x => x !== p.key)
+                              }))}
+                            />
+                            <span>{p.label}</span>
+                          </label>
+                        ))}
+                      </div>
                     ))}
                   </div>
-                  <button type="submit" className="btn-emerald-primary text-xs py-2 px-4 font-bold">Create Delegated Admin</button>
+                  <button type="submit" className="btn-emerald-primary text-xs py-2 px-4 font-bold">Invite Delegated Admin (Secure Setup)</button>
                 </form>
               )}
 
@@ -611,11 +669,17 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                     <div key={a.id} className="p-3.5 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex flex-wrap items-center justify-between gap-3 text-xs">
                       <div>
                         <div className="font-bold text-white">{a.name} {a.is_master_admin ? <span className="text-[#FBBF24]">(MASTER)</span> : <span className="text-[#38BDF8]">(DELEGATED)</span>}</div>
-                        <div className="text-[#64748B]">{a.email} &bull; {a.account_status || 'ACTIVE'}</div>
+                        <div className="text-[#64748B]">{a.email} &bull; {a.account_status || 'ACTIVE'} {a.expires_at ? `• Review: ${String(a.expires_at).slice(0, 10)}` : ''}</div>
                         <div className="text-[10px] text-[#94A3B8] mt-1 font-mono">{a.is_master_admin ? 'ALL (*)' : (pList.join(', ') || 'None')}</div>
                       </div>
                       {isMaster && !a.is_master_admin && (
-                        <button type="button" onClick={() => setPermEditAdmin({ ...a, permList: pList })} className="btn-secondary text-xs py-1.5 px-3">Edit Permissions</button>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => setPermEditAdmin({ ...a, permList: pList })} className="btn-secondary text-xs py-1.5 px-3">Edit Permissions</button>
+                          <button type="button" onClick={() => handleAdminStatus(a.id, a.account_status === 'SUSPENDED' ? 'REACTIVATE' : 'SUSPEND')} className="btn-secondary text-xs py-1.5 px-3">
+                            {a.account_status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
+                          </button>
+                          <button type="button" onClick={() => handleAdminStatus(a.id, 'REVOKE_SESSIONS')} className="btn-secondary text-xs py-1.5 px-3">Revoke Sessions</button>
+                        </div>
                       )}
                     </div>
                   );
@@ -724,7 +788,7 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                   try {
                     await api('/support/agents', { method: 'POST', body: JSON.stringify(newAgentForm) });
                     notify('Support agent created.');
-                    setNewAgentForm({ name: '', email: '', password: 'Password123!' });
+                    setNewAgentForm({ name: '', email: '' });
                     loadSection();
                   } catch (err) { setErrMsg(err.message); }
                 }}
@@ -827,100 +891,6 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                     </div>
                   ))}
                 </div>
-              </div>
-            </div>
-          )}
-
-          {/* 10. ACADEMIC RECORD INTERVENTION */}
-          {activeRoute === 'sa-interventions' && (
-            <div className="space-y-4">
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!window.confirm(`Confirm academic intervention on ${intForm.fieldName} = "${intForm.newValue}"? This will be audited and notify the Organization Admin.`)) return;
-                  try {
-                    await api('/interventions', { method: 'POST', body: JSON.stringify(intForm) });
-                    notify('Academic intervention applied and audited.');
-                    setIntForm(p => ({ ...p, newValue: '', reason: '' }));
-                    loadSection();
-                  } catch (err) { setErrMsg(err.message); }
-                }}
-                className="dashboard-card p-5 space-y-3"
-              >
-                <h3 className="text-sm font-bold text-white">Authorized Academic Record Intervention (Zero Raw Answer Exposure)</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <select value={intForm.organizationId} onChange={e => setIntForm(p => ({ ...p, organizationId: e.target.value, targetId: '' }))} className="input-field text-xs py-2" required>
-                    <option value="">1. Select Organization...</option>
-                    {interventionsData.organizations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                  </select>
-                  <select value={intForm.category} onChange={e => setIntForm(p => ({ ...p, category: e.target.value, targetId: '', fieldName: e.target.value === 'MARKS_RESULTS' ? 'score' : e.target.value === 'QUIZ_QUESTION' ? 'title' : 'roll_number' }))} className="input-field text-xs py-2">
-                    <option value="IDENTITY_ENROLLMENT">A. Academic Identity &amp; Enrollment</option>
-                    <option value="MARKS_RESULTS">B. Marks &amp; Published Results</option>
-                    <option value="QUIZ_QUESTION">C. Quiz &amp; Question Metadata</option>
-                  </select>
-                  <select value={intForm.targetId} onChange={e => setIntForm(p => ({ ...p, targetId: e.target.value }))} className="input-field text-xs py-2" required>
-                    <option value="">2. Select Record...</option>
-                    {intRecords.map(r => (
-                      <option key={r.id} value={r.id}>
-                        {r.name || r.student_name || r.title} ({r.roll_number || r.quiz_title || r.status})
-                      </option>
-                    ))}
-                  </select>
-                  <input type="text" placeholder="Field (e.g. roll_number, score, title)" value={intForm.fieldName} onChange={e => setIntForm(p => ({ ...p, fieldName: e.target.value }))} className="input-field text-xs py-2" required />
-                  <input type="text" placeholder="Proposed New Value" value={intForm.newValue} onChange={e => setIntForm(p => ({ ...p, newValue: e.target.value }))} className="input-field text-xs py-2" required />
-                  <input type="text" placeholder="Mandatory Audit Reason *" value={intForm.reason} onChange={e => setIntForm(p => ({ ...p, reason: e.target.value }))} className="input-field text-xs py-2" required />
-                </div>
-                <button type="submit" className="btn-emerald-primary text-xs py-2 px-5 font-bold">Apply Confirmed Intervention</button>
-              </form>
-              <div className="dashboard-card p-5 space-y-2">
-                <h3 className="text-sm font-bold text-white">Intervention History</h3>
-                {interventionsData.interventions.map(i => (
-                  <div key={i.id} className="p-2.5 rounded-lg bg-[#0B111D] border border-[#1E2D4A] text-xs">
-                    <span className="font-bold text-[#38BDF8]">{i.category}</span> &bull; {i.target_table}.{i.field_name}: <span className="text-[#F43F5E]">{i.previous_value}</span> &rarr; <span className="text-[#34D399]">{i.new_value}</span> (Reason: {i.reason})
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 11. USER-CONSENT IMPERSONATION */}
-          {activeRoute === 'sa-impersonation' && (
-            <div className="space-y-4">
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await api('/impersonation/request', { method: 'POST', body: JSON.stringify(impForm) });
-                    notify('Consent request sent to user. Impersonation stays blocked until user approves.');
-                    setImpForm({ targetUserId: '', reason: '', durationMinutes: 30 });
-                    loadSection();
-                  } catch (err) { setErrMsg(err.message); }
-                }}
-                className="dashboard-card p-5 space-y-3"
-              >
-                <h3 className="text-sm font-bold text-white">Request Assisted Access (Explicit User Consent Required)</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <select value={impForm.targetUserId} onChange={e => setImpForm(p => ({ ...p, targetUserId: e.target.value }))} className="input-field text-xs py-2" required>
-                    <option value="">Select User...</option>
-                    {usersList.filter(u => u.id !== user.id).map(u => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
-                  </select>
-                  <input type="text" placeholder="Mandatory Reason *" value={impForm.reason} onChange={e => setImpForm(p => ({ ...p, reason: e.target.value }))} className="input-field text-xs py-2" required />
-                  <button type="submit" className="btn-emerald-primary text-xs py-2 px-4 font-bold">Send Consent Request</button>
-                </div>
-              </form>
-              <div className="dashboard-card p-5 space-y-2">
-                <h3 className="text-sm font-bold text-white">Assisted-Access Requests &amp; Sessions</h3>
-                {impersonationList.map(r => (
-                  <div key={r.id} className="p-3 rounded-xl bg-[#0B111D] border border-[#1E2D4A] flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div>
-                      <span className="font-bold text-white">{r.target_name} ({r.target_email})</span> &bull; <span className="text-[#38BDF8]">{r.status}</span>
-                      <div className="text-[#94A3B8]">Reason: {r.reason}</div>
-                    </div>
-                    {r.status === 'APPROVED' && (
-                      <button type="button" onClick={() => handleStartImpersonation(r.id)} className="btn-emerald-primary text-xs py-1 px-3 font-bold">Start Assisted Session</button>
-                    )}
-                  </div>
-                ))}
               </div>
             </div>
           )}
