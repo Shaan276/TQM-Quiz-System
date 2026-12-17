@@ -248,12 +248,68 @@ async function runTests() {
     assert.strictEqual(settingsPut.status, 200);
     assert.strictEqual(settingsPut.body.data.orgSettings.fullscreen_anticheat, true, 'Mandatory security policy cannot be disabled');
 
-    // 14. Support & audit logs endpoint
-    const saLogs = await request(server, 'GET', '/api/v1/org-admin/support-audit', null, oaToken);
-    assert.strictEqual(saLogs.status, 200);
-    assert(Array.isArray(saLogs.body.data.audits));
+    // 14. Security & governance history (without Support)
+    const secHist = await request(server, 'GET', '/api/v1/org-admin/security-history', null, oaToken);
+    assert.strictEqual(secHist.status, 200);
+    assert(Array.isArray(secHist.body.data.auditLogs));
 
-    // 15. Suspended organization write-blocking
+    // 15. Calendar Event CRUD & Conflict Detection
+    const badDate = await request(server, 'POST', '/api/v1/org-admin/calendar/events', {
+      title: 'Invalid Range',
+      category: 'EXAMINATION',
+      startAt: '2026-12-20T12:00:00Z',
+      endAt: '2026-12-20T10:00:00Z'
+    }, oaToken);
+    assert.strictEqual(badDate.status, 400);
+    assert.strictEqual(badDate.body?.error?.code, 'ERR_INVALID_DATE_RANGE');
+
+    const ev1 = await request(server, 'POST', '/api/v1/org-admin/calendar/events', {
+      title: 'End-Sem TQM Exam',
+      category: 'EXAMINATION',
+      startAt: '2026-12-21T09:00:00Z',
+      endAt: '2026-12-21T12:00:00Z'
+    }, oaToken);
+    assert.strictEqual(ev1.status, 201);
+    const ev1Id = ev1.body.data.id;
+
+    const evConflict = await request(server, 'POST', '/api/v1/org-admin/calendar/events', {
+      title: 'Overlapping Exam',
+      category: 'EXAMINATION',
+      startAt: '2026-12-21T10:00:00Z',
+      endAt: '2026-12-21T11:30:00Z'
+    }, oaToken);
+    assert.strictEqual(evConflict.status, 409);
+    assert.strictEqual(evConflict.body?.error?.code, 'ERR_SCHEDULE_CONFLICT');
+
+    const evUpdate = await request(server, 'PUT', `/api/v1/org-admin/calendar/events/${ev1Id}`, {
+      title: 'End-Sem TQM Exam (Updated)'
+    }, oaToken);
+    assert.strictEqual(evUpdate.status, 200);
+
+    const calGet = await request(server, 'GET', '/api/v1/org-admin/calendar', null, oaToken);
+    assert.strictEqual(calGet.status, 200);
+    assert(calGet.body.data.events.some(e => e.id === ev1Id));
+
+    const evCancel = await request(server, 'PATCH', `/api/v1/org-admin/calendar/events/${ev1Id}/cancel`, null, oaToken);
+    assert.strictEqual(evCancel.status, 200);
+
+    // 16. Assessment 7-Tab Detail & Announcements Lifecycle
+    const qDetail = await request(server, 'GET', '/api/v1/org-admin/assessments/quiz-oa-1/detail', null, oaToken);
+    assert.strictEqual(qDetail.status, 200);
+    assert.strictEqual(qDetail.body.data.quiz.id, 'quiz-oa-1');
+
+    const annDraft = await request(server, 'POST', '/api/v1/org-admin/announcements', {
+      title: 'Draft Notice',
+      body: 'Draft body',
+      status: 'DRAFT'
+    }, oaToken);
+    assert.strictEqual(annDraft.status, 201);
+    const annArch = await request(server, 'PATCH', `/api/v1/org-admin/announcements/${annDraft.body.data.id}/status`, {
+      status: 'ARCHIVED'
+    }, oaToken);
+    assert.strictEqual(annArch.status, 200);
+
+    // 17. Suspended organization write-blocking
     await dbRun(`UPDATE organizations SET status = 'SUSPENDED' WHERE id = ?`, [oaOrgId]);
     const suspendedWrite = await request(server, 'POST', '/api/v1/org-admin/announcements', {
       title: 'Blocked',
@@ -262,7 +318,7 @@ async function runTests() {
     assert.strictEqual(suspendedWrite.status, 403);
     assert.strictEqual(suspendedWrite.body?.error?.code, 'ERR_ORG_SUSPENDED');
 
-    console.log('✅ All 15 Organizational Admin Console backend tests PASSED!');
+    console.log('✅ All 17 Organizational Admin Console & Calendar backend tests PASSED!');
   } finally {
     server.close();
     db.close();

@@ -1,43 +1,60 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import OrgCalendarModule from '../components/OrgCalendarModule';
 import {
-  LayoutDashboard,
   Building2,
   Users,
   GraduationCap,
-  ClipboardList,
+  ClipboardCheck,
+  Calendar as CalendarIcon,
   BarChart3,
   Megaphone,
   Settings,
-  ShieldCheck,
   Plus,
   Search,
   Eye,
   Lock,
   CheckCircle2,
-  XCircle,
-  PauseCircle,
-  Archive,
-  Play,
   Trash2,
   RefreshCw,
-  FileEdit,
   AlertTriangle,
   Send,
   UserPlus,
   Download,
-  BookOpen
+  ArrowLeft
 } from 'lucide-react';
+
+function SubTabs({ tabs, active, onChange }) {
+  return (
+    <div className="flex items-center gap-2 overflow-x-auto border-b border-[#1E304D] pb-3">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          onClick={() => onChange(t.id)}
+          className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+            active === t.id
+              ? 'bg-[#064E3B] text-[#A7F3D0] border border-[#34D399]/40'
+              : 'bg-[#0B1628] text-[#CBD5E1] border border-[#1E304D] hover:bg-[#101E34]'
+          }`}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setActiveRoute }) {
   const { accessToken, user } = useAuth();
   const route = activeRoute === 'admin-dashboard' ? 'oa-dashboard' : activeRoute;
 
+  const [subTab, setSubTab] = useState('overview');
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
 
-  // Core data states
+  // Data states
   const [dashboard, setDashboard] = useState(null);
   const [institutionData, setInstitutionData] = useState(null);
   const [instForm, setInstForm] = useState({ name: '', contact_email: '', contact_phone: '', address: '', website: '' });
@@ -56,33 +73,42 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
   const [userSearch, setUserSearch] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState('ALL');
   const [inviteForm, setInviteForm] = useState({ email: '', fullName: '', studentCode: '', departmentId: '', classId: '', sectionId: '' });
-  const [onboardForm, setOnboardForm] = useState({ targetRole: 'TEACHER', email: '', fullName: '', departmentId: '', designation: '', responsibilities: '' });
+  const [onboardForm, setOnboardForm] = useState({ targetRole: 'TEACHER', email: '', fullName: '', departmentId: '', designation: '' });
 
-  // Assessments
+  // Assessments + 7-tab detail
   const [assessments, setAssessments] = useState([]);
-  const [assessStatusFilter, setAssessStatusFilter] = useState('ALL');
   const [assessSearch, setAssessSearch] = useState('');
-
-  // Submissions Inspection (Read-Only)
-  const [selectedQuizId, setSelectedQuizId] = useState('');
+  const [detailQuiz, setDetailQuiz] = useState(null);
+  const [detailTab, setDetailTab] = useState('overview');
   const [submissionsList, setSubmissionsList] = useState([]);
   const [selectedSubmission, setSelectedSubmission] = useState(null);
-
-  // Results Governance
   const [resultsList, setResultsList] = useState([]);
-  const [resultQuizTitle, setResultQuizTitle] = useState('');
   const [correctionModal, setCorrectionModal] = useState(null);
   const [correctionScore, setCorrectionScore] = useState('');
   const [correctionReason, setCorrectionReason] = useState('');
 
-  // Analytics, Announcements, Settings, Support & Audit
+  // Calendar
+  const [calendarData, setCalendarData] = useState({ events: [], assessments: [], sessions: [] });
+
+  // Analytics, Announcements, Settings & Security History
   const [analyticsData, setAnalyticsData] = useState(null);
   const [analyticsDeptFilter, setAnalyticsDeptFilter] = useState('ALL');
   const [announcements, setAnnouncements] = useState([]);
-  const [announceForm, setAnnounceForm] = useState({ title: '', body: '', targetAudience: 'ALL' });
+  const [announceForm, setAnnounceForm] = useState({
+    title: '', body: '', targetAudience: 'ALL', status: 'PUBLISHED', scheduleAt: '', expiresAt: '', targetDepartmentId: ''
+  });
   const [settingsData, setSettingsData] = useState(null);
   const [settingsDraft, setSettingsDraft] = useState({});
-  const [supportAuditData, setSupportAuditData] = useState({ tickets: [], auditLogs: [] });
+  const [securityHistory, setSecurityHistory] = useState({ auditLogs: [], resultModifications: [] });
+
+  // Reset subTab cleanly when switching primary sidebar routes
+  useEffect(() => {
+    if (route === 'oa-announcements') setSubTab('all');
+    else if (route === 'oa-settings') setSubTab('general');
+    else setSubTab('overview');
+    setDetailQuiz(null);
+    setSelectedSubmission(null);
+  }, [route]);
 
   const apiCall = useCallback(async (path, opts = {}) => {
     const res = await fetch(path, {
@@ -95,7 +121,9 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data?.error?.message || data?.message || (typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`));
+      const err = new Error(data?.error?.message || data?.message || (typeof data?.error === 'string' ? data.error : `Request failed (${res.status})`));
+      if (data?.error?.conflicts) err.conflicts = data.error.conflicts;
+      throw err;
     }
     return data?.data !== undefined ? data.data : data;
   }, [accessToken]);
@@ -117,9 +145,15 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
     setErrMsg('');
     try {
       if (route === 'oa-dashboard') {
-        const d = await apiCall('/api/v1/org-admin/dashboard');
+        const [d, cal, uData] = await Promise.all([
+          apiCall('/api/v1/org-admin/dashboard'),
+          apiCall('/api/v1/org-admin/calendar'),
+          apiCall('/api/v1/org-admin/users')
+        ]);
         setDashboard(d);
-      } else if (['oa-institution', 'oa-structure', 'oa-academic'].includes(route)) {
+        setCalendarData(cal);
+        setUsersData(uData);
+      } else if (['oa-institution', 'oa-academics', 'oa-users'].includes(route)) {
         const [inst, uData] = await Promise.all([
           apiCall('/api/v1/org-admin/institution'),
           apiCall('/api/v1/org-admin/users')
@@ -133,37 +167,16 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
           website: inst.organization?.website || ''
         });
         setUsersData(uData);
-      } else if (['oa-students', 'oa-teachers', 'oa-admins'].includes(route)) {
-        const [uData, inst] = await Promise.all([
-          apiCall('/api/v1/org-admin/users'),
-          apiCall('/api/v1/org-admin/institution')
-        ]);
-        setUsersData(uData);
-        setInstitutionData(inst);
       } else if (route === 'oa-assessments') {
         const data = await apiCall('/api/v1/org-admin/assessments');
         setAssessments(data.assessments || []);
-      } else if (route === 'oa-submissions') {
-        const data = await apiCall('/api/v1/org-admin/assessments');
-        const list = data.assessments || [];
-        setAssessments(list);
-        const qid = selectedQuizId || list[0]?.id || '';
-        if (qid) {
-          setSelectedQuizId(qid);
-          const subs = await apiCall(`/api/v1/org-admin/submissions/${qid}`);
-          setSubmissionsList(subs.submissions || []);
-        }
-      } else if (route === 'oa-results') {
-        const data = await apiCall('/api/v1/org-admin/assessments');
-        const list = data.assessments || [];
-        setAssessments(list);
-        const qid = selectedQuizId || list[0]?.id || '';
-        if (qid) {
-          setSelectedQuizId(qid);
-          const resData = await apiCall(`/api/v1/org-admin/results/${qid}`);
-          setResultsList(resData.results || []);
-          setResultQuizTitle(resData.quizTitle || '');
-        }
+      } else if (route === 'oa-calendar') {
+        const [cal, inst] = await Promise.all([
+          apiCall('/api/v1/org-admin/calendar'),
+          apiCall('/api/v1/org-admin/institution')
+        ]);
+        setCalendarData(cal);
+        setInstitutionData(inst);
       } else if (route === 'oa-analytics') {
         const [an, inst] = await Promise.all([
           apiCall('/api/v1/org-admin/analytics'),
@@ -172,22 +185,29 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
         setAnalyticsData(an);
         setInstitutionData(inst);
       } else if (route === 'oa-announcements') {
-        const data = await apiCall('/api/v1/org-admin/announcements');
-        setAnnouncements(data.announcements || []);
+        const [anData, inst] = await Promise.all([
+          apiCall('/api/v1/org-admin/announcements'),
+          apiCall('/api/v1/org-admin/institution')
+        ]);
+        setAnnouncements(anData.announcements || []);
+        setInstitutionData(inst);
       } else if (route === 'oa-settings') {
-        const data = await apiCall('/api/v1/org-admin/settings');
-        setSettingsData(data);
-        setSettingsDraft({ fullscreen_anticheat: true, audit_logging: true, ...(data.orgSettings || {}) });
-      } else if (route === 'oa-support-audit') {
-        const data = await apiCall('/api/v1/org-admin/support-audit');
-        setSupportAuditData({ tickets: data.tickets || [], auditLogs: data.audits || data.auditLogs || [] });
+        const [sData, hist, uData] = await Promise.all([
+          apiCall('/api/v1/org-admin/settings'),
+          apiCall('/api/v1/org-admin/security-history'),
+          apiCall('/api/v1/org-admin/users')
+        ]);
+        setSettingsData(sData);
+        setSettingsDraft({ fullscreen_anticheat: true, audit_logging: true, ...(sData.orgSettings || {}) });
+        setSecurityHistory(hist);
+        setUsersData(uData);
       }
     } catch (e) {
       notifyError(e);
     } finally {
       setLoading(false);
     }
-  }, [accessToken, route, selectedQuizId, apiCall]);
+  }, [accessToken, route, apiCall]);
 
   useEffect(() => {
     loadRouteData();
@@ -203,10 +223,9 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
     } catch (err) { notifyError(err); }
   };
 
-  const handleCreateSession = async (e) => {
-    e.preventDefault();
+  const handleCreateSession = async (sessionPayload) => {
     try {
-      await apiCall('/api/v1/org-admin/academic/sessions', { method: 'POST', body: JSON.stringify(sessionForm) });
+      await apiCall('/api/v1/org-admin/academic/sessions', { method: 'POST', body: JSON.stringify(sessionPayload) });
       setSessionForm({ name: '', startDate: '', endDate: '', isCurrent: false });
       notifySuccess('Academic session created.');
       loadRouteData();
@@ -234,7 +253,7 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
         body: JSON.stringify({ ...classForm, semester: Number(classForm.semester) || 1 })
       });
       setClassForm({ departmentId: '', name: '', code: '', semester: '1' });
-      notifySuccess('Course / Class created.');
+      notifySuccess('Course / Stream created.');
       loadRouteData();
     } catch (err) { notifyError(err); }
   };
@@ -315,7 +334,7 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
         method: 'POST',
         body: JSON.stringify({ ...onboardForm, targetRole: roleOverride || onboardForm.targetRole })
       });
-      setOnboardForm({ targetRole: roleOverride || 'TEACHER', email: '', fullName: '', departmentId: '', designation: '', responsibilities: '' });
+      setOnboardForm({ targetRole: roleOverride || 'TEACHER', email: '', fullName: '', departmentId: '', designation: '' });
       notifySuccess('Onboarding approval request submitted.');
       loadRouteData();
     } catch (err) { notifyError(err); }
@@ -345,49 +364,42 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
     } catch (err) { notifyError(err); }
   };
 
-  const handleSelectQuizForSubs = async (quizId) => {
-    setSelectedQuizId(quizId);
-    setSelectedSubmission(null);
-    if (!quizId) return;
+  const openAssessmentDetail = async (quizId) => {
     try {
-      const subs = await apiCall(`/api/v1/org-admin/submissions/${quizId}`);
+      const [detail, subs, resData] = await Promise.all([
+        apiCall(`/api/v1/org-admin/assessments/${quizId}/detail`),
+        apiCall(`/api/v1/org-admin/submissions/${quizId}`).catch(() => ({ submissions: [] })),
+        apiCall(`/api/v1/org-admin/results/${quizId}`).catch(() => ({ results: [] }))
+      ]);
+      setDetailQuiz(detail);
       setSubmissionsList(subs.submissions || []);
+      setResultsList(resData.results || []);
+      setDetailTab('overview');
+      setSelectedSubmission(null);
     } catch (err) { notifyError(err); }
   };
 
   const handleInspectSubmission = async (attemptId) => {
+    if (!detailQuiz) return;
     try {
-      const detail = await apiCall(`/api/v1/org-admin/submissions/${selectedQuizId}/${attemptId}`);
+      const detail = await apiCall(`/api/v1/org-admin/submissions/${detailQuiz.quiz.id}/${attemptId}`);
       setSelectedSubmission(detail);
-    } catch (err) { notifyError(err); }
-  };
-
-  const handleSelectQuizForResults = async (quizId) => {
-    setSelectedQuizId(quizId);
-    if (!quizId) return;
-    try {
-      const resData = await apiCall(`/api/v1/org-admin/results/${quizId}`);
-      setResultsList(resData.results || []);
-      setResultQuizTitle(resData.quizTitle || '');
     } catch (err) { notifyError(err); }
   };
 
   const handleApplyResultCorrection = async (e) => {
     e.preventDefault();
-    if (!correctionModal) return;
+    if (!correctionModal || !detailQuiz) return;
     try {
       await apiCall(`/api/v1/org-admin/results/${correctionModal.id}/modify`, {
         method: 'POST',
-        body: JSON.stringify({
-          newScore: Number(correctionScore),
-          reason: correctionReason
-        })
+        body: JSON.stringify({ newScore: Number(correctionScore), reason: correctionReason })
       });
       setCorrectionModal(null);
       setCorrectionScore('');
       setCorrectionReason('');
       notifySuccess('Result correction recorded and student notified.');
-      handleSelectQuizForResults(selectedQuizId);
+      openAssessmentDetail(detailQuiz.quiz.id);
     } catch (err) { notifyError(err); }
   };
 
@@ -395,8 +407,17 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
     e.preventDefault();
     try {
       await apiCall('/api/v1/org-admin/announcements', { method: 'POST', body: JSON.stringify(announceForm) });
-      setAnnounceForm({ title: '', body: '', targetAudience: 'ALL' });
-      notifySuccess('Announcement published.');
+      setAnnounceForm({ title: '', body: '', targetAudience: 'ALL', status: 'PUBLISHED', scheduleAt: '', expiresAt: '', targetDepartmentId: '' });
+      notifySuccess('Announcement saved.');
+      setSubTab('all');
+      loadRouteData();
+    } catch (err) { notifyError(err); }
+  };
+
+  const handleAnnouncementStatus = async (id, status) => {
+    try {
+      await apiCall(`/api/v1/org-admin/announcements/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      notifySuccess(`Announcement marked ${status}.`);
       loadRouteData();
     } catch (err) { notifyError(err); }
   };
@@ -433,9 +454,9 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
   const sessions = institutionData?.sessions || [];
 
   const filteredMembers = (usersData.members || []).filter((m) => {
-    if (route === 'oa-students' && m.role !== 'STUDENT') return false;
-    if (route === 'oa-teachers' && m.role !== 'TEACHER') return false;
-    if (route === 'oa-admins' && !['ORG_ADMIN', 'ADMIN'].includes(m.role)) return false;
+    if (subTab === 'students' && m.role !== 'STUDENT') return false;
+    if (subTab === 'teachers' && m.role !== 'TEACHER') return false;
+    if (subTab === 'administrators' && !['ORG_ADMIN', 'ADMIN'].includes(m.role)) return false;
     if (userStatusFilter !== 'ALL' && m.status !== userStatusFilter) return false;
     if (userSearch) {
       const q = userSearch.toLowerCase();
@@ -445,36 +466,41 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
   });
 
   const filteredAssessments = assessments.filter((a) => {
-    if (assessStatusFilter !== 'ALL' && a.status !== assessStatusFilter) return false;
+    if (subTab === 'drafts' && a.status !== 'DRAFT') return false;
+    if (subTab === 'scheduled' && (!a.start_at || a.status === 'ARCHIVED')) return false;
+    if (subTab === 'active' && a.status !== 'PUBLISHED') return false;
+    if (subTab === 'completed' && a.status !== 'COMPLETED') return false;
+    if (subTab === 'archived' && a.status !== 'ARCHIVED') return false;
     if (assessSearch) {
       const q = assessSearch.toLowerCase();
-      return (a.title || '').toLowerCase().includes(q) || (a.subject || '').toLowerCase().includes(q) || (a.creator_name || '').toLowerCase().includes(q);
+      return (a.title || '').toLowerCase().includes(q) || (a.category || '').toLowerCase().includes(q) || (a.creator_name || '').toLowerCase().includes(q);
     }
     return true;
   });
 
   return (
-    <div className="space-y-6 text-slate-100">
-      {/* Header Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+    <div className="w-full max-w-[1440px] mx-auto space-y-5 pb-16 text-[#F1F5F9]">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#1E304D] bg-[#0B1628] p-5">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#34D399]">
             <Building2 className="h-4 w-4" />
-            <span>Organizational Admin Console</span>
+            <span>Organizational Admin</span>
           </div>
-          <h1 className="mt-1 text-2xl font-bold text-white">
+          <h1 className="mt-1 text-xl sm:text-2xl font-bold text-white">
             {dashboard?.organization?.name || institutionData?.organization?.name || user?.organizationName || 'Institution Workspace'}
           </h1>
-          <p className="text-xs text-slate-400">
-            Scoped strictly to your assigned institution. Status:{' '}
-            <span className="font-semibold text-emerald-400">
+          <p className="text-xs text-[#94A3B8]">
+            Status:{' '}
+            <span className="font-semibold text-[#34D399]">
               {dashboard?.organization?.status || institutionData?.organization?.status || 'ACTIVE'}
             </span>
           </p>
         </div>
         <button
+          type="button"
           onClick={loadRouteData}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/80 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+          className="inline-flex items-center gap-2 rounded-lg border border-[#1E304D] bg-[#101E34] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-[#182842]"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           Refresh
@@ -482,378 +508,83 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
       </div>
 
       {msg && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+        <div className="flex items-center gap-2 rounded-xl border border-[#34D399]/40 bg-[#064E3B]/50 px-4 py-3 text-xs text-[#A7F3D0]">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{msg}</span>
         </div>
       )}
       {errMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+        <div className="flex items-center gap-2 rounded-xl border border-[#F87171]/40 bg-[#7F1D1D]/40 px-4 py-3 text-xs text-[#FECACA]">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{errMsg}</span>
         </div>
       )}
 
       {/* 1. DASHBOARD */}
-      {route === 'oa-dashboard' && dashboard && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-            {[
-              { label: 'Total Students', value: dashboard.metrics.students, color: 'text-emerald-400' },
-              { label: 'Total Teachers', value: dashboard.metrics.teachers, color: 'text-sky-400' },
-              { label: 'Active Users', value: dashboard.metrics.activeUsers, color: 'text-teal-400' },
-              { label: 'Inactive Users', value: dashboard.metrics.inactiveUsers, color: 'text-amber-400' },
-              { label: 'Departments', value: dashboard.metrics.departments, color: 'text-indigo-400' },
-              { label: 'Sections', value: dashboard.metrics.sections, color: 'text-purple-400' },
-              { label: 'Total Assessments', value: dashboard.metrics.assessmentsTotal, color: 'text-white' },
-              { label: 'Draft', value: dashboard.metrics.assessmentsDraft, color: 'text-slate-300' },
-              { label: 'Scheduled', value: dashboard.metrics.assessmentsScheduled, color: 'text-cyan-400' },
-              { label: 'Active', value: dashboard.metrics.assessmentsActive, color: 'text-emerald-400' },
-              { label: 'Completed', value: dashboard.metrics.assessmentsCompleted, color: 'text-blue-400' },
-              { label: 'Pending Approvals', value: dashboard.metrics.pendingOnboarding, color: 'text-rose-400' }
-            ].map((m) => (
-              <div key={m.label} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-                <p className="text-xs text-slate-400">{m.label}</p>
-                <p className={`mt-1 text-2xl font-bold ${m.color}`}>{m.value}</p>
+      {route === 'oa-dashboard' && (
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'activity', label: 'Institutional Activity' },
+              { id: 'pending', label: `Pending Actions (${dashboard?.metrics?.pendingOnboarding || 0})` },
+              { id: 'updates', label: 'Recent Updates' }
+            ]}
+            active={subTab}
+            onChange={setSubTab}
+          />
+
+          {dashboard && subTab === 'overview' && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {[
+                  { label: 'Total Students', value: dashboard.metrics.students, color: 'text-[#34D399]', go: 'oa-users' },
+                  { label: 'Total Teachers', value: dashboard.metrics.teachers, color: 'text-[#38BDF8]', go: 'oa-users' },
+                  { label: 'Departments', value: dashboard.metrics.departments, color: 'text-[#2DD4BF]', go: 'oa-academics' },
+                  { label: 'Sections', value: dashboard.metrics.sections, color: 'text-[#FBBF24]', go: 'oa-academics' },
+                  { label: 'Active Assessments', value: dashboard.metrics.assessmentsActive, color: 'text-[#34D399]', go: 'oa-assessments' },
+                  { label: 'Pending Approvals', value: dashboard.metrics.pendingOnboarding, color: 'text-[#F87171]', go: 'oa-users' }
+                ].map((m) => (
+                  <button
+                    key={m.label}
+                    type="button"
+                    onClick={() => setActiveRoute?.(m.go)}
+                    className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4 text-left hover:border-[#34D399]/50 transition-colors"
+                  >
+                    <p className="text-[11px] text-[#94A3B8]">{m.label}</p>
+                    <p className={`mt-1 text-2xl font-bold ${m.color}`}>{m.value}</p>
+                  </button>
+                ))}
               </div>
-            ))}
-          </div>
 
-          {/* Quick Actions */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h2 className="mb-3 text-sm font-bold uppercase tracking-wider text-slate-300">Quick Actions</h2>
-            <div className="flex flex-wrap gap-2.5">
-              {[
-                { label: 'Invite Student', target: 'oa-students', icon: UserPlus },
-                { label: 'Request Teacher Onboarding', target: 'oa-teachers', icon: Users },
-                { label: 'Manage Academic Structure', target: 'oa-structure', icon: GraduationCap },
-                { label: 'Manage Assessments', target: 'oa-assessments', icon: ClipboardList },
-                { label: 'Publish Announcement', target: 'oa-announcements', icon: Megaphone },
-                { label: 'Open Quiz Studio', target: 'teacher-studio', icon: Plus }
-              ].map((qa) => (
-                <button
-                  key={qa.label}
-                  onClick={() => setActiveRoute?.(qa.target)}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-amber-500/50 hover:text-amber-300"
-                >
-                  <qa.icon className="h-3.5 w-3.5" />
-                  {qa.label}
-                </button>
-              ))}
-            </div>
-          </div>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setActiveRoute?.('oa-users')} className="rounded-lg bg-[#34D399] px-3.5 py-2 text-xs font-bold text-[#022C22]">Invite Student</button>
+                <button type="button" onClick={() => setActiveRoute?.('oa-academics')} className="rounded-lg border border-[#1E304D] bg-[#101E34] px-3.5 py-2 text-xs font-semibold text-white">Manage Academics</button>
+                <button type="button" onClick={() => setActiveRoute?.('oa-assessments')} className="rounded-lg border border-[#1E304D] bg-[#101E34] px-3.5 py-2 text-xs font-semibold text-white">Assessments</button>
+                <button type="button" onClick={() => setActiveRoute?.('oa-calendar')} className="rounded-lg border border-[#1E304D] bg-[#101E34] px-3.5 py-2 text-xs font-semibold text-white">Open Calendar</button>
+                <button type="button" onClick={() => setActiveRoute?.('oa-announcements')} className="rounded-lg border border-[#1E304D] bg-[#101E34] px-3.5 py-2 text-xs font-semibold text-white">Announcements</button>
+              </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-              <h2 className="mb-3 text-sm font-bold text-white">Recent Institutional Assessments</h2>
-              <div className="space-y-2.5">
-                {(dashboard.recentAssessments || []).length === 0 && (
-                  <p className="text-xs text-slate-400">No assessments created yet.</p>
-                )}
-                {(dashboard.recentAssessments || []).map((a) => (
-                  <div key={a.id} className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-3.5 py-2.5 text-xs">
-                    <div>
-                      <p className="font-semibold text-white">{a.title}</p>
-                      <p className="text-slate-400">{a.subject || 'General'} · By {a.creator_name || 'Instructor'}</p>
+              <div className="grid gap-5 lg:grid-cols-2">
+                <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2.5">
+                  <h2 className="text-sm font-bold text-white">Upcoming Calendar Events</h2>
+                  {(calendarData.events || []).length === 0 ? (
+                    <p className="text-xs text-[#94A3B8]">No upcoming events scheduled.</p>
+                  ) : (calendarData.events || []).slice(0, 5).map((ev) => (
+                    <div key={ev.id} className="flex items-center justify-between rounded-lg border border-[#1E304D] bg-[#101E34] px-3 py-2 text-xs">
+                      <span className="font-semibold text-white">{ev.title}</span>
+                      <span className="font-mono text-[#38BDF8]">{new Date(ev.start_at).toLocaleDateString()}</span>
                     </div>
-                    <span className="rounded-full bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-amber-300">{a.status}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-              <h2 className="mb-3 text-sm font-bold text-white">Recent Administrative Activity</h2>
-              <div className="space-y-2.5">
-                {(dashboard.recentAudits || []).length === 0 && (
-                  <p className="text-xs text-slate-400">No recent audit activity.</p>
-                )}
-                {(dashboard.recentAudits || []).map((log) => (
-                  <div key={log.id} className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/50 px-3.5 py-2.5 text-xs">
-                    <div>
-                      <p className="font-semibold text-slate-200">{log.action}</p>
-                      <p className="text-slate-400">{log.actor_name || 'System'} · {log.entity_type}</p>
-                    </div>
-                    <span className="text-[11px] text-slate-500">{new Date(log.created_at).toLocaleString()}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 2. INSTITUTION PROFILE */}
-      {route === 'oa-institution' && institutionData && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-          <h2 className="mb-4 text-lg font-bold text-white">Institution Profile</h2>
-          <form onSubmit={handleSaveInstitution} className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Institution Name</label>
-              <input
-                value={instForm.name}
-                onChange={(e) => setInstForm({ ...instForm, name: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Institution Code (Read-only)</label>
-              <input
-                value={institutionData.organization?.code || ''}
-                disabled
-                className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-400"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Contact Email</label>
-              <input
-                type="email"
-                value={instForm.contact_email}
-                onChange={(e) => setInstForm({ ...instForm, contact_email: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Contact Phone</label>
-              <input
-                value={instForm.contact_phone}
-                onChange={(e) => setInstForm({ ...instForm, contact_phone: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs text-slate-400">Institutional Address</label>
-              <input
-                value={instForm.address}
-                onChange={(e) => setInstForm({ ...instForm, address: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Website</label>
-              <input
-                value={instForm.website}
-                onChange={(e) => setInstForm({ ...instForm, website: e.target.value })}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-400">Verification & Status</label>
-              <input
-                value={`${institutionData.organization?.status || 'ACTIVE'} (Verified)`}
-                disabled
-                className="w-full rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-emerald-400"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <button type="submit" className="rounded-xl bg-amber-500 px-5 py-2 text-sm font-bold text-slate-950 hover:bg-amber-400">
-                Save Institution Profile
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* 3. ACADEMIC STRUCTURE */}
-      {route === 'oa-structure' && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          {/* Sessions */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Academic Sessions</h3>
-            <form onSubmit={handleCreateSession} className="mb-4 grid grid-cols-2 gap-2">
-              <input placeholder="Session Name (e.g. 2026-27)" value={sessionForm.name} onChange={(e) => setSessionForm({ ...sessionForm, name: e.target.value })} className="col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <input type="date" value={sessionForm.startDate} onChange={(e) => setSessionForm({ ...sessionForm, startDate: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" />
-              <input type="date" value={sessionForm.endDate} onChange={(e) => setSessionForm({ ...sessionForm, endDate: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" />
-              <button className="col-span-2 rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-slate-950">Add Session</button>
-            </form>
-            <div className="space-y-1.5 text-xs">
-              {sessions.map((s) => (
-                <div key={s.id} className="flex items-center justify-between rounded-lg bg-slate-950 px-3 py-2">
-                  <span>{s.name} {s.is_current ? '(Current)' : ''}</span>
-                  <span className="text-slate-400">{s.start_date || '—'}</span>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Departments */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Departments</h3>
-            <form onSubmit={handleCreateDept} className="mb-4 flex gap-2">
-              <input placeholder="Department Name" value={deptForm.name} onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })} className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <input placeholder="Code" value={deptForm.code} onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })} className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <button className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950">Add</button>
-            </form>
-            <div className="space-y-1.5 text-xs">
-              {departments.map((d) => (
-                <div key={d.id} className="flex items-center justify-between rounded-lg bg-slate-950 px-3 py-2">
-                  <span>{d.name} ({d.code})</span>
-                  <button onClick={() => handleDeleteStructure('department', d.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="h-3.5 w-3.5" /></button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Courses / Classes */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Courses / Programmes</h3>
-            <form onSubmit={handleCreateClass} className="mb-4 grid grid-cols-2 gap-2">
-              <select value={classForm.departmentId} onChange={(e) => setClassForm({ ...classForm, departmentId: e.target.value })} className="col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required>
-                <option value="">Select Department</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <input placeholder="Course Name (e.g. B.Tech CSE)" value={classForm.name} onChange={(e) => setClassForm({ ...classForm, name: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <input placeholder="Code" value={classForm.code} onChange={(e) => setClassForm({ ...classForm, code: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <button className="col-span-2 rounded-lg bg-amber-500 py-1.5 text-xs font-bold text-slate-950">Add Course</button>
-            </form>
-            <div className="space-y-1.5 text-xs">
-              {classes.map((c) => (
-                <div key={c.id} className="flex items-center justify-between rounded-lg bg-slate-950 px-3 py-2">
-                  <span>{c.name} ({c.code}) · Sem {c.semester}</span>
-                  <button onClick={() => handleDeleteStructure('class', c.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="h-3.5 w-3.5" /></button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Sections & Subjects */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Sections & Subjects</h3>
-            <form onSubmit={handleCreateSection} className="mb-3 flex gap-2">
-              <select value={sectionForm.classId} onChange={(e) => setSectionForm({ ...sectionForm, classId: e.target.value })} className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required>
-                <option value="">Select Course</option>
-                {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <input placeholder="Section (e.g. A)" value={sectionForm.name} onChange={(e) => setSectionForm({ ...sectionForm, name: e.target.value })} className="w-24 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <button className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950">Add Sec</button>
-            </form>
-            <form onSubmit={handleCreateSubject} className="mb-4 flex gap-2">
-              <select value={subjectForm.departmentId} onChange={(e) => setSubjectForm({ ...subjectForm, departmentId: e.target.value })} className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required>
-                <option value="">Select Dept</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <input placeholder="Subject Name" value={subjectForm.name} onChange={(e) => setSubjectForm({ ...subjectForm, name: e.target.value })} className="w-32 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <input placeholder="Code" value={subjectForm.code} onChange={(e) => setSubjectForm({ ...subjectForm, code: e.target.value })} className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" required />
-              <button className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950">Add Subj</button>
-            </form>
-            <div className="space-y-1.5 text-xs">
-              {sections.map((sec) => (
-                <div key={sec.id} className="flex items-center justify-between rounded-lg bg-slate-950 px-3 py-2">
-                  <span>Section {sec.name} (Cap: {sec.capacity})</span>
-                  <button onClick={() => handleDeleteStructure('section', sec.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="h-3.5 w-3.5" /></button>
-                </div>
-              ))}
-              {subjects.map((sub) => (
-                <div key={sub.id} className="flex items-center justify-between rounded-lg bg-slate-950/70 px-3 py-2">
-                  <span>Subject: {sub.name} ({sub.code})</span>
-                  <button onClick={() => handleDeleteStructure('subject', sub.id)} className="text-rose-400 hover:text-rose-300"><Trash2 className="h-3.5 w-3.5" /></button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 4. ACADEMIC ADMINISTRATION (Enrollments & Teacher/HOD Assignments) */}
-      {route === 'oa-academic' && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Enroll / Assign Student to Academic Structure</h3>
-            <form onSubmit={handleEnrollStudent} className="space-y-3">
-              <select value={enrollForm.userId} onChange={(e) => setEnrollForm({ ...enrollForm, userId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Student</option>
-                {(usersData.members || []).filter((m) => m.role === 'STUDENT').map((s) => (
-                  <option key={s.id} value={s.id}>{s.name} ({s.email})</option>
-                ))}
-              </select>
-              <select value={enrollForm.departmentId} onChange={(e) => setEnrollForm({ ...enrollForm, departmentId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Department</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <select value={enrollForm.classId} onChange={(e) => setEnrollForm({ ...enrollForm, classId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Course / Class</option>
-                {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <select value={enrollForm.sectionId} onChange={(e) => setEnrollForm({ ...enrollForm, sectionId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Section</option>
-                {sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-              <input placeholder="Roll / Enrollment Number" value={enrollForm.rollNumber} onChange={(e) => setEnrollForm({ ...enrollForm, rollNumber: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" />
-              <button className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950">Save Student Enrollment</button>
-            </form>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Assign Teacher (Department, Section, Subject, HOD Privilege)</h3>
-            <form onSubmit={handleAssignTeacher} className="space-y-3">
-              <select value={teacherAssignForm.userId} onChange={(e) => setTeacherAssignForm({ ...teacherAssignForm, userId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Teacher</option>
-                {(usersData.members || []).filter((m) => m.role === 'TEACHER').map((t) => (
-                  <option key={t.id} value={t.id}>{t.name} ({t.email})</option>
-                ))}
-              </select>
-              <select value={teacherAssignForm.departmentId} onChange={(e) => setTeacherAssignForm({ ...teacherAssignForm, departmentId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Department</option>
-                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-              <select value={teacherAssignForm.sectionId} onChange={(e) => setTeacherAssignForm({ ...teacherAssignForm, sectionId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Section</option>
-                {sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-              <select value={teacherAssignForm.subjectId} onChange={(e) => setTeacherAssignForm({ ...teacherAssignForm, subjectId: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required>
-                <option value="">Select Subject</option>
-                {subjects.map((sub) => <option key={sub.id} value={sub.id}>{sub.name}</option>)}
-              </select>
-              <label className="flex items-center gap-2 text-xs text-slate-300">
-                <input type="checkbox" checked={teacherAssignForm.isHod} onChange={(e) => setTeacherAssignForm({ ...teacherAssignForm, isHod: e.target.checked })} />
-                Grant HOD / Department Coordinator Privilege
-              </label>
-              <button className="w-full rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950">Assign Teacher</button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 5. USER MANAGEMENT (Students / Teachers / Institutional Admins) */}
-      {['oa-students', 'oa-teachers', 'oa-admins'].includes(route) && (
-        <div className="space-y-6">
-          {/* Student Invitations */}
-          {route === 'oa-students' && (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-                <h3 className="mb-3 font-bold text-white">Invite Student</h3>
-                <form onSubmit={handleInviteStudent} className="grid gap-2.5 sm:grid-cols-2">
-                  <input placeholder="Full Name" value={inviteForm.fullName} onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required />
-                  <input type="email" placeholder="Student Email" value={inviteForm.email} onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required />
-                  <input placeholder="Student / Enrollment ID" value={inviteForm.studentCode} onChange={(e) => setInviteForm({ ...inviteForm, studentCode: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs" />
-                  <select value={inviteForm.departmentId} onChange={(e) => setInviteForm({ ...inviteForm, departmentId: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs">
-                    <option value="">Department (Optional)</option>
-                    {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                  <select value={inviteForm.classId} onChange={(e) => setInviteForm({ ...inviteForm, classId: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs">
-                    <option value="">Course (Optional)</option>
-                    {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
-                  <select value={inviteForm.sectionId} onChange={(e) => setInviteForm({ ...inviteForm, sectionId: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs">
-                    <option value="">Section (Optional)</option>
-                    {sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                  </select>
-                  <button className="sm:col-span-2 rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950">Send Student Invitation</button>
-                </form>
-              </div>
-
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-                <h3 className="mb-3 font-bold text-white">Student Invitations ({usersData.invitations?.length || 0})</h3>
-                <div className="max-h-60 space-y-2 overflow-y-auto text-xs">
-                  {(usersData.invitations || []).map((inv) => (
-                    <div key={inv.id} className="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2">
-                      <div>
-                        <p className="font-semibold text-white">{inv.full_name} ({inv.email})</p>
-                        <p className="text-slate-400">Status: <span className="text-amber-300">{inv.status}</span> · Code: {inv.invite_token}</p>
-                      </div>
-                      {inv.status === 'PENDING' && (
-                        <button onClick={() => handleInvitationStatus(inv.id, 'CANCELLED')} className="rounded-lg border border-rose-500/40 px-2 py-1 text-[11px] text-rose-300">Cancel</button>
-                      )}
+                <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2.5">
+                  <h2 className="text-sm font-bold text-white">Recent Assessments</h2>
+                  {(dashboard.recentAssessments || []).length === 0 ? (
+                    <p className="text-xs text-[#94A3B8]">No assessments yet.</p>
+                  ) : (dashboard.recentAssessments || []).map((a) => (
+                    <div key={a.id} className="flex items-center justify-between rounded-lg border border-[#1E304D] bg-[#101E34] px-3 py-2 text-xs">
+                      <span className="font-semibold text-white">{a.title}</span>
+                      <span className="rounded bg-[#182842] px-2 py-0.5 text-[10px] font-bold text-[#34D399]">{a.status}</span>
                     </div>
                   ))}
                 </div>
@@ -861,91 +592,376 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
             </div>
           )}
 
-          {/* Teacher / Institutional Admin Onboarding Requests */}
-          {['oa-teachers', 'oa-admins'].includes(route) && (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-                <h3 className="mb-3 font-bold text-white">
-                  Request {route === 'oa-teachers' ? 'Teacher' : 'Institutional Admin'} Onboarding (Approval Required)
-                </h3>
-                <form onSubmit={(e) => handleSubmitOnboarding(e, route === 'oa-teachers' ? 'TEACHER' : 'ORG_ADMIN')} className="space-y-2.5">
-                  <input placeholder="Full Name" value={onboardForm.fullName} onChange={(e) => setOnboardForm({ ...onboardForm, fullName: e.target.value })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required />
-                  <input type="email" placeholder="Institutional Email" value={onboardForm.email} onChange={(e) => setOnboardForm({ ...onboardForm, email: e.target.value })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required />
-                  <select value={onboardForm.departmentId} onChange={(e) => setOnboardForm({ ...onboardForm, departmentId: e.target.value })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs">
-                    <option value="">Select Department (Optional)</option>
-                    {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
-                  <input placeholder="Designation / Responsibilities" value={onboardForm.designation} onChange={(e) => setOnboardForm({ ...onboardForm, designation: e.target.value })} className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs" />
-                  <button className="w-full rounded-xl bg-sky-500 py-2 text-xs font-bold text-slate-950">Submit Onboarding Request</button>
-                </form>
-              </div>
-
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-                <h3 className="mb-3 font-bold text-white">Onboarding Requests</h3>
-                <div className="max-h-60 space-y-2 overflow-y-auto text-xs">
-                  {(usersData.onboardingRequests || [])
-                    .filter((r) => (route === 'oa-teachers' ? r.target_role === 'TEACHER' : r.target_role === 'ORG_ADMIN'))
-                    .map((req) => (
-                      <div key={req.id} className="flex items-center justify-between rounded-xl bg-slate-950 px-3 py-2">
-                        <div>
-                          <p className="font-semibold text-white">{req.full_name} ({req.email})</p>
-                          <p className="text-slate-400">Role: {req.target_role} · Status: <span className="text-amber-300">{req.status}</span></p>
-                        </div>
-                        {req.status === 'PENDING_APPROVAL' && req.target_role === 'TEACHER' && (
-                          <div className="flex gap-1.5">
-                            <button onClick={() => handleOnboardingDecision(req.id, 'APPROVED')} className="rounded-lg bg-emerald-500/20 px-2 py-1 text-emerald-300">Approve</button>
-                            <button onClick={() => handleOnboardingDecision(req.id, 'REJECTED')} className="rounded-lg bg-rose-500/20 px-2 py-1 text-rose-300">Reject</button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+          {dashboard && subTab === 'activity' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2.5">
+              <h2 className="text-sm font-bold text-white">Institutional Activity</h2>
+              {(dashboard.recentAudits || []).map((log) => (
+                <div key={log.id} className="flex items-center justify-between rounded-lg border border-[#1E304D] bg-[#101E34] px-3.5 py-2.5 text-xs">
+                  <div>
+                    <p className="font-semibold text-white">{log.action}</p>
+                    <p className="text-[#94A3B8]">{log.details || log.target_entity}</p>
+                  </div>
+                  <span className="font-mono text-[11px] text-[#64748B]">{new Date(log.created_at).toLocaleString()}</span>
                 </div>
+              ))}
+            </div>
+          )}
+
+          {subTab === 'pending' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3">
+              <h2 className="text-sm font-bold text-white">Pending Onboarding Approvals</h2>
+              {(usersData.onboardingRequests || []).filter(r => r.status === 'PENDING_APPROVAL').length === 0 ? (
+                <p className="text-xs text-[#94A3B8]">No pending approval requests.</p>
+              ) : (usersData.onboardingRequests || []).filter(r => r.status === 'PENDING_APPROVAL').map(r => (
+                <div key={r.id} className="flex items-center justify-between rounded-lg border border-[#1E304D] bg-[#101E34] px-3.5 py-2.5 text-xs">
+                  <div>
+                    <p className="font-bold text-white">{r.name} ({r.email})</p>
+                    <p className="text-[#94A3B8]">Role: {r.target_role}</p>
+                  </div>
+                  {r.target_role === 'TEACHER' && (
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => handleOnboardingDecision(r.id, 'APPROVED')} className="rounded bg-[#064E3B] px-2.5 py-1 text-[#A7F3D0]">Approve</button>
+                      <button type="button" onClick={() => handleOnboardingDecision(r.id, 'REJECTED')} className="rounded bg-[#7F1D1D] px-2.5 py-1 text-[#FECACA]">Reject</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {dashboard && subTab === 'updates' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2.5">
+              <h2 className="text-sm font-bold text-white">Recent Institutional Announcements</h2>
+              {(dashboard.announcements || []).length === 0 ? (
+                <p className="text-xs text-[#94A3B8]">No recent updates.</p>
+              ) : (dashboard.announcements || []).map((a) => (
+                <div key={a.id} className="rounded-lg border border-[#1E304D] bg-[#101E34] p-3 text-xs">
+                  <p className="font-bold text-white">{a.title}</p>
+                  <p className="mt-1 text-[#CBD5E1]">{a.body}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. INSTITUTION */}
+      {route === 'oa-institution' && institutionData && (
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'profile', label: 'Profile' },
+              { id: 'structure', label: 'Academic Structure' },
+              { id: 'sessions', label: 'Academic Sessions' }
+            ]}
+            active={subTab}
+            onChange={setSubTab}
+          />
+
+          {subTab === 'overview' && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Code</p><p className="mt-1 text-lg font-bold text-white font-mono">{institutionData.organization?.code}</p></div>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Departments</p><p className="mt-1 text-lg font-bold text-[#34D399]">{departments.length}</p></div>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Courses</p><p className="mt-1 text-lg font-bold text-[#38BDF8]">{classes.length}</p></div>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Active Sessions</p><p className="mt-1 text-lg font-bold text-[#FBBF24]">{sessions.length}</p></div>
+            </div>
+          )}
+
+          {subTab === 'profile' && (
+            <form onSubmit={handleSaveInstitution} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-6 grid gap-4 sm:grid-cols-2">
+              <div><label className="mb-1 block text-xs text-[#94A3B8]">Institution Name</label><input value={instForm.name} onChange={(e) => setInstForm({ ...instForm, name: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" /></div>
+              <div><label className="mb-1 block text-xs text-[#94A3B8]">Contact Email</label><input type="email" value={instForm.contact_email} onChange={(e) => setInstForm({ ...instForm, contact_email: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" /></div>
+              <div><label className="mb-1 block text-xs text-[#94A3B8]">Contact Phone</label><input value={instForm.contact_phone} onChange={(e) => setInstForm({ ...instForm, contact_phone: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" /></div>
+              <div><label className="mb-1 block text-xs text-[#94A3B8]">Website</label><input value={instForm.website} onChange={(e) => setInstForm({ ...instForm, website: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" /></div>
+              <div className="sm:col-span-2"><label className="mb-1 block text-xs text-[#94A3B8]">Address</label><input value={instForm.address} onChange={(e) => setInstForm({ ...instForm, address: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" /></div>
+              <div className="sm:col-span-2"><button type="submit" className="rounded-lg bg-[#34D399] px-5 py-2 text-xs font-bold text-[#022C22]">Save Profile</button></div>
+            </form>
+          )}
+
+          {subTab === 'structure' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between"><h3 className="font-bold text-white">Institutional Hierarchy Summary</h3><button type="button" onClick={() => setActiveRoute?.('oa-academics')} className="text-[#34D399] font-semibold">Edit in Academics →</button></div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg bg-[#101E34] p-3"><p className="font-bold text-[#34D399] mb-1">Departments ({departments.length})</p>{departments.map(d => <div key={d.id}>{d.name} ({d.code})</div>)}</div>
+                <div className="rounded-lg bg-[#101E34] p-3"><p className="font-bold text-[#38BDF8] mb-1">Courses ({classes.length})</p>{classes.map(c => <div key={c.id}>{c.name}</div>)}</div>
+                <div className="rounded-lg bg-[#101E34] p-3"><p className="font-bold text-[#FBBF24] mb-1">Sections ({sections.length})</p>{sections.map(s => <div key={s.id}>Section {s.name}</div>)}</div>
               </div>
             </div>
           )}
 
-          {/* Member Directory */}
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h3 className="font-bold text-white">Directory ({filteredMembers.length})</h3>
-              <div className="flex gap-2">
-                <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                  <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search name, email, ID..." className="rounded-xl border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-3 text-xs" />
+          {subTab === 'sessions' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <form onSubmit={(e) => { e.preventDefault(); handleCreateSession(sessionForm); }} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3">
+                <h3 className="text-sm font-bold text-white">Add Academic Session</h3>
+                <input placeholder="Session Name (e.g. 2026-27)" value={sessionForm.name} onChange={e => setSessionForm(p => ({ ...p, name: e.target.value }))} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="date" value={sessionForm.startDate} onChange={e => setSessionForm(p => ({ ...p, startDate: e.target.value }))} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" />
+                  <input type="date" value={sessionForm.endDate} onChange={e => setSessionForm(p => ({ ...p, endDate: e.target.value }))} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" />
                 </div>
-                <select value={userStatusFilter} onChange={(e) => setUserStatusFilter(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
-                  <option value="ALL">All Statuses</option>
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="SUSPENDED">SUSPENDED</option>
-                </select>
+                <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Create Session</button>
+              </form>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
+                <h3 className="text-sm font-bold text-white">Academic Sessions</h3>
+                {sessions.map(s => <div key={s.id} className="flex justify-between rounded-lg bg-[#101E34] px-3 py-2"><span>{s.name}</span><span className="text-[#94A3B8]">{s.start_date || '—'}</span></div>)}
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. USERS */}
+      {route === 'oa-users' && (
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'students', label: 'Students' },
+              { id: 'teachers', label: 'Teachers' },
+              { id: 'administrators', label: 'Administrators' },
+              { id: 'invitations', label: `Invitations (${usersData.invitations?.length || 0})` },
+              { id: 'memberships', label: 'Memberships' }
+            ]}
+            active={subTab}
+            onChange={setSubTab}
+          />
+
+          {subTab === 'invitations' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <form onSubmit={handleInviteStudent} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3">
+                <h3 className="text-sm font-bold text-white">Invite Student</h3>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <input placeholder="Full Name *" value={inviteForm.fullName} onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                  <input type="email" placeholder="Student Email *" value={inviteForm.email} onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                  <input placeholder="Enrollment / Student ID" value={inviteForm.studentCode} onChange={(e) => setInviteForm({ ...inviteForm, studentCode: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" />
+                  <select value={inviteForm.departmentId} onChange={(e) => setInviteForm({ ...inviteForm, departmentId: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white">
+                    <option value="">Department (Optional)</option>
+                    {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </div>
+                <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Send Invitation</button>
+              </form>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
+                <h3 className="text-sm font-bold text-white">Student Invitations</h3>
+                {(usersData.invitations || []).map(inv => (
+                  <div key={inv.id} className="flex items-center justify-between rounded-lg bg-[#101E34] px-3 py-2">
+                    <div><p className="font-bold text-white">{inv.name} ({inv.email})</p><p className="text-[#94A3B8]">Status: {inv.status}</p></div>
+                    {inv.status === 'PENDING' && <button type="button" onClick={() => handleInvitationStatus(inv.id, 'CANCELLED')} className="text-[#F87171]">Cancel</button>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {['teachers', 'administrators'].includes(subTab) && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <form onSubmit={(e) => handleSubmitOnboarding(e, subTab === 'teachers' ? 'TEACHER' : 'ORG_ADMIN')} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3">
+                <h3 className="text-sm font-bold text-white">Request {subTab === 'teachers' ? 'Teacher' : 'Administrator'} Onboarding (Approval Required)</h3>
+                <input placeholder="Full Name *" value={onboardForm.fullName} onChange={(e) => setOnboardForm({ ...onboardForm, fullName: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <input type="email" placeholder="Institutional Email *" value={onboardForm.email} onChange={(e) => setOnboardForm({ ...onboardForm, email: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <input placeholder="Proposed Responsibilities / Designation" value={onboardForm.designation} onChange={(e) => setOnboardForm({ ...onboardForm, designation: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" />
+                <button type="submit" className="rounded-lg bg-[#38BDF8] px-4 py-2 text-xs font-bold text-[#082F49]">Submit Onboarding Request</button>
+              </form>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
+                <h3 className="text-sm font-bold text-white">Onboarding Requests</h3>
+                {(usersData.onboardingRequests || []).filter(r => subTab === 'teachers' ? r.target_role === 'TEACHER' : r.target_role === 'ORG_ADMIN').map(req => (
+                  <div key={req.id} className="flex items-center justify-between rounded-lg bg-[#101E34] px-3 py-2">
+                    <div><p className="font-bold text-white">{req.name} ({req.email})</p><p className="text-[#94A3B8]">Status: {req.status}</p></div>
+                    {req.status === 'PENDING_APPROVAL' && req.target_role === 'TEACHER' && (
+                      <div className="flex gap-2">
+                        <button type="button" onClick={() => handleOnboardingDecision(req.id, 'APPROVED')} className="text-[#34D399]">Approve</button>
+                        <button type="button" onClick={() => handleOnboardingDecision(req.id, 'REJECTED')} className="text-[#F87171]">Reject</button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {['overview', 'students', 'teachers', 'administrators', 'memberships'].includes(subTab) && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-sm font-bold text-white">Directory ({filteredMembers.length})</h3>
+                <div className="flex gap-2">
+                  <input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search name or email..." className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-1.5 text-xs text-white" />
+                  <select value={userStatusFilter} onChange={(e) => setUserStatusFilter(e.target.value)} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-1.5 text-xs text-white">
+                    <option value="ALL">All Statuses</option>
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                  </select>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#1E304D] text-[#94A3B8]">
+                    <tr><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Email</th><th className="py-2 pr-3">Role</th><th className="py-2 pr-3">Status</th><th className="py-2">Action</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1E304D]/60">
+                    {filteredMembers.map(m => (
+                      <tr key={m.id}>
+                        <td className="py-2.5 pr-3 font-semibold text-white">{m.name} {m.is_hod ? <span className="ml-1 rounded bg-[#0C4A6E] px-1.5 py-0.5 text-[10px] text-[#BAE6FD]">HOD</span> : null}</td>
+                        <td className="py-2.5 pr-3 text-[#CBD5E1]">{m.email}</td>
+                        <td className="py-2.5 pr-3 text-[#38BDF8] font-mono">{m.role}</td>
+                        <td className="py-2.5 pr-3">{m.account_status || m.status || 'ACTIVE'}</td>
+                        <td className="py-2.5">
+                          {(m.account_status || m.status || 'ACTIVE') === 'ACTIVE'
+                            ? <button type="button" onClick={() => handleUserStatus(m.id, 'SUSPENDED')} className="text-[#F87171]">Suspend</button>
+                            : <button type="button" onClick={() => handleUserStatus(m.id, 'ACTIVE')} className="text-[#34D399]">Reactivate</button>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4. ACADEMICS */}
+      {route === 'oa-academics' && (
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'departments', label: 'Departments' },
+              { id: 'courses', label: 'Courses & Streams' },
+              { id: 'sections', label: 'Sections & Batches' },
+              { id: 'subjects', label: 'Subjects' },
+              { id: 'enrollments', label: 'Enrollments' },
+              { id: 'assignments', label: 'Teacher Assignments' }
+            ]}
+            active={subTab}
+            onChange={setSubTab}
+          />
+
+          {subTab === 'overview' && (
+            <div className="grid gap-4 sm:grid-cols-4">
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Departments</p><p className="mt-1 text-2xl font-bold text-[#34D399]">{departments.length}</p></div>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Courses</p><p className="mt-1 text-2xl font-bold text-[#38BDF8]">{classes.length}</p></div>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Sections</p><p className="mt-1 text-2xl font-bold text-[#FBBF24]">{sections.length}</p></div>
+              <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4"><p className="text-xs text-[#94A3B8]">Subjects</p><p className="mt-1 text-2xl font-bold text-[#2DD4BF]">{subjects.length}</p></div>
+            </div>
+          )}
+
+          {subTab === 'departments' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-4">
+              <form onSubmit={handleCreateDept} className="flex flex-wrap gap-2">
+                <input placeholder="Department Name *" value={deptForm.name} onChange={e => setDeptForm({ ...deptForm, name: e.target.value })} className="flex-1 rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <input placeholder="Code *" value={deptForm.code} onChange={e => setDeptForm({ ...deptForm, code: e.target.value })} className="w-28 rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Add Department</button>
+              </form>
+              <div className="space-y-2 text-xs">{departments.map(d => <div key={d.id} className="flex justify-between rounded-lg bg-[#101E34] px-3 py-2"><span>{d.name} ({d.code})</span><button type="button" onClick={() => handleDeleteStructure('department', d.id)} className="text-[#F87171]"><Trash2 className="h-3.5 w-3.5" /></button></div>)}</div>
+            </div>
+          )}
+
+          {subTab === 'courses' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-4">
+              <form onSubmit={handleCreateClass} className="grid gap-2 sm:grid-cols-4">
+                <select value={classForm.departmentId} onChange={e => setClassForm({ ...classForm, departmentId: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Department</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+                <input placeholder="Course Name *" value={classForm.name} onChange={e => setClassForm({ ...classForm, name: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <input placeholder="Code *" value={classForm.code} onChange={e => setClassForm({ ...classForm, code: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Add Course</button>
+              </form>
+              <div className="space-y-2 text-xs">{classes.map(c => <div key={c.id} className="flex justify-between rounded-lg bg-[#101E34] px-3 py-2"><span>{c.name} ({c.code})</span><button type="button" onClick={() => handleDeleteStructure('class', c.id)} className="text-[#F87171]"><Trash2 className="h-3.5 w-3.5" /></button></div>)}</div>
+            </div>
+          )}
+
+          {subTab === 'sections' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-4">
+              <form onSubmit={handleCreateSection} className="flex flex-wrap gap-2">
+                <select value={sectionForm.classId} onChange={e => setSectionForm({ ...sectionForm, classId: e.target.value })} className="flex-1 rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Course</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                <input placeholder="Section (e.g. A) *" value={sectionForm.name} onChange={e => setSectionForm({ ...sectionForm, name: e.target.value })} className="w-32 rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Add Section</button>
+              </form>
+              <div className="space-y-2 text-xs">{sections.map(s => <div key={s.id} className="flex justify-between rounded-lg bg-[#101E34] px-3 py-2"><span>Section {s.name} (Cap: {s.capacity})</span><button type="button" onClick={() => handleDeleteStructure('section', s.id)} className="text-[#F87171]"><Trash2 className="h-3.5 w-3.5" /></button></div>)}</div>
+            </div>
+          )}
+
+          {subTab === 'subjects' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-4">
+              <form onSubmit={handleCreateSubject} className="grid gap-2 sm:grid-cols-4">
+                <select value={subjectForm.departmentId} onChange={e => setSubjectForm({ ...subjectForm, departmentId: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Department</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+                <input placeholder="Subject Name *" value={subjectForm.name} onChange={e => setSubjectForm({ ...subjectForm, name: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <input placeholder="Code *" value={subjectForm.code} onChange={e => setSubjectForm({ ...subjectForm, code: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Add Subject</button>
+              </form>
+              <div className="space-y-2 text-xs">{subjects.map(sub => <div key={sub.id} className="flex justify-between rounded-lg bg-[#101E34] px-3 py-2"><span>{sub.name} ({sub.code})</span><button type="button" onClick={() => handleDeleteStructure('subject', sub.id)} className="text-[#F87171]"><Trash2 className="h-3.5 w-3.5" /></button></div>)}</div>
+            </div>
+          )}
+
+          {subTab === 'enrollments' && (
+            <form onSubmit={handleEnrollStudent} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3 max-w-xl">
+              <h3 className="text-sm font-bold text-white">Enroll Student to Academic Structure</h3>
+              <select value={enrollForm.userId} onChange={e => setEnrollForm({ ...enrollForm, userId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Student</option>{(usersData.members || []).filter(m => m.role === 'STUDENT').map(s => <option key={s.id} value={s.id}>{s.name} ({s.email})</option>)}</select>
+              <select value={enrollForm.departmentId} onChange={e => setEnrollForm({ ...enrollForm, departmentId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Department</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+              <select value={enrollForm.classId} onChange={e => setEnrollForm({ ...enrollForm, classId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Course</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+              <select value={enrollForm.sectionId} onChange={e => setEnrollForm({ ...enrollForm, sectionId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Section</option>{sections.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+              <input placeholder="Roll / Enrollment Number" value={enrollForm.rollNumber} onChange={e => setEnrollForm({ ...enrollForm, rollNumber: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" />
+              <button type="submit" className="rounded-lg bg-[#34D399] px-5 py-2 text-xs font-bold text-[#022C22]">Save Enrollment</button>
+            </form>
+          )}
+
+          {subTab === 'assignments' && (
+            <form onSubmit={handleAssignTeacher} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3 max-w-xl">
+              <h3 className="text-sm font-bold text-white">Assign Teacher (Department, Section, Subject, HOD Privilege)</h3>
+              <select value={teacherAssignForm.userId} onChange={e => setTeacherAssignForm({ ...teacherAssignForm, userId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Teacher</option>{(usersData.members || []).filter(m => m.role === 'TEACHER').map(t => <option key={t.id} value={t.id}>{t.name} ({t.email})</option>)}</select>
+              <select value={teacherAssignForm.departmentId} onChange={e => setTeacherAssignForm({ ...teacherAssignForm, departmentId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Department</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+              <select value={teacherAssignForm.sectionId} onChange={e => setTeacherAssignForm({ ...teacherAssignForm, sectionId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Section</option>{sections.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+              <select value={teacherAssignForm.subjectId} onChange={e => setTeacherAssignForm({ ...teacherAssignForm, subjectId: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required><option value="">Select Subject</option>{subjects.map(sub => <option key={sub.id} value={sub.id}>{sub.name}</option>)}</select>
+              <label className="flex items-center gap-2 text-xs text-[#CBD5E1]"><input type="checkbox" checked={teacherAssignForm.isHod} onChange={e => setTeacherAssignForm({ ...teacherAssignForm, isHod: e.target.checked })} /> Grant HOD Department Coordinator Privilege</label>
+              <button type="submit" className="rounded-lg bg-[#38BDF8] px-5 py-2 text-xs font-bold text-[#082F49]">Assign Teacher</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* 5. ASSESSMENTS + 7-TAB DETAIL VIEW */}
+      {route === 'oa-assessments' && !detailQuiz && (
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'all', label: `All Assessments (${assessments.length})` },
+              { id: 'create', label: 'Create Assessment' },
+              { id: 'drafts', label: 'Drafts' },
+              { id: 'scheduled', label: 'Scheduled' },
+              { id: 'active', label: 'Active' },
+              { id: 'completed', label: 'Completed' },
+              { id: 'archived', label: 'Archived' }
+            ]}
+            active={subTab}
+            onChange={(id) => {
+              if (id === 'create') setActiveRoute?.('quiz-studio');
+              else setSubTab(id);
+            }}
+          />
+
+          <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <input value={assessSearch} onChange={e => setAssessSearch(e.target.value)} placeholder="Search assessments..." className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-1.5 text-xs text-white w-64" />
+              <button type="button" onClick={() => setActiveRoute?.('quiz-studio')} className="inline-flex items-center gap-1.5 rounded-lg bg-[#34D399] px-3.5 py-2 text-xs font-bold text-[#022C22]">
+                <Plus className="h-3.5 w-3.5" /> Create Assessment
+              </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
-                  <tr>
-                    <th className="py-2 pr-3">Name</th>
-                    <th className="py-2 pr-3">Email</th>
-                    <th className="py-2 pr-3">Department / Course / Section</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Actions</th>
-                  </tr>
+                <thead className="border-b border-[#1E304D] text-[#94A3B8]">
+                  <tr><th className="py-2 pr-3">Title</th><th className="py-2 pr-3">Creator</th><th className="py-2 pr-3">Attempts</th><th className="py-2 pr-3">Status</th><th className="py-2">Actions</th></tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {filteredMembers.map((m) => (
-                    <tr key={m.id}>
-                      <td className="py-2.5 pr-3 font-semibold text-white">{m.name} {m.is_hod ? <span className="ml-1 rounded bg-purple-500/20 px-1.5 py-0.5 text-[10px] text-purple-300">HOD</span> : null}</td>
-                      <td className="py-2.5 pr-3 text-slate-300">{m.email}</td>
-                      <td className="py-2.5 pr-3 text-slate-400">{[m.department_name, m.class_name, m.section_name].filter(Boolean).join(' · ') || '—'}</td>
-                      <td className="py-2.5 pr-3">
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${m.status === 'ACTIVE' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>{m.status}</span>
-                      </td>
-                      <td className="py-2.5">
-                        {m.status === 'ACTIVE' ? (
-                          <button onClick={() => handleUserStatus(m.id, 'SUSPENDED')} className="rounded-lg border border-rose-500/40 px-2.5 py-1 text-[11px] text-rose-300 hover:bg-rose-500/10">Suspend</button>
-                        ) : (
-                          <button onClick={() => handleUserStatus(m.id, 'ACTIVE')} className="rounded-lg border border-emerald-500/40 px-2.5 py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/10">Reactivate</button>
-                        )}
+                <tbody className="divide-y divide-[#1E304D]/60">
+                  {filteredAssessments.map(a => (
+                    <tr key={a.id}>
+                      <td className="py-2.5 pr-3 font-semibold text-white">{a.title}</td>
+                      <td className="py-2.5 pr-3 text-[#CBD5E1]">{a.creator_name}</td>
+                      <td className="py-2.5 pr-3">{a.attempt_count || 0}</td>
+                      <td className="py-2.5 pr-3"><span className="rounded bg-[#182842] px-2 py-0.5 text-[10px] font-bold text-[#34D399]">{a.status}</span></td>
+                      <td className="py-2.5 flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => openAssessmentDetail(a.id)} className="rounded border border-[#38BDF8]/40 px-2.5 py-1 text-[11px] text-[#38BDF8]">Inspect (7 Tabs)</button>
+                        {a.status !== 'PUBLISHED' && <button type="button" onClick={() => handleQuizLifecycle(a.id, 'PUBLISHED')} className="rounded bg-[#064E3B] px-2 py-1 text-[11px] text-[#A7F3D0]">Publish</button>}
+                        {a.status === 'PUBLISHED' && <button type="button" onClick={() => handleQuizLifecycle(a.id, 'DRAFT')} className="rounded bg-[#78350F] px-2 py-1 text-[11px] text-[#FDE68A]">Pause</button>}
+                        {a.status !== 'ARCHIVED' && <button type="button" onClick={() => handleQuizLifecycle(a.id, 'ARCHIVED')} className="rounded bg-[#182842] px-2 py-1 text-[11px] text-slate-300">Archive</button>}
                       </td>
                     </tr>
                   ))}
@@ -956,228 +972,190 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
         </div>
       )}
 
-      {/* 6. FULL ASSESSMENT CONTROL */}
-      {route === 'oa-assessments' && (
-        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-white">Institutional Assessments ({filteredAssessments.length})</h2>
-            <div className="flex flex-wrap gap-2">
-              <input value={assessSearch} onChange={(e) => setAssessSearch(e.target.value)} placeholder="Search title, subject, creator..." className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs" />
-              <select value={assessStatusFilter} onChange={(e) => setAssessStatusFilter(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
-                {['ALL', 'DRAFT', 'SCHEDULED', 'PUBLISHED', 'PAUSED', 'COMPLETED', 'CANCELLED', 'ARCHIVED'].map((st) => (
-                  <option key={st} value={st}>{st}</option>
-                ))}
-              </select>
-              <button onClick={() => setActiveRoute?.('quiz-studio')} className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950">
-                <Plus className="h-3.5 w-3.5" /> Create Assessment
-              </button>
-            </div>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-slate-400">
-                <tr>
-                  <th className="py-2 pr-3">Title & Subject</th>
-                  <th className="py-2 pr-3">Creator</th>
-                  <th className="py-2 pr-3">Duration / Marks</th>
-                  <th className="py-2 pr-3">Submissions</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2">Controls</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {filteredAssessments.map((a) => (
-                  <tr key={a.id}>
-                    <td className="py-2.5 pr-3">
-                      <p className="font-semibold text-white">{a.title}</p>
-                      <p className="text-slate-400">{a.subject || 'General'}</p>
-                    </td>
-                    <td className="py-2.5 pr-3 text-slate-300">{a.creator_name || '—'}</td>
-                    <td className="py-2.5 pr-3 text-slate-300">{a.time_limit_minutes}m · {a.total_marks} pts</td>
-                    <td className="py-2.5 pr-3 text-slate-300">{a.attempt_count || 0}</td>
-                    <td className="py-2.5 pr-3">
-                      <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">{a.status}</span>
-                    </td>
-                    <td className="py-2.5">
-                      <div className="flex flex-wrap gap-1.5">
-                        {a.status !== 'PUBLISHED' && <button onClick={() => handleQuizLifecycle(a.id, 'PUBLISHED')} className="rounded bg-emerald-500/20 px-2 py-1 text-[11px] text-emerald-300">Publish</button>}
-                        {a.status === 'PUBLISHED' && <button onClick={() => handleQuizLifecycle(a.id, 'DRAFT')} className="rounded bg-amber-500/20 px-2 py-1 text-[11px] text-amber-300">Pause (Draft)</button>}
-                        {a.status !== 'ARCHIVED' && <button onClick={() => handleQuizLifecycle(a.id, 'ARCHIVED')} className="rounded bg-slate-700 px-2 py-1 text-[11px] text-slate-200">Archive</button>}
-                        <button onClick={() => { setSelectedQuizId(a.id); setActiveRoute?.('oa-submissions'); }} className="rounded border border-sky-500/40 px-2 py-1 text-[11px] text-sky-300">Inspect</button>
-                        <button onClick={() => { setSelectedQuizId(a.id); setActiveRoute?.('oa-results'); }} className="rounded border border-purple-500/40 px-2 py-1 text-[11px] text-purple-300">Results</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* 7. READ-ONLY STUDENT SUBMISSION INSPECTION */}
-      {route === 'oa-submissions' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-            <div className="flex items-center gap-2">
-              <Eye className="h-4 w-4" />
-              <span><strong>Read-Only Submission Inspection:</strong> All submission views are audit-logged. Student answers and timestamps cannot be modified.</span>
-            </div>
-            <select value={selectedQuizId} onChange={(e) => handleSelectQuizForSubs(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white">
-              <option value="">Select Assessment</option>
-              {assessments.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
-            </select>
+      {/* ASSESSMENT 7-TAB DETAIL WORKSPACE */}
+      {route === 'oa-assessments' && detailQuiz && (
+        <div className="space-y-5">
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => setDetailQuiz(null)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#38BDF8]">
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Assessments
+            </button>
+            <span className="text-xs font-bold text-white">{detailQuiz.quiz.title} ({detailQuiz.quiz.status})</span>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-              <h3 className="mb-3 font-bold text-white">Participating Students ({submissionsList.length})</h3>
-              <div className="space-y-2 text-xs">
-                {submissionsList.map((s) => (
-                  <div key={s.id} className="flex items-center justify-between rounded-xl bg-slate-950 px-3.5 py-2.5">
-                    <div>
-                      <p className="font-semibold text-white">{s.student_name} ({s.student_code || s.student_email})</p>
-                      <p className="text-slate-400">Status: {s.status} · Score: {s.score}/{s.total_marks} ({s.percentage}%)</p>
-                    </div>
-                    <button onClick={() => handleInspectSubmission(s.id)} className="rounded-lg bg-sky-500/20 px-3 py-1.5 font-semibold text-sky-300">Open</button>
-                  </div>
-                ))}
+          <SubTabs
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'questions', label: `Questions (${detailQuiz.questions?.length || 0})` },
+              { id: 'participants', label: `Participants (${detailQuiz.assignments?.length || 0})` },
+              { id: 'submissions', label: `Submissions (${submissionsList.length})` },
+              { id: 'results', label: `Results (${resultsList.length})` },
+              { id: 'analytics', label: 'Analytics' },
+              { id: 'history', label: 'Activity History' }
+            ]}
+            active={detailTab}
+            onChange={setDetailTab}
+          />
+
+          {detailTab === 'overview' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 grid gap-4 sm:grid-cols-4 text-xs">
+              <div><p className="text-[#94A3B8]">Creator</p><p className="font-bold text-white mt-1">{detailQuiz.quiz.creator_name}</p></div>
+              <div><p className="text-[#94A3B8]">Questions</p><p className="font-bold text-[#34D399] mt-1">{detailQuiz.questions?.length || 0}</p></div>
+              <div><p className="text-[#94A3B8]">Total Attempts</p><p className="font-bold text-[#38BDF8] mt-1">{detailQuiz.submissionStats?.total_attempts || 0}</p></div>
+              <div><p className="text-[#94A3B8]">Average %</p><p className="font-bold text-[#FBBF24] mt-1">{detailQuiz.submissionStats?.avg_pct ?? '—'}%</p></div>
+            </div>
+          )}
+
+          {detailTab === 'questions' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
+              {(detailQuiz.questions || []).map((q, i) => (
+                <div key={q.id} className="rounded-lg bg-[#101E34] p-3 flex justify-between">
+                  <span><strong>Q{i + 1}.</strong> {q.question_text}</span>
+                  <span className="text-[#94A3B8] font-mono">{q.question_type} · {q.marks}m</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {detailTab === 'participants' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
+              {(detailQuiz.assignments || []).length === 0 ? <p className="text-[#94A3B8]">No scoped assignments.</p> : detailQuiz.assignments.map(a => (
+                <div key={a.id} className="rounded-lg bg-[#101E34] p-3">{[a.department_name, a.class_name, a.section_name].filter(Boolean).join(' · ') || 'Institution-wide'}</div>
+              ))}
+            </div>
+          )}
+
+          {detailTab === 'submissions' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-[#FBBF24]/40 bg-[#78350F]/30 px-4 py-2.5 text-xs text-[#FDE68A] flex items-center gap-2">
+                <Eye className="h-4 w-4" />
+                <span><strong>Read-Only Submission Inspection:</strong> Every submission open is logged in audit history. Student answers cannot be edited.</span>
               </div>
-            </div>
-
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-              <h3 className="mb-3 font-bold text-white">Submission Detail (Read-Only)</h3>
-              {!selectedSubmission ? (
-                <p className="text-xs text-slate-400">Select a student submission to inspect question-wise responses.</p>
-              ) : (
-                <div className="space-y-3 text-xs">
-                  <div className="rounded-xl bg-slate-950 p-3">
-                    <p className="font-bold text-white">{selectedSubmission.attempt.student_name}</p>
-                    <p className="text-slate-400">Submitted: {selectedSubmission.attempt.submitted_at || 'In Progress'} · Score: {selectedSubmission.attempt.score}/{selectedSubmission.attempt.total_marks}</p>
-                  </div>
-                  {(selectedSubmission.responses || []).map((r, idx) => (
-                    <div key={r.id || idx} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-                      <p className="font-semibold text-slate-200">Q{idx + 1}. {r.question_text}</p>
-                      <p className="mt-1 text-slate-400">Student Answer: <span className="text-white">{r.answer_text || '—'}</span></p>
-                      <p className="text-slate-400">Marks Awarded: {r.marks_awarded ?? 0} / {r.max_marks}</p>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4 space-y-2 text-xs">
+                  {submissionsList.map(s => (
+                    <div key={s.id} className="flex items-center justify-between rounded-lg bg-[#101E34] px-3 py-2">
+                      <div><p className="font-bold text-white">{s.student_name}</p><p className="text-[#94A3B8]">Score: {s.score}/{s.max_score}</p></div>
+                      <button type="button" onClick={() => handleInspectSubmission(s.id)} className="rounded bg-[#0C4A6E] px-2.5 py-1 text-[#BAE6FD]">View</button>
                     </div>
                   ))}
                 </div>
+                <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-4 text-xs space-y-2">
+                  {!selectedSubmission ? <p className="text-[#94A3B8]">Select a submission to inspect question-by-question responses.</p> : (
+                    (selectedSubmission.answers || []).map((ans, idx) => (
+                      <div key={ans.id || idx} className="rounded-lg bg-[#101E34] p-3">
+                        <p className="font-semibold text-white">Q{idx + 1}. {ans.question_text}</p>
+                        <p className="text-[#CBD5E1] mt-1">Answer: {ans.user_answer || '—'}</p>
+                        <p className="text-[#94A3B8]">Marks: {ans.earned_score ?? 0}/{ans.max_marks}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {detailTab === 'results' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3 text-xs">
+              {resultsList.map(r => (
+                <div key={r.id} className="flex items-center justify-between rounded-lg bg-[#101E34] px-3.5 py-2.5">
+                  <div><p className="font-bold text-white">{r.student_name} ({r.student_email})</p><p className="text-[#94A3B8]">Score: {r.score}/{r.max_score}</p></div>
+                  <button type="button" onClick={() => { setCorrectionModal(r); setCorrectionScore(String(r.score ?? 0)); setCorrectionReason(''); }} className="rounded border border-[#FBBF24]/40 px-2.5 py-1 text-[#FBBF24]">Modify Result</button>
+                </div>
+              ))}
+              {correctionModal && (
+                <form onSubmit={handleApplyResultCorrection} className="rounded-xl border border-[#FBBF24]/40 bg-[#07101D] p-4 space-y-2.5">
+                  <p className="font-bold text-[#FBBF24]">Modify Result — {correctionModal.student_name} (Original: {correctionModal.score})</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <input type="number" step="0.5" value={correctionScore} onChange={e => setCorrectionScore(e.target.value)} className="rounded-lg border border-[#1E304D] bg-[#0B1628] px-3 py-2 text-white" required />
+                    <input placeholder="Mandatory Reason *" value={correctionReason} onChange={e => setCorrectionReason(e.target.value)} className="rounded-lg border border-[#1E304D] bg-[#0B1628] px-3 py-2 text-white" required />
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="submit" className="rounded-lg bg-[#FBBF24] px-4 py-1.5 font-bold text-[#451A03]">Confirm &amp; Audit</button>
+                    <button type="button" onClick={() => setCorrectionModal(null)} className="rounded-lg border border-[#1E304D] px-4 py-1.5 text-slate-300">Cancel</button>
+                  </div>
+                </form>
               )}
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* 8. RESULTS & MARKS GOVERNANCE */}
-      {route === 'oa-results' && (
-        <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-white">Results & Marks Governance</h2>
-              <p className="text-xs text-slate-400">{resultQuizTitle || 'Select an assessment to view results and apply authorized corrections.'}</p>
+          {detailTab === 'analytics' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 text-xs">
+              <p>Completed Submissions: {detailQuiz.submissionStats?.completed || 0} / {detailQuiz.submissionStats?.total_attempts || 0} &bull; Average Score: {detailQuiz.submissionStats?.avg_pct ?? '—'}%</p>
             </div>
-            <select value={selectedQuizId} onChange={(e) => handleSelectQuizForResults(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white">
-              <option value="">Select Assessment</option>
-              {assessments.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
-            </select>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-slate-400">
-                <tr>
-                  <th className="py-2 pr-3">Student</th>
-                  <th className="py-2 pr-3">Score</th>
-                  <th className="py-2 pr-3">Percentage</th>
-                  <th className="py-2 pr-3">Published</th>
-                  <th className="py-2">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60">
-                {resultsList.map((r) => (
-                  <tr key={r.id}>
-                    <td className="py-2.5 pr-3 font-semibold text-white">{r.student_name} ({r.student_email})</td>
-                    <td className="py-2.5 pr-3">{r.score} / {r.total_marks}</td>
-                    <td className="py-2.5 pr-3">{r.percentage}%</td>
-                    <td className="py-2.5 pr-3">{r.results_published ? 'Published' : 'Unpublished'}</td>
-                    <td className="py-2.5">
-                      <button
-                        onClick={() => { setCorrectionModal(r); setCorrectionScore(String(r.score ?? 0)); setCorrectionReason(''); }}
-                        className="rounded-lg border border-amber-500/40 px-2.5 py-1 text-[11px] text-amber-300 hover:bg-amber-500/10"
-                      >
-                        Propose Correction
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          )}
 
-          {correctionModal && (
-            <form onSubmit={handleApplyResultCorrection} className="mt-4 space-y-3 rounded-xl border border-amber-500/40 bg-slate-950 p-4">
-              <h4 className="font-bold text-amber-300">Confirm Result Modification — {correctionModal.student_name}</h4>
-              <p className="text-xs text-slate-400">Original Score: {correctionModal.score} / {correctionModal.total_marks}</p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input type="number" step="0.5" value={correctionScore} onChange={(e) => setCorrectionScore(e.target.value)} placeholder="New Score" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs" required />
-                <input value={correctionReason} onChange={(e) => setCorrectionReason(e.target.value)} placeholder="Mandatory Reason for Audit Log" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs" required />
-              </div>
-              <div className="flex gap-2">
-                <button type="submit" className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950">Apply Correction</button>
-                <button type="button" onClick={() => setCorrectionModal(null)} className="rounded-lg border border-slate-700 px-4 py-1.5 text-xs text-slate-300">Cancel</button>
-              </div>
-            </form>
+          {detailTab === 'history' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
+              {(detailQuiz.audits || []).map(a => <div key={a.id} className="rounded-lg bg-[#101E34] px-3 py-2">{a.action} — {a.details}</div>)}
+            </div>
           )}
         </div>
       )}
 
-      {/* 9. ORGANIZATION ANALYTICS */}
+      {/* 6. CALENDAR */}
+      {route === 'oa-calendar' && (
+        <OrgCalendarModule
+          events={calendarData.events}
+          assessments={calendarData.assessments}
+          sessions={calendarData.sessions}
+          departments={departments}
+          classes={classes}
+          sections={sections}
+          onCreateEvent={async (payload) => {
+            await apiCall('/api/v1/org-admin/calendar/events', { method: 'POST', body: JSON.stringify(payload) });
+            notifySuccess('Calendar event scheduled.');
+            loadRouteData();
+          }}
+          onUpdateEvent={async (id, payload) => {
+            await apiCall(`/api/v1/org-admin/calendar/events/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+            notifySuccess('Calendar event updated.');
+            loadRouteData();
+          }}
+          onCancelEvent={async (id) => {
+            await apiCall(`/api/v1/org-admin/calendar/events/${id}/cancel`, { method: 'PATCH' });
+            notifySuccess('Calendar event cancelled.');
+            loadRouteData();
+          }}
+          onCreateSession={handleCreateSession}
+        />
+      )}
+
+      {/* 7. ANALYTICS & REPORTS */}
       {route === 'oa-analytics' && analyticsData && (
-        <div className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <div>
-              <h2 className="text-lg font-bold text-white">Organization Analytics & Reports</h2>
-              <p className="text-xs text-slate-400">Aggregated institutional metrics (independent of submission inspection permissions).</p>
-            </div>
-            <div className="flex gap-2">
-              <select value={analyticsDeptFilter} onChange={(e) => setAnalyticsDeptFilter(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs">
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'overview', label: 'Overview' },
+              { id: 'assessments', label: 'Assessment Analytics' },
+              { id: 'students', label: 'Student Analytics' },
+              { id: 'teachers', label: 'Teacher Analytics' },
+              { id: 'departments', label: 'Department Analytics' },
+              { id: 'reports', label: 'Reports' }
+            ]}
+            active={subTab}
+            onChange={setSubTab}
+          />
+          <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <select value={analyticsDeptFilter} onChange={e => setAnalyticsDeptFilter(e.target.value)} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-1.5 text-xs text-white">
                 <option value="ALL">All Departments</option>
-                {departments.map((d) => <option key={d.id} value={d.name}>{d.name}</option>)}
+                {departments.map(d => <option key={d.id} value={d.name}>{d.name}</option>)}
               </select>
-              <button onClick={handleExportAnalyticsCsv} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-slate-950">
-                <Download className="h-3.5 w-3.5" /> Export CSV
+              <button type="button" onClick={handleExportAnalyticsCsv} className="inline-flex items-center gap-1.5 rounded-lg bg-[#34D399] px-3.5 py-1.5 text-xs font-bold text-[#022C22]">
+                <Download className="h-3.5 w-3.5" /> Export CSV Report
               </button>
             </div>
-          </div>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-              <h3 className="mb-3 font-bold text-white">Department Participation & Performance</h3>
-              <div className="space-y-2 text-xs">
-                {(analyticsData.deptStats || [])
-                  .filter((d) => analyticsDeptFilter === 'ALL' || d.name === analyticsDeptFilter)
-                  .map((d) => (
-                    <div key={d.id} className="flex items-center justify-between rounded-xl bg-slate-950 px-3.5 py-2.5">
-                      <div>
-                        <p className="font-semibold text-white">{d.name}</p>
-                        <p className="text-slate-400">Active Enrollment</p>
-                      </div>
-                      <span className="font-bold text-emerald-400">{d.students} Students</span>
-                    </div>
-                  ))}
+            <div className="grid gap-4 lg:grid-cols-2 text-xs">
+              <div className="rounded-lg bg-[#101E34] p-4 space-y-2">
+                <h3 className="font-bold text-white">Department Participation</h3>
+                {(analyticsData.deptStats || []).filter(d => analyticsDeptFilter === 'ALL' || d.name === analyticsDeptFilter).map(d => (
+                  <div key={d.id} className="flex justify-between"><span>{d.name}</span><span className="font-bold text-[#34D399]">{d.students} Students</span></div>
+                ))}
               </div>
-            </div>
-
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-              <h3 className="mb-3 font-bold text-white">Teacher Assessment Workload</h3>
-              <div className="space-y-2 text-xs">
-                {(analyticsData.teacherActivity || []).map((t) => (
-                  <div key={t.id} className="flex items-center justify-between rounded-xl bg-slate-950 px-3.5 py-2.5">
-                    <div>
-                      <p className="font-semibold text-white">{t.name}</p>
-                    </div>
-                    <span className="font-bold text-sky-400">{t.quizzes_created} Quizzes</span>
-                  </div>
+              <div className="rounded-lg bg-[#101E34] p-4 space-y-2">
+                <h3 className="font-bold text-white">Teacher Workload</h3>
+                {(analyticsData.teacherActivity || []).map(t => (
+                  <div key={t.id} className="flex justify-between"><span>{t.name}</span><span className="font-bold text-[#38BDF8]">{t.quizzes_created} Quizzes</span></div>
                 ))}
               </div>
             </div>
@@ -1185,97 +1163,118 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
         </div>
       )}
 
-      {/* 10. ANNOUNCEMENTS */}
+      {/* 8. ANNOUNCEMENTS */}
       {route === 'oa-announcements' && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Publish Institutional Announcement</h3>
-            <form onSubmit={handlePublishAnnouncement} className="space-y-3">
-              <input placeholder="Announcement Title" value={announceForm.title} onChange={(e) => setAnnounceForm({ ...announceForm, title: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required />
-              <select value={announceForm.targetAudience} onChange={(e) => setAnnounceForm({ ...announceForm, targetAudience: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs">
-                <option value="ALL">All Members</option>
-                <option value="STUDENTS">Students Only</option>
-                <option value="TEACHERS">Teachers Only</option>
-              </select>
-              <textarea rows={4} placeholder="Message..." value={announceForm.body} onChange={(e) => setAnnounceForm({ ...announceForm, body: e.target.value })} className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs" required />
-              <button className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950">
-                <Send className="h-3.5 w-3.5" /> Publish Announcement
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'all', label: `All (${announcements.length})` },
+              { id: 'create', label: 'Create' },
+              { id: 'scheduled', label: 'Scheduled' },
+              { id: 'published', label: 'Published' },
+              { id: 'archived', label: 'Archived' }
+            ]}
+            active={subTab}
+            onChange={setSubTab}
+          />
+          {subTab === 'create' ? (
+            <form onSubmit={handlePublishAnnouncement} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3 max-w-2xl text-xs">
+              <input placeholder="Title *" value={announceForm.title} onChange={e => setAnnounceForm({ ...announceForm, title: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-white" required />
+              <div className="grid gap-2 sm:grid-cols-3">
+                <select value={announceForm.targetAudience} onChange={e => setAnnounceForm({ ...announceForm, targetAudience: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-white">
+                  <option value="ALL">Entire Institution</option>
+                  <option value="STUDENTS">Students</option>
+                  <option value="TEACHERS">Teachers</option>
+                </select>
+                <select value={announceForm.status} onChange={e => setAnnounceForm({ ...announceForm, status: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-white">
+                  <option value="PUBLISHED">Publish Immediately</option>
+                  <option value="DRAFT">Save as Draft</option>
+                  <option value="SCHEDULED">Schedule</option>
+                </select>
+                <select value={announceForm.targetDepartmentId} onChange={e => setAnnounceForm({ ...announceForm, targetDepartmentId: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-white">
+                  <option value="">All Departments</option>
+                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </div>
+              <textarea rows={4} placeholder="Announcement message..." value={announceForm.body} onChange={e => setAnnounceForm({ ...announceForm, body: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-white" required />
+              <button type="submit" className="inline-flex items-center gap-1.5 rounded-lg bg-[#34D399] px-4 py-2 font-bold text-[#022C22]">
+                <Send className="h-3.5 w-3.5" /> Save Announcement
               </button>
             </form>
-          </div>
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Recent Institutional Announcements</h3>
-            <div className="space-y-2.5 text-xs">
-              {announcements.map((a) => (
-                <div key={a.id} className="rounded-xl bg-slate-950 p-3">
-                  <p className="font-bold text-white">{a.title}</p>
-                  <p className="mt-1 text-slate-300">{a.body}</p>
-                  <p className="mt-1 text-[11px] text-slate-500">Target: {a.target_audience} · {new Date(a.created_at).toLocaleString()}</p>
-                </div>
-              ))}
+          ) : (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2.5 text-xs">
+              {announcements
+                .filter(a => subTab === 'all' ? true : (a.status || 'PUBLISHED') === subTab.toUpperCase())
+                .map(a => (
+                  <div key={a.id} className="rounded-lg bg-[#101E34] p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-white">{a.title} <span className="ml-1 text-[10px] text-[#34D399]">({a.status || 'PUBLISHED'})</span></p>
+                      <p className="text-[#CBD5E1] mt-1">{a.body}</p>
+                    </div>
+                    {(a.status || 'PUBLISHED') !== 'ARCHIVED' && (
+                      <button type="button" onClick={() => handleAnnouncementStatus(a.id, 'ARCHIVED')} className="text-[#94A3B8] hover:text-white">Archive</button>
+                    )}
+                  </div>
+                ))}
             </div>
-          </div>
+          )}
         </div>
       )}
 
-      {/* 11. ORGANIZATION SETTINGS */}
-      {route === 'oa-settings' && settingsData && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
-          <h2 className="mb-2 text-lg font-bold text-white">Organization Settings</h2>
-          <p className="mb-4 text-xs text-slate-400">Mandatory platform security policies enforced by Super Admin cannot be overridden.</p>
-          <form onSubmit={handleSaveSettings} className="space-y-3 text-xs">
-            {[
-              { key: 'fullscreen_anticheat', label: 'Fullscreen Anti-Cheat Monitoring (Mandatory Platform Policy)', locked: true },
-              { key: 'audit_logging', label: 'Immutable Security Audit Logging (Mandatory Platform Policy)', locked: true },
-              { key: 'allowStudentSelfRegistration', label: 'Allow Student Self-Registration with Organization Code', locked: false },
-              { key: 'allowGuestLiveJoin', label: 'Allow Guest Live PIN Join for Public Quizzes', locked: false }
-            ].map((item) => (
-              <label key={item.key} className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950 px-4 py-3">
-                <span className="flex items-center gap-2 font-medium text-slate-200">
-                  {item.locked && <Lock className="h-3.5 w-3.5 text-amber-400" />}
-                  {item.label}
-                </span>
-                <input
-                  type="checkbox"
-                  disabled={item.locked}
-                  checked={Boolean(settingsDraft[item.key])}
-                  onChange={(e) => setSettingsDraft({ ...settingsDraft, [item.key]: e.target.checked })}
-                />
-              </label>
-            ))}
-            <button type="submit" className="rounded-xl bg-amber-500 px-5 py-2 text-xs font-bold text-slate-950">Save Settings</button>
-          </form>
-        </div>
-      )}
+      {/* 9. SETTINGS (NO SUPPORT) */}
+      {route === 'oa-settings' && (
+        <div className="space-y-5">
+          <SubTabs
+            tabs={[
+              { id: 'general', label: 'General' },
+              { id: 'features', label: 'Features' },
+              { id: 'permissions', label: 'Permissions' },
+              { id: 'notifications', label: 'Notifications' },
+              { id: 'security', label: 'Security' },
+              { id: 'history', label: 'History' }
+            ]}
+            active={subTab}
+            onChange={setSubTab}
+          />
 
-      {/* 12. SUPPORT & AUDIT */}
-      {route === 'oa-support-audit' && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Institutional Support Tickets ({supportAuditData.tickets?.length || 0})</h3>
-            <div className="space-y-2 text-xs">
-              {(supportAuditData.tickets || []).map((t) => (
-                <div key={t.id} className="rounded-xl bg-slate-950 p-3">
-                  <p className="font-bold text-white">{t.subject}</p>
-                  <p className="text-slate-400">Status: {t.status} · Priority: {t.priority}</p>
-                </div>
+          {['general', 'features', 'notifications', 'security'].includes(subTab) && settingsData && (
+            <form onSubmit={handleSaveSettings} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-6 space-y-3 text-xs">
+              {[
+                { key: 'fullscreen_anticheat', label: 'Fullscreen Anti-Cheat Monitoring (Mandatory Platform Lock)', locked: true },
+                { key: 'audit_logging', label: 'Immutable Security Audit Logging (Mandatory Platform Lock)', locked: true },
+                { key: 'allowStudentSelfRegistration', label: 'Allow Student Self-Registration with Organization Code', locked: false },
+                { key: 'allowGuestLiveJoin', label: 'Allow Guest Live PIN Join for Public Quizzes', locked: false }
+              ].map(item => (
+                <label key={item.key} className="flex items-center justify-between rounded-lg border border-[#1E304D] bg-[#101E34] px-4 py-3">
+                  <span className="flex items-center gap-2 font-medium text-white">
+                    {item.locked && <Lock className="h-3.5 w-3.5 text-[#FBBF24]" />}
+                    {item.label}
+                  </span>
+                  <input type="checkbox" disabled={item.locked} checked={Boolean(settingsDraft[item.key])} onChange={e => setSettingsDraft({ ...settingsDraft, [item.key]: e.target.checked })} />
+                </label>
               ))}
-              {(supportAuditData.tickets || []).length === 0 && <p className="text-slate-400">No institutional support tickets.</p>}
-            </div>
-          </div>
+              <button type="submit" className="rounded-lg bg-[#34D399] px-5 py-2 font-bold text-[#022C22]">Save Settings</button>
+            </form>
+          )}
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5">
-            <h3 className="mb-3 font-bold text-white">Immutable Audit Logs ({supportAuditData.auditLogs?.length || 0})</h3>
-            <div className="max-h-96 space-y-2 overflow-y-auto text-xs">
-              {(supportAuditData.auditLogs || []).map((log) => (
-                <div key={log.id} className="rounded-xl bg-slate-950 p-3">
-                  <p className="font-semibold text-amber-300">{log.action}</p>
-                  <p className="text-slate-300">{log.actor_name || 'System'} · {log.entity_type} {log.entity_id || ''}</p>
-                  <p className="text-[11px] text-slate-500">{new Date(log.created_at).toLocaleString()}</p>
+          {subTab === 'permissions' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 text-xs space-y-2">
+              <h3 className="font-bold text-white">Explicit Result &amp; Evaluation Permission Governance</h3>
+              <p className="text-[#94A3B8]">Submission viewing is strictly read-only. Modifying unpublished or published marks requires explicit Super Admin / Organizational governance permissions.</p>
+            </div>
+          )}
+
+          {subTab === 'history' && (
+            <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
+              <h3 className="font-bold text-white">Organizational Audit &amp; Result Modification History</h3>
+              {(securityHistory.auditLogs || []).map(log => (
+                <div key={log.id} className="flex justify-between rounded-lg bg-[#101E34] px-3 py-2">
+                  <span><strong className="text-[#34D399]">{log.action}</strong> — {log.details}</span>
+                  <span className="font-mono text-[#64748B]">{new Date(log.created_at).toLocaleString()}</span>
                 </div>
               ))}
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

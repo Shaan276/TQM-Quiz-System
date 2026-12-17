@@ -1679,6 +1679,50 @@ const MIGRATIONS = [
       if (!annCols.includes('schedule_at')) await dbRun('ALTER TABLE announcements ADD COLUMN schedule_at DATETIME NULL;', [], db);
       if (!annCols.includes('expires_at')) await dbRun('ALTER TABLE announcements ADD COLUMN expires_at DATETIME NULL;', [], db);
     }
+  },
+  {
+    version: 25,
+    name: '025_org_admin_redesign_calendar',
+    up: async (db) => {
+      await dbRun(`
+        CREATE TABLE IF NOT EXISTS calendar_events (
+          id TEXT PRIMARY KEY,
+          organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          category TEXT NOT NULL DEFAULT 'INSTITUTIONAL_EVENT' CHECK (
+            category IN (
+              'EXAMINATION',
+              'ASSESSMENT',
+              'ACADEMIC_SESSION',
+              'HOLIDAY',
+              'REGISTRATION_DEADLINE',
+              'INSTITUTIONAL_EVENT',
+              'ASSIGNMENT_DEADLINE'
+            )
+          ),
+          start_at DATETIME NOT NULL,
+          end_at DATETIME NOT NULL,
+          description TEXT NULL,
+          department_id TEXT NULL,
+          class_id TEXT NULL,
+          section_id TEXT NULL,
+          audience TEXT NOT NULL DEFAULT 'ALL',
+          linked_quiz_id TEXT NULL,
+          reminder_minutes INTEGER NOT NULL DEFAULT 60,
+          status TEXT NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED', 'CANCELLED')),
+          created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `, [], db);
+      await dbRun('CREATE INDEX IF NOT EXISTS idx_calendar_events_org_range ON calendar_events(organization_id, start_at, end_at);', [], db);
+
+      const annCols = (await dbAll('PRAGMA table_info(announcements);', [], db)).map(c => c.name);
+      if (!annCols.includes('target_department_id')) await dbRun('ALTER TABLE announcements ADD COLUMN target_department_id TEXT NULL;', [], db);
+      if (!annCols.includes('target_class_id')) await dbRun('ALTER TABLE announcements ADD COLUMN target_class_id TEXT NULL;', [], db);
+      if (!annCols.includes('target_section_id')) await dbRun('ALTER TABLE announcements ADD COLUMN target_section_id TEXT NULL;', [], db);
+      if (!annCols.includes('target_user_ids')) await dbRun('ALTER TABLE announcements ADD COLUMN target_user_ids TEXT NULL;', [], db);
+    }
   }
 ];
 

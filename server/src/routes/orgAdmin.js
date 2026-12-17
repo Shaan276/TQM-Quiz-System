@@ -809,13 +809,34 @@ router.get('/announcements', async (req, res, next) => {
 
 router.post('/announcements', requireOrgPerm('org:announcements:manage'), async (req, res, next) => {
   try {
-    const { title, body, audienceRole = 'ALL', status = 'PUBLISHED', isUrgent = false } = req.body || {};
+    const {
+      title,
+      body,
+      audienceRole = 'ALL',
+      targetAudience = null,
+      status = 'PUBLISHED',
+      isUrgent = false,
+      scheduleAt = null,
+      expiresAt = null,
+      targetDepartmentId = null,
+      targetClassId = null,
+      targetSectionId = null,
+      targetUserIds = null
+    } = req.body || {};
     if (!title || !body) return res.status(400).json({ success: false, error: { message: 'Title and body required.' } });
     const id = generateUUID();
+    const aud = String(targetAudience || audienceRole || 'ALL').toUpperCase();
+    const st = ['DRAFT', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED'].includes(String(status).toUpperCase()) ? String(status).toUpperCase() : 'PUBLISHED';
     await dbRun(
-      `INSERT INTO announcements (id, organization_id, author_id, title, body, audience_role, is_global, status, is_urgent)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-      [id, req.orgId, req.user.id, title.trim(), body.trim(), String(audienceRole).toUpperCase(), status, isUrgent ? 1 : 0]
+      `INSERT INTO announcements (
+        id, organization_id, author_id, title, body, audience_role, is_global, status, is_urgent,
+        schedule_at, expires_at, target_department_id, target_class_id, target_section_id, target_user_ids
+       ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id, req.orgId, req.user.id, title.trim(), body.trim(), aud, st, isUrgent ? 1 : 0,
+        scheduleAt || null, expiresAt || null, targetDepartmentId || null, targetClassId || null, targetSectionId || null,
+        targetUserIds ? JSON.stringify(targetUserIds) : null
+      ]
     );
     await logOrgAudit({
       userId: req.user.id,
@@ -823,9 +844,33 @@ router.post('/announcements', requireOrgPerm('org:announcements:manage'), async 
       targetEntity: 'ANNOUNCEMENT',
       targetId: id,
       organizationId: req.orgId,
-      details: `Published institutional announcement: ${title.trim()}`
+      details: `Created institutional announcement (${st}): ${title.trim()}`
     });
-    res.status(201).json({ success: true, data: { id } });
+    res.status(201).json({ success: true, data: { id, status: st } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/announcements/:id/status', requireOrgPerm('org:announcements:manage'), async (req, res, next) => {
+  try {
+    const { status } = req.body || {};
+    const st = String(status || '').toUpperCase();
+    if (!['DRAFT', 'SCHEDULED', 'PUBLISHED', 'ARCHIVED'].includes(st)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid announcement status.' } });
+    }
+    const row = await dbGet(`SELECT id, title FROM announcements WHERE id = ? AND organization_id = ?`, [req.params.id, req.orgId]);
+    if (!row) return res.status(404).json({ success: false, error: { message: 'Announcement not found.' } });
+    await dbRun(`UPDATE announcements SET status = ? WHERE id = ?`, [st, row.id]);
+    await logOrgAudit({
+      userId: req.user.id,
+      action: `ORG_ANNOUNCEMENT_${st}`,
+      targetEntity: 'ANNOUNCEMENT',
+      targetId: row.id,
+      organizationId: req.orgId,
+      details: `Updated announcement "${row.title}" to ${st}`
+    });
+    res.json({ success: true, data: { id: row.id, status: st } });
   } catch (err) {
     next(err);
   }
@@ -888,6 +933,280 @@ router.get('/support-audit', requireOrgPerm('org:audit:view'), async (req, res, 
       `, [req.orgId])
     ]);
     res.json({ success: true, data: { tickets, audits } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 8. SECURITY & GOVERNANCE HISTORY (NO SUPPORT)
+// -------------------------------------------------------------
+router.get('/security-history', requireOrgPerm('org:audit:view'), async (req, res, next) => {
+  try {
+    const [auditLogs, resultModifications] = await Promise.all([
+      dbAll(`
+        SELECT a.*, u.name as actor_name
+        FROM audit_logs a
+        LEFT JOIN users u ON a.user_id = u.id
+        WHERE a.organization_id = ?
+        ORDER BY a.created_at DESC LIMIT 120
+      `, [req.orgId]),
+      dbAll(`
+        SELECT rm.*, u.name as modifier_name, q.title as quiz_title
+        FROM result_modifications rm
+        LEFT JOIN users u ON rm.modified_by = u.id
+        LEFT JOIN quizzes q ON rm.quiz_id = q.id
+        WHERE rm.organization_id = ?
+        ORDER BY rm.created_at DESC LIMIT 60
+      `, [req.orgId])
+    ]);
+    res.json({ success: true, data: { auditLogs, resultModifications } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 9. ASSESSMENT DETAIL VIEW (7-TAB WORKSPACE)
+// -------------------------------------------------------------
+router.get('/assessments/:id/detail', async (req, res, next) => {
+  try {
+    const quiz = await dbGet(
+      `SELECT q.*, u.name as creator_name
+       FROM quizzes q
+       JOIN users u ON q.creator_id = u.id
+       WHERE q.id = ? AND q.organization_id = ?`,
+      [req.params.id, req.orgId]
+    );
+    if (!quiz) return res.status(404).json({ success: false, error: { message: 'Assessment not found in your organization.' } });
+
+    const [questions, assignments, submissionStats, audits] = await Promise.all([
+      dbAll(`SELECT id, question_text, question_type, marks, sort_order FROM questions WHERE quiz_id = ? ORDER BY sort_order ASC`, [quiz.id]),
+      dbAll(`SELECT id, title, scope_type, start_date, due_date, target_sections, target_students, target_filters FROM assignments WHERE quiz_id = ?`, [quiz.id]),
+      dbGet(`SELECT COUNT(*) as total_attempts, SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) as completed, ROUND(AVG(CASE WHEN max_score > 0 AND status = 'COMPLETED' THEN (score * 100.0 / max_score) ELSE NULL END), 1) as avg_pct FROM quiz_attempts WHERE quiz_id = ?`, [quiz.id]),
+      dbAll(`SELECT a.*, u.name as actor_name FROM audit_logs a LEFT JOIN users u ON a.user_id = u.id WHERE a.organization_id = ? AND (a.target_id = ? OR a.details LIKE ?) ORDER BY a.created_at DESC LIMIT 25`, [req.orgId, quiz.id, `%${quiz.title}%`])
+    ]);
+    res.json({ success: true, data: { quiz, questions, assignments, submissionStats, audits } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 10. ACADEMIC CALENDAR & CONFLICT DETECTION
+// -------------------------------------------------------------
+async function detectScheduleConflicts({ orgId, startAt, endAt, departmentId = null, classId = null, sectionId = null, excludeEventId = null }) {
+  const existingEvents = await dbAll(
+    `SELECT id, title, category, start_at, end_at, department_id, class_id, section_id
+     FROM calendar_events
+     WHERE organization_id = ? AND status = 'SCHEDULED'
+       AND start_at < ? AND end_at > ?
+       ${excludeEventId ? 'AND id != ?' : ''}`,
+    excludeEventId ? [orgId, endAt, startAt, excludeEventId] : [orgId, endAt, startAt]
+  );
+
+  const overlappingEvents = existingEvents.filter((ev) => {
+    if (!departmentId && !classId && !sectionId) return true;
+    if (!ev.department_id && !ev.class_id && !ev.section_id) return true;
+    if (sectionId && ev.section_id && ev.section_id === sectionId) return true;
+    if (classId && ev.class_id && ev.class_id === classId && (!sectionId || !ev.section_id)) return true;
+    if (departmentId && ev.department_id && ev.department_id === departmentId && (!classId || !ev.class_id)) return true;
+    return false;
+  });
+
+  const overlappingQuizzes = await dbAll(
+    `SELECT id, title, status, start_at, end_at
+     FROM quizzes
+     WHERE organization_id = ? AND status IN ('PUBLISHED', 'DRAFT')
+       AND start_at IS NOT NULL AND end_at IS NOT NULL
+       AND start_at < ? AND end_at > ?`,
+    [orgId, endAt, startAt]
+  );
+
+  return [
+    ...overlappingEvents.map(e => ({ type: 'CALENDAR_EVENT', id: e.id, title: e.title, category: e.category, start_at: e.start_at, end_at: e.end_at })),
+    ...overlappingQuizzes.map(q => ({ type: 'ASSESSMENT', id: q.id, title: q.title, category: 'ASSESSMENT', start_at: q.start_at, end_at: q.end_at }))
+  ];
+}
+
+router.get('/calendar', async (req, res, next) => {
+  try {
+    const [events, assessments, sessions] = await Promise.all([
+      dbAll(`
+        SELECT ce.*, d.name as department_name, c.name as class_name, s.name as section_name, q.title as linked_quiz_title
+        FROM calendar_events ce
+        LEFT JOIN departments d ON ce.department_id = d.id
+        LEFT JOIN classes c ON ce.class_id = c.id
+        LEFT JOIN sections s ON ce.section_id = s.id
+        LEFT JOIN quizzes q ON ce.linked_quiz_id = q.id
+        WHERE ce.organization_id = ?
+        ORDER BY ce.start_at ASC
+      `, [req.orgId]),
+      dbAll(`
+        SELECT q.id, q.title, q.category, q.status, q.start_at, q.end_at, q.created_at, u.name as creator_name
+        FROM quizzes q
+        JOIN users u ON q.creator_id = u.id
+        WHERE q.organization_id = ? AND q.status != 'ARCHIVED'
+        ORDER BY COALESCE(q.start_at, q.created_at) ASC
+      `, [req.orgId]),
+      dbAll(`SELECT * FROM academic_years WHERE organization_id = ? ORDER BY is_current DESC, start_date DESC`, [req.orgId])
+    ]);
+    res.json({ success: true, data: { events, assessments, sessions } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/calendar/events', requireOrgPerm('org:calendar:manage'), async (req, res, next) => {
+  try {
+    const {
+      title,
+      category = 'INSTITUTIONAL_EVENT',
+      startAt,
+      endAt,
+      description = '',
+      departmentId = null,
+      classId = null,
+      sectionId = null,
+      audience = 'ALL',
+      linkedQuizId = null,
+      reminderMinutes = 60,
+      ignoreConflicts = false
+    } = req.body || {};
+
+    if (!title || !startAt || !endAt) {
+      return res.status(400).json({ success: false, error: { message: 'Title, startAt, and endAt are required.' } });
+    }
+    const startDate = new Date(startAt);
+    const endDate = new Date(endAt);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+      return res.status(400).json({ success: false, error: { code: 'ERR_INVALID_DATE_RANGE', message: 'End date/time must be strictly after start date/time.' } });
+    }
+
+    const conflicts = await detectScheduleConflicts({
+      orgId: req.orgId,
+      startAt: startDate.toISOString(),
+      endAt: endDate.toISOString(),
+      departmentId: departmentId || null,
+      classId: classId || null,
+      sectionId: sectionId || null
+    });
+
+    if (conflicts.length > 0 && !ignoreConflicts) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'ERR_SCHEDULE_CONFLICT',
+          message: `Schedule conflict detected with ${conflicts.length} existing event(s)/assessment(s).`,
+          conflicts
+        }
+      });
+    }
+
+    const id = generateUUID();
+    await dbRun(
+      `INSERT INTO calendar_events (
+        id, organization_id, title, category, start_at, end_at, description,
+        department_id, class_id, section_id, audience, linked_quiz_id, reminder_minutes, status, created_by
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SCHEDULED', ?)`,
+      [
+        id, req.orgId, title.trim(), String(category).toUpperCase(),
+        startDate.toISOString(), endDate.toISOString(), description,
+        departmentId || null, classId || null, sectionId || null,
+        audience, linkedQuizId || null, Number(reminderMinutes) || 60, req.user.id
+      ]
+    );
+
+    await logOrgAudit({
+      userId: req.user.id,
+      action: 'CALENDAR_EVENT_CREATED',
+      targetEntity: 'CALENDAR_EVENT',
+      targetId: id,
+      organizationId: req.orgId,
+      details: `Scheduled ${category}: ${title.trim()} (${startDate.toISOString()})`
+    });
+
+    res.status(201).json({ success: true, data: { id, title: title.trim(), category, start_at: startDate.toISOString(), end_at: endDate.toISOString(), conflicts } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/calendar/events/:id', requireOrgPerm('org:calendar:manage'), async (req, res, next) => {
+  try {
+    const existing = await dbGet(`SELECT * FROM calendar_events WHERE id = ? AND organization_id = ?`, [req.params.id, req.orgId]);
+    if (!existing) return res.status(404).json({ success: false, error: { message: 'Calendar event not found.' } });
+
+    const {
+      title = existing.title,
+      category = existing.category,
+      startAt = existing.start_at,
+      endAt = existing.end_at,
+      description = existing.description,
+      departmentId = existing.department_id,
+      classId = existing.class_id,
+      sectionId = existing.section_id,
+      audience = existing.audience,
+      linkedQuizId = existing.linked_quiz_id,
+      reminderMinutes = existing.reminder_minutes,
+      ignoreConflicts = false
+    } = req.body || {};
+
+    const startDate = new Date(startAt);
+    const endDate = new Date(endAt);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()) || endDate <= startDate) {
+      return res.status(400).json({ success: false, error: { code: 'ERR_INVALID_DATE_RANGE', message: 'End date/time must be strictly after start date/time.' } });
+    }
+
+    const conflicts = await detectScheduleConflicts({
+      orgId: req.orgId,
+      startAt: startDate.toISOString(),
+      endAt: endDate.toISOString(),
+      departmentId: departmentId || null,
+      classId: classId || null,
+      sectionId: sectionId || null,
+      excludeEventId: existing.id
+    });
+
+    if (conflicts.length > 0 && !ignoreConflicts) {
+      return res.status(409).json({
+        success: false,
+        error: { code: 'ERR_SCHEDULE_CONFLICT', message: 'Schedule conflict detected.', conflicts }
+      });
+    }
+
+    await dbRun(
+      `UPDATE calendar_events
+       SET title = ?, category = ?, start_at = ?, end_at = ?, description = ?,
+           department_id = ?, class_id = ?, section_id = ?, audience = ?, linked_quiz_id = ?,
+           reminder_minutes = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        String(title).trim(), String(category).toUpperCase(), startDate.toISOString(), endDate.toISOString(), description,
+        departmentId || null, classId || null, sectionId || null, audience, linkedQuizId || null,
+        Number(reminderMinutes) || 60, existing.id
+      ]
+    );
+    res.json({ success: true, data: { id: existing.id } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/calendar/events/:id/cancel', requireOrgPerm('org:calendar:manage'), async (req, res, next) => {
+  try {
+    const existing = await dbGet(`SELECT id, title FROM calendar_events WHERE id = ? AND organization_id = ?`, [req.params.id, req.orgId]);
+    if (!existing) return res.status(404).json({ success: false, error: { message: 'Calendar event not found.' } });
+    await dbRun(`UPDATE calendar_events SET status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [existing.id]);
+    await logOrgAudit({
+      userId: req.user.id,
+      action: 'CALENDAR_EVENT_CANCELLED',
+      targetEntity: 'CALENDAR_EVENT',
+      targetId: existing.id,
+      organizationId: req.orgId,
+      details: `Cancelled event ${existing.title}`
+    });
+    res.json({ success: true, data: { id: existing.id, status: 'CANCELLED' } });
   } catch (err) {
     next(err);
   }

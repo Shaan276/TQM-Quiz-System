@@ -68,7 +68,9 @@ const ROLE_DEFAULT_PERMISSIONS = {
     'org:announcements:manage',
     'org:settings:manage',
     'org:permissions:manage',
-    'org:audit:view'
+    'org:audit:view',
+    'org:calendar:view',
+    'org:calendar:manage'
   ],
   SUPER_ADMIN: ['*']
 };

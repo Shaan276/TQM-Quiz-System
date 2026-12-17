@@ -60,9 +60,8 @@ export default function App() {
     'question-bank', 'teacher-insights', 'learner-dashboard', 'quiz-attempt', 'quiz-result',
     'mistake-notebook', 'attempt-history', 'saved-questions', 'assessment-calendar',
     'questions-requests', 'notifications', 'announcements', 'hod-dashboard', 'support-dashboard',
-    'admin-dashboard', 'oa-dashboard', 'oa-institution', 'oa-structure', 'oa-students',
-    'oa-teachers', 'oa-admins', 'oa-academic', 'oa-assessments', 'oa-submissions',
-    'oa-results', 'oa-analytics', 'oa-announcements', 'oa-settings', 'oa-support-audit',
+    'admin-dashboard', 'oa-dashboard', 'oa-institution', 'oa-users', 'oa-academics',
+    'oa-assessments', 'oa-calendar', 'oa-analytics', 'oa-announcements', 'oa-settings',
     'sa-dashboard', 'sa-orgs', 'sa-org-approvals', 'sa-org-manual', 'sa-org-archived',
     'sa-users', 'sa-admins', 'sa-insights',
     'sa-config', 'sa-support', 'sa-infra', 'sa-security', 'sa-announcements',
@@ -370,7 +369,17 @@ export default function App() {
                   'sa-support': 'Support Operations',
                   'sa-infra': 'Infrastructure',
                   'sa-security': 'Security & Audit',
-                  'sa-announcements': 'Announcements'
+                  'sa-announcements': 'Announcements',
+                  'admin-dashboard': 'Dashboard',
+                  'oa-dashboard': 'Dashboard',
+                  'oa-institution': 'Institution',
+                  'oa-users': 'Users',
+                  'oa-academics': 'Academics',
+                  'oa-assessments': 'Assessments',
+                  'oa-calendar': 'Calendar',
+                  'oa-analytics': 'Analytics & Reports',
+                  'oa-announcements': 'Announcements',
+                  'oa-settings': 'Settings'
                 })[activeRoute] || activeRoute.replace(/^(sa|oa)-/, '').replace(/-/g, ' ')}
               </span>
             </div>
