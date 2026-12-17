@@ -32,12 +32,37 @@ import {
   Crown
 } from 'lucide-react';
 
+function SaSubTabs({ tabs, activeId, onChange }) {
+  return (
+    <div className="border-b border-[#1E304D] flex items-center gap-5 overflow-x-auto no-scrollbar">
+      {tabs.map((t) => {
+        const active = activeId === t.id;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onChange(t.id)}
+            className={`pb-2.5 text-xs whitespace-nowrap transition-colors border-b-2 ${
+              active
+                ? 'border-[#34D399] text-[#34D399] font-bold'
+                : 'border-transparent text-[#94A3B8] hover:text-white font-semibold'
+            }`}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', setActiveRoute }) {
   const { accessToken, user, setSession } = useAuth();
   const isMaster = Boolean(user?.isMasterAdmin);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   // Module data states
   const [dashboard, setDashboard] = useState(null);
@@ -240,9 +265,9 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
   };
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-16">
+    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-24 md:pb-16">
       {/* Header */}
-      <div className="pb-4 border-b border-[#1E2D4A] flex flex-wrap items-center justify-between gap-3">
+      <div className="pb-4 border-b border-[#1E304D] flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <span className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border ${
@@ -374,23 +399,16 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
           {/* 2. ORGANIZATIONS */}
           {activeRoute.startsWith('sa-org') && (
             <div className="space-y-5">
-              <div className="flex flex-wrap gap-2">
-                {[
+              <SaSubTabs
+                tabs={[
                   { id: 'sa-orgs', label: 'All Organizations' },
                   { id: 'sa-org-approvals', label: `Pending Approvals (${orgsData.requests.filter(r => ['PENDING', 'INFO_REQUESTED', 'HOLD'].includes(r.status)).length})` },
                   { id: 'sa-org-manual', label: 'Manual Registration' },
                   { id: 'sa-org-archived', label: 'Archived Organizations' }
-                ].map(t => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setActiveRoute(t.id)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold ${activeRoute === t.id ? 'bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/40' : 'bg-[#0B111D] text-[#94A3B8] border border-[#1E2D4A]'}`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+                ]}
+                activeId={activeRoute}
+                onChange={(id) => setActiveRoute(id)}
+              />
 
               {activeRoute === 'sa-org-manual' && (
                 <form onSubmit={handleCreateManualOrg} className="dashboard-card p-6 space-y-4 max-w-2xl">
@@ -950,11 +968,14 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
               <h3 className="text-lg font-bold text-white">{orgDetail.organization.name}</h3>
               <button type="button" onClick={() => setOrgDetail(null)}><X size={18} className="text-[#94A3B8]" /></button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {['overview', 'institutional', 'admins', 'usage', 'features', 'verification', 'audit'].map(t => (
-                <button key={t} type="button" onClick={() => setOrgDetailTab(t)} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize ${orgDetailTab === t ? 'bg-[#38BDF8]/15 text-[#38BDF8]' : 'text-[#94A3B8]'}`}>{t}</button>
-              ))}
-            </div>
+            <SaSubTabs
+              tabs={['overview', 'institutional', 'admins', 'usage', 'features', 'verification', 'audit'].map((t) => ({
+                id: t,
+                label: t.charAt(0).toUpperCase() + t.slice(1)
+              }))}
+              activeId={orgDetailTab}
+              onChange={(t) => setOrgDetailTab(t)}
+            />
             <div className="text-xs text-[#CBD5E1] space-y-2">
               {orgDetailTab === 'overview' && <p>Code: {orgDetail.organization.code} &bull; Status: {orgDetail.organization.status || 'ACTIVE'} &bull; Members: {orgDetail.memberCounts?.total || 0}</p>}
               {orgDetailTab === 'institutional' && <p>Type: {orgDetail.organization.type} &bull; Dept Term: {orgDetail.organization.dept_term} &bull; Class Term: {orgDetail.organization.class_term}</p>}
@@ -976,11 +997,14 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
               <h3 className="text-lg font-bold text-white">{userDetail.user.name}</h3>
               <button type="button" onClick={() => setUserDetail(null)}><X size={18} className="text-[#94A3B8]" /></button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {['overview', 'identity', 'membership', 'activity', 'sessions', 'audit'].map(t => (
-                <button key={t} type="button" onClick={() => setUserDetailTab(t)} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold capitalize ${userDetailTab === t ? 'bg-[#38BDF8]/15 text-[#38BDF8]' : 'text-[#94A3B8]'}`}>{t}</button>
-              ))}
-            </div>
+            <SaSubTabs
+              tabs={['overview', 'identity', 'membership', 'activity', 'sessions', 'audit'].map((t) => ({
+                id: t,
+                label: t.charAt(0).toUpperCase() + t.slice(1)
+              }))}
+              activeId={userDetailTab}
+              onChange={(t) => setUserDetailTab(t)}
+            />
             <div className="text-xs text-[#CBD5E1] space-y-2">
               {userDetailTab === 'overview' && <p>{userDetail.user.email} &bull; {userDetail.user.role} &bull; Status: {userDetail.user.account_status || 'ACTIVE'}</p>}
               {userDetailTab === 'identity' && <p>Account Type: {userDetail.user.account_type} &bull; Verified: {userDetail.user.is_verified ? 'Yes' : 'No'}</p>}
@@ -1020,6 +1044,85 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
           </div>
         </div>
       )}
+
+      {/* MOBILE "MORE" QUICK DRAWER */}
+      {mobileMoreOpen && (
+        <div className="md:hidden fixed inset-0 z-50 bg-black/70 flex items-end" onClick={() => setMobileMoreOpen(false)}>
+          <div className="w-full rounded-t-2xl bg-[#0B1628] border-t border-[#1E304D] p-4 space-y-2" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-2 border-b border-[#1E304D]">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">Platform Console Sections</span>
+              <button type="button" onClick={() => setMobileMoreOpen(false)} className="text-[#94A3B8]"><X size={16} /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'sa-admins', label: 'Admins & Perms', icon: Crown },
+                { id: 'sa-insights', label: 'Platform Insights', icon: BarChart3 },
+                { id: 'sa-config', label: 'Configuration', icon: Sliders },
+                { id: 'sa-support', label: 'Support Ops', icon: LifeBuoy },
+                { id: 'sa-infra', label: 'Infrastructure', icon: Server },
+                { id: 'sa-announcements', label: 'Announcements', icon: Megaphone }
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = activeRoute === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => { setActiveRoute(item.id); setMobileMoreOpen(false); }}
+                    className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold ${
+                      active ? 'bg-[#34D399]/15 border-[#34D399]/40 text-[#34D399]' : 'bg-[#101E34] border-[#1E304D] text-[#CBD5E1]'
+                    }`}
+                  >
+                    <Icon size={14} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE BOTTOM NAVIGATION BAR */}
+      <nav
+        aria-label="Super Admin mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-[#0B1628]/95 backdrop-blur border-t border-[#1E304D] grid grid-cols-5"
+      >
+        {[
+          { id: 'sa-dashboard', label: 'Console', icon: LayoutDashboard, match: (r) => r === 'sa-dashboard' || r === 'admin-dashboard' },
+          { id: 'sa-orgs', label: 'Orgs', icon: Building2, match: (r) => r.startsWith('sa-org') },
+          { id: 'sa-users', label: 'Users', icon: Users, match: (r) => r === 'sa-users' },
+          { id: 'sa-security', label: 'Security', icon: ShieldAlert, match: (r) => r === 'sa-security' }
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = item.match(activeRoute);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveRoute(item.id)}
+              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold ${
+                active ? 'text-[#34D399]' : 'text-[#94A3B8]'
+              }`}
+            >
+              <Icon size={18} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen((v) => !v)}
+          className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold ${
+            ['sa-admins', 'sa-insights', 'sa-config', 'sa-support', 'sa-infra', 'sa-announcements'].includes(activeRoute)
+              ? 'text-[#34D399]'
+              : 'text-[#94A3B8]'
+          }`}
+        >
+          <Sliders size={18} />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 }
