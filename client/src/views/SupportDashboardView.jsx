@@ -57,9 +57,9 @@ export default function SupportDashboardView() {
   };
 
   return (
-    <div className="w-full max-w-[1400px] mx-auto space-y-6 pb-16">
-      <div className="pb-5 border-b border-[#1E2D4A]">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#2DD4BF]">Technical &amp; Account Helpdesk</p>
+    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-24 md:pb-16">
+      <div className="pb-5 border-b border-[#1E304D]">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-[#34D399]">Technical &amp; Account Helpdesk</p>
         <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-0.5">
           QUBEIX Support Console
         </h1>
@@ -68,7 +68,22 @@ export default function SupportDashboardView() {
         </p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      {/* Stitch Unified Support Metric Strip */}
+      <section className="bg-[#0B1628] border border-[#1E304D] rounded-xl grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#1E304D]">
+        {[
+          { label: 'Total Tickets', value: tickets.length, color: 'text-white' },
+          { label: 'Open / Pending', value: tickets.filter(t => t.status === 'OPEN').length, color: 'text-[#FBBF24]' },
+          { label: 'Escalated', value: tickets.filter(t => t.status === 'ESCALATED').length, color: 'text-[#F87171]' },
+          { label: 'Resolved', value: tickets.filter(t => t.status === 'RESOLVED').length, color: 'text-[#34D399]' }
+        ].map((m) => (
+          <div key={m.label} className="p-4 flex flex-col gap-0.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">{m.label}</span>
+            <span className={`text-2xl font-bold tabular-nums font-mono ${m.color}`}>{m.value}</span>
+          </div>
+        ))}
+      </section>
+
+      <div className="border-b border-[#1E304D] flex items-center gap-6 overflow-x-auto no-scrollbar">
         {[
           { id: 'inbox', label: 'Ticket Inbox' },
           { id: 'mine', label: 'My Assigned Tickets' },
@@ -78,9 +93,10 @@ export default function SupportDashboardView() {
         ].map(t => (
           <button
             key={t.id}
+            type="button"
             onClick={() => setTab(t.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
-              tab === t.id ? 'bg-[#14B8A6]/15 text-[#2DD4BF] border border-[#14B8A6]/40' : 'bg-[#0E1626] text-[#94A3B8] border border-[#1F304E] hover:text-white'
+            className={`pb-2.5 text-xs whitespace-nowrap transition-colors border-b-2 ${
+              tab === t.id ? 'border-[#34D399] text-[#34D399] font-bold' : 'border-transparent text-[#94A3B8] hover:text-white font-semibold'
             }`}
           >
             {t.label}
@@ -211,6 +227,31 @@ export default function SupportDashboardView() {
           <p><strong>4. Mark / Answer Key Policy:</strong> Support agents never alter grades or view quiz answer keys; escalate grading disputes to the course Instructor or HOD.</p>
         </div>
       )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav aria-label="Support mobile navigation" className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-[#0B1628]/95 backdrop-blur border-t border-[#1E304D] grid grid-cols-5">
+        {[
+          { id: 'inbox', label: 'Inbox', icon: LifeBuoy },
+          { id: 'mine', label: 'Assigned', icon: UserCheck },
+          { id: 'escalations', label: 'Escalated', icon: AlertTriangle },
+          { id: 'lookup', label: 'Lookup', icon: Search },
+          { id: 'kb', label: 'Runbook', icon: CheckCircle2 }
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold ${active ? 'text-[#34D399]' : 'text-[#94A3B8]'}`}
+            >
+              <Icon size={18} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

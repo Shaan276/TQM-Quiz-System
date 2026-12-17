@@ -23,8 +23,8 @@ input[type="number"] {
 
 body {
   font-family: var(--font-family);
-  background-color: #080D14;
-  color: #F8FAFC;
+  background-color: #07101D;
+  color: #F1F5F9;
   min-height: 100vh;
   margin: 0;
   padding: 0;
@@ -37,44 +37,44 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #080D14;
+  background: #07101D;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1B2A44;
+  background: #1E304D;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #2D436B;
+  background: #2E4468;
 }
 
-/* Reference Design Panels with Spacious Breathing Room */
+/* Stitch Surface Containers */
 .dashboard-card {
-  background-color: #0E1626;
-  border: 1px solid #1E2D4A;
-  border-radius: 20px;
+  background-color: #0B1628;
+  border: 1px solid #1E304D;
+  border-radius: 12px;
   box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.25);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .dashboard-card-inner {
-  background-color: #121E36;
-  border: 1px solid #1F3254;
-  border-radius: 16px;
+  background-color: #101E34;
+  border: 1px solid #1E304D;
+  border-radius: 8px;
 }
 
-/* Emerald Primary Pill Button (Matching Reference) */
+/* Emerald Primary Action Button */
 .btn-emerald-primary {
-  background-color: #10B981;
-  color: #042F2E;
+  background-color: #34D399;
+  color: #022C22;
   font-weight: 700;
   padding: 10px 18px;
-  border-radius: 12px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   transition: all 0.15s ease;
-  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.25);
+  box-shadow: 0 4px 14px rgba(52, 211, 153, 0.2);
   border: none;
   cursor: pointer;
 }

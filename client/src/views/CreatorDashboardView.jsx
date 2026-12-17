@@ -665,10 +665,10 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
   }
 
   return (
-    <div className="w-full max-w-[1400px] mx-auto space-y-8 pb-16">
+    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-24 md:pb-16">
       
       {/* Top Header & CTAs */}
-      <div className="pb-6 border-b border-[#1E2D4A] flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+      <div className="pb-5 border-b border-[#1E304D] flex flex-col sm:flex-row sm:items-center justify-between gap-5">
         <div>
           <h1 className="text-3xl font-extrabold text-white tracking-tight flex items-center gap-3">
             <Zap className="text-[#10B981] fill-current" size={28} />
@@ -714,44 +714,44 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         </div>
       )}
 
-      {/* Aggregate Metrics Dashboard (Spacious 4-Card Grid) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-        <div className="dashboard-card p-5 space-y-1.5 border border-[#1E2D4A]">
-          <p className="text-xs uppercase font-bold text-[#64748B] flex items-center justify-between">
+      {/* Stitch Unified 4-Metric Strip */}
+      <section aria-label="Teacher studio metrics" className="bg-[#0B1628] border border-[#1E304D] rounded-xl grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#1E304D]">
+        <div className="p-4 flex flex-col gap-1">
+          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
             Total Quizzes
-            <Layers size={15} className="text-[#06B6D4]" />
+            <Layers size={14} className="text-[#38BDF8]" />
           </p>
-          <p className="text-3xl font-black text-white font-mono">{metrics.totalQuizzes}</p>
-          <span className="text-xs text-[#94A3B8]">Authored by you</span>
+          <p className="text-2xl font-bold text-white font-mono tabular-nums">{metrics.totalQuizzes}</p>
+          <span className="text-xs text-[#CBD5E1]">Authored by you</span>
         </div>
 
-        <div className="dashboard-card p-5 space-y-1.5 border border-[#1E2D4A]">
-          <p className="text-xs uppercase font-bold text-[#64748B] flex items-center justify-between">
+        <div className="p-4 flex flex-col gap-1">
+          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
             Published Quizzes
-            <CheckCircle2 size={15} className="text-[#10B981]" />
+            <CheckCircle2 size={14} className="text-[#34D399]" />
           </p>
-          <p className="text-3xl font-black text-[#34D399] font-mono">{metrics.publishedQuizzes}</p>
-          <span className="text-xs text-[#94A3B8]">Live for students</span>
+          <p className="text-2xl font-bold text-[#34D399] font-mono tabular-nums">{metrics.publishedQuizzes}</p>
+          <span className="text-xs text-[#CBD5E1]">Live for students</span>
         </div>
 
-        <div className="dashboard-card p-5 space-y-1.5 border border-[#1E2D4A]">
-          <p className="text-xs uppercase font-bold text-[#64748B] flex items-center justify-between">
+        <div className="p-4 flex flex-col gap-1">
+          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
             Draft Quizzes
-            <Clock size={15} className="text-[#F59E0B]" />
+            <Clock size={14} className="text-[#FBBF24]" />
           </p>
-          <p className="text-3xl font-black text-[#F59E0B] font-mono">{metrics.draftQuizzes}</p>
-          <span className="text-xs text-[#94A3B8]">Work in progress</span>
+          <p className="text-2xl font-bold text-[#FBBF24] font-mono tabular-nums">{metrics.draftQuizzes}</p>
+          <span className="text-xs text-[#CBD5E1]">Work in progress</span>
         </div>
 
-        <div className="dashboard-card p-5 space-y-1.5 border border-[#1E2D4A]">
-          <p className="text-xs uppercase font-bold text-[#64748B] flex items-center justify-between">
+        <div className="p-4 flex flex-col gap-1">
+          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
             Total Questions
-            <HelpCircle size={15} className="text-[#8B5CF6]" />
+            <HelpCircle size={14} className="text-[#A78BFA]" />
           </p>
-          <p className="text-3xl font-black text-[#A78BFA] font-mono">{metrics.totalQuestions}</p>
-          <span className="text-xs text-[#94A3B8]">Across all quizzes</span>
+          <p className="text-2xl font-bold text-[#A78BFA] font-mono tabular-nums">{metrics.totalQuestions}</p>
+          <span className="text-xs text-[#CBD5E1]">Across all quizzes</span>
         </div>
-      </div>
+      </section>
 
       {/* Primary Dashboard Navigation Tabs */}
       <div className="flex items-center gap-4 border-b border-[#1B2A44] pb-2 overflow-x-auto">
@@ -2716,6 +2716,29 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
           </div>
         </div>
       )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav aria-label="Teacher mobile navigation" className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-[#0B1628]/95 backdrop-blur border-t border-[#1E304D] grid grid-cols-4">
+        {[
+          { label: 'Studio', icon: Zap, onClick: () => setDashboardTab('quizzes'), active: dashboardTab === 'quizzes' },
+          { label: 'Bank', icon: Database, onClick: () => setActiveRoute('question-bank'), active: false },
+          { label: 'Insights', icon: BarChart3, onClick: () => setDashboardTab('insights'), active: dashboardTab === 'insights' },
+          { label: 'Create', icon: Plus, onClick: handleCreateNewQuiz, active: false }
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.onClick}
+              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold ${item.active ? 'text-[#34D399]' : 'text-[#94A3B8]'}`}
+            >
+              <Icon size={18} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
     </div>
   );

@@ -321,7 +321,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
   const isStudent = user?.role === 'STUDENT' || user?.role === 'LEARNER';
 
   return (
-    <div className="w-full max-w-[1400px] mx-auto space-y-8 pb-16">
+    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-24 md:pb-16">
       
       {inviteBanner && (
         <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
@@ -360,7 +360,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
       )}
 
       {/* Top Header & Quick Actions */}
-      <div className="pb-6 border-b border-[#1E2D4A] flex flex-col md:flex-row md:items-center justify-between gap-5">
+      <div className="pb-5 border-b border-[#1E304D] flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse" />
@@ -1515,6 +1515,30 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
           </div>
         </div>
       )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav aria-label="Student mobile navigation" className="md:hidden fixed bottom-0 inset-x-0 z-40 h-16 bg-[#0B1628]/95 backdrop-blur border-t border-[#1E304D] grid grid-cols-5">
+        {[
+          { label: 'Hub', icon: GraduationCap, onClick: () => setLearnerTab('all'), active: learnerTab === 'all' },
+          { label: 'History', icon: History, onClick: () => setActiveRoute('attempt-history'), active: false },
+          { label: 'Mistakes', icon: BookMarked, onClick: () => setActiveRoute('mistake-notebook'), active: false },
+          { label: 'Live PIN', icon: Radio, onClick: () => onJoinLive && onJoinLive(''), active: false },
+          { label: 'Calendar', icon: Calendar, onClick: () => setActiveRoute('assessment-calendar'), active: false }
+        ].map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.onClick}
+              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold ${item.active ? 'text-[#34D399]' : 'text-[#94A3B8]'}`}
+            >
+              <Icon size={18} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
     </div>
   );
