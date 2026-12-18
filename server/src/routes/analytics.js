@@ -563,9 +563,64 @@ router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER
       ${whereSQL}
     `, params);
 
-    const completedAttempts = attempts.filter(a => a.status === 'COMPLETED');
+    // Also include Live Session participants (including Guest accounts) when no sectionId filter is active
+    let liveAttempts = [];
+    if (!sectionId) {
+      try {
+        const liveWhere = [`qs.quiz_id IN (${qPlaceholders})`];
+        const liveParams = [...targetQuizIds];
+        if (studentId) {
+          liveWhere.push('sp.user_id = ?');
+          liveParams.push(studentId);
+        }
+        if (startDate) {
+          liveWhere.push('qs.created_at >= ?');
+          liveParams.push(startDate);
+        }
+        if (endDate) {
+          liveWhere.push('qs.created_at <= ?');
+          liveParams.push(endDate);
+        }
+        const liveRows = await dbAll(`
+          SELECT 
+            sp.id, sp.user_id, sp.display_name, sp.score, sp.correct_count,
+            qs.total_questions, qs.created_at
+          FROM session_participants sp
+          JOIN quiz_sessions qs ON sp.session_id = qs.id
+          WHERE ${liveWhere.join(' AND ')}
+        `, liveParams);
+        liveAttempts = liveRows.map(r => {
+          const totalQ = Number(r.total_questions) || 0;
+          const correct = Number(r.correct_count) || 0;
+          const pct = totalQ > 0 ? Math.min(100, Math.round((correct / totalQ) * 100)) : 0;
+          const isGuest = String(r.user_id || '').startsWith('guest-');
+          return {
+            id: r.id,
+            user_id: isGuest ? `guest:${(r.display_name || 'guest').trim().toLowerCase()}` : r.user_id,
+            status: 'COMPLETED',
+            score: Number(r.score) || 0,
+            max_score: totalQ * 100,
+            score_percentage: pct,
+            is_passed: pct >= 50 ? 1 : 0,
+            total_questions: totalQ,
+            correct_answers: correct,
+            incorrect_answers: Math.max(0, totalQ - correct),
+            time_taken_sec: 0,
+            started_at: r.created_at,
+            submitted_at: r.created_at,
+            student_name: isGuest ? `${r.display_name || 'Guest'} (Guest)` : (r.display_name || 'Participant'),
+            student_email: isGuest ? 'Guest Mode' : 'Live Session'
+          };
+        });
+      } catch (e) {
+        console.warn('[Analytics] Overview live merge warning:', e.message);
+      }
+    }
+
+    const combinedAttempts = [...attempts, ...liveAttempts];
+    const completedAttempts = combinedAttempts.filter(a => a.status === 'COMPLETED');
     const totalAttempts = completedAttempts.length;
-    const startedAttempts = attempts.length;
+    const startedAttempts = combinedAttempts.length;
     const uniqueStudentsSet = new Set(completedAttempts.map(a => a.user_id));
 
     // Calculate score metrics
@@ -764,10 +819,41 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
         WHERE aa.question_id = ? AND qa.status = 'COMPLETED'
       `, [q.id]);
 
+      let liveSessionAnswers = [];
+      try {
+        liveSessionAnswers = await dbAll(`
+          SELECT sa.user_answer, sa.is_correct, sa.earned_score,
+                 ROUND(sa.time_taken_ms / 1000.0) as time_spent_sec,
+                 CASE WHEN qs.total_questions > 0 THEN (sp.correct_count * 100.0 / qs.total_questions) ELSE 0 END as score_percentage
+          FROM session_answers sa
+          JOIN quiz_sessions qs ON sa.session_id = qs.id
+          JOIN session_participants sp ON sa.participant_id = sp.id
+          WHERE sa.question_id = ?
+        `, [q.id]);
+      } catch {}
+
+      const allQuestionAnswers = [
+        ...attemptAnswers,
+        ...liveSessionAnswers.map(la => ({
+          ...la,
+          evaluation_status: 'AUTO_GRADED'
+        }))
+      ];
+
       const quizAttemptsCount = await dbGet(`
         SELECT COUNT(*) as total FROM quiz_attempts WHERE quiz_id = ? AND status = 'COMPLETED'
       `, [q.quiz_id]);
-      const totalQuizAttempts = quizAttemptsCount?.total || 0;
+      let liveParticipantTotal = 0;
+      try {
+        const liveCountRow = await dbGet(`
+          SELECT COUNT(sp.id) as total
+          FROM session_participants sp
+          JOIN quiz_sessions qs ON sp.session_id = qs.id
+          WHERE qs.quiz_id = ?
+        `, [q.quiz_id]);
+        liveParticipantTotal = Number(liveCountRow?.total) || 0;
+      } catch {}
+      const totalQuizAttempts = (Number(quizAttemptsCount?.total) || 0) + liveParticipantTotal;
 
       let correctCount = 0;
       let incorrectCount = 0;
@@ -782,7 +868,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
 
       const gradedSamples = [];
 
-      attemptAnswers.forEach(ans => {
+      allQuestionAnswers.forEach(ans => {
         const rawAns = ans.user_answer !== undefined && ans.user_answer !== null ? String(ans.user_answer).trim() : '';
         if (!rawAns) {
           skippedCount++;
@@ -790,7 +876,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
           pendingReviewCount++;
         } else {
           attemptedCount++;
-          if (ans.is_correct === 1) {
+          if (Number(ans.is_correct) === 1) {
             correctCount++;
           } else {
             incorrectCount++;
@@ -800,7 +886,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
             timedCount++;
           }
           gradedSamples.push({
-            isCorrect: ans.is_correct === 1 ? 1 : 0,
+            isCorrect: Number(ans.is_correct) === 1 ? 1 : 0,
             totalScore: Number(ans.score_percentage) || 0
           });
 
@@ -811,15 +897,24 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
             selectedIds = [rawAns];
           }
 
-          selectedIds.forEach(id => {
-            if (optionCounts[id] !== undefined) {
-              optionCounts[id]++;
+          selectedIds.forEach(val => {
+            const valStr = String(val).trim();
+            if (optionCounts[valStr] !== undefined) {
+              optionCounts[valStr]++;
+            } else {
+              const matchedOpt = options.find(o =>
+                String(o.option_key || '').toLowerCase() === valStr.toLowerCase() ||
+                String(o.option_text || '').trim().toLowerCase() === valStr.toLowerCase()
+              );
+              if (matchedOpt) {
+                optionCounts[matchedOpt.id]++;
+              }
             }
           });
         }
       });
 
-      const missingFromAnswers = Math.max(0, totalQuizAttempts - attemptAnswers.length);
+      const missingFromAnswers = Math.max(0, totalQuizAttempts - allQuestionAnswers.length);
       skippedCount += missingFromAnswers;
 
       const accuracy = attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
@@ -1063,18 +1158,19 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
 
         const liveRows = await dbAll(`
           SELECT 
-            sp.user_id as student_id,
+            CASE WHEN sp.user_id LIKE 'guest-%' THEN ('guest-name:' || LOWER(sp.display_name)) ELSE sp.user_id END as student_id,
             MAX(sp.display_name) as student_name,
             COUNT(sp.id) as total_attempts,
-            MAX(sp.score) as high_score,
-            AVG(sp.score) as avg_score,
+            MAX(CASE WHEN qs.total_questions > 0 THEN ROUND((sp.correct_count * 100.0) / qs.total_questions) ELSE 0 END) as high_score_pct,
+            AVG(CASE WHEN qs.total_questions > 0 THEN ROUND((sp.correct_count * 100.0) / qs.total_questions) ELSE 0 END) as avg_score_pct,
+            MAX(sp.score) as high_points,
             SUM(sp.correct_count) as total_correct,
             SUM(qs.total_questions) as total_questions,
             MAX(qs.created_at) as last_attempt_date
           FROM session_participants sp
           JOIN quiz_sessions qs ON sp.session_id = qs.id
           WHERE qs.quiz_id IN (${qPlaceholders}) ${guestSearchClause}
-          GROUP BY sp.user_id
+          GROUP BY CASE WHEN sp.user_id LIKE 'guest-%' THEN ('guest-name:' || LOWER(sp.display_name)) ELSE sp.user_id END
           ORDER BY MAX(qs.created_at) DESC
           LIMIT 100
         `, liveParams);
@@ -1082,10 +1178,12 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
         const existingIds = new Set(enriched.map(s => s.id));
         for (const lr of liveRows) {
           if (existingIds.has(lr.student_id)) continue;
-          const isGuest = String(lr.student_id || '').startsWith('guest-');
+          const isGuest = String(lr.student_id || '').startsWith('guest');
           const totalCorrect = Number(lr.total_correct) || 0;
           const totalQ = Number(lr.total_questions) || 0;
           const accuracy = totalQ > 0 ? Math.min(100, Math.round((totalCorrect / totalQ) * 100)) : 0;
+          const avgPct = lr.avg_score_pct ? Math.min(100, Math.round(Number(lr.avg_score_pct) * 10) / 10) : accuracy;
+          const highPct = lr.high_score_pct ? Math.min(100, Math.round(Number(lr.high_score_pct) * 10) / 10) : accuracy;
           enriched.push({
             id: lr.student_id,
             name: lr.student_name || 'Guest Participant',
@@ -1096,8 +1194,9 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
             className: 'Live Quiz',
             totalAttempts: Number(lr.total_attempts) || 1,
             completedAttempts: Number(lr.total_attempts) || 1,
-            averageScore: lr.avg_score ? Math.round(lr.avg_score * 10) / 10 : 0,
-            highScore: lr.high_score ? Math.round(lr.high_score * 10) / 10 : 0,
+            averageScore: avgPct,
+            highScore: highPct,
+            livePoints: Math.round(Number(lr.high_points) || 0),
             accuracy,
             passRate: accuracy >= 50 ? 100 : 0,
             completionRate: 100,
@@ -1182,13 +1281,65 @@ router.get('/teacher/insights/matrix', authenticateToken, requireRole('TEACHER',
         studentId: att.user_id,
         studentName: att.student_name,
         studentEmail: att.student_email,
+        isGuest: false,
         scorePercentage: att.score_percentage,
         submittedAt: att.submitted_at,
         cells
       };
     }));
 
-    res.json({ success: true, data: { questions, matrix } });
+    // Also include Live Session participants in the Question Matrix
+    let liveMatrixRows = [];
+    try {
+      const liveParticipants = await dbAll(`
+        SELECT sp.id as participant_id, sp.session_id, sp.user_id, sp.display_name, sp.correct_count,
+               qs.total_questions, qs.created_at
+        FROM session_participants sp
+        JOIN quiz_sessions qs ON sp.session_id = qs.id
+        WHERE qs.quiz_id = ?
+        ORDER BY qs.created_at DESC, sp.score DESC
+        LIMIT 50
+      `, [quizId]);
+
+      liveMatrixRows = await Promise.all(liveParticipants.map(async (lp) => {
+        const sAnswers = await dbAll(
+          `SELECT id, question_id, user_answer, is_correct, earned_score FROM session_answers WHERE participant_id = ?`,
+          [lp.participant_id]
+        );
+        const ansMap = new Map(sAnswers.map(a => [a.question_id, a]));
+        const cells = questions.map(q => {
+          const a = ansMap.get(q.id);
+          const raw = a?.user_answer !== undefined && a?.user_answer !== null ? String(a.user_answer).trim() : '';
+          let status = 'SKIPPED';
+          if (raw) {
+            status = Number(a.is_correct) === 1 ? 'CORRECT' : 'INCORRECT';
+          }
+          return {
+            questionId: q.id,
+            answerId: a?.id || null,
+            status,
+            earnedScore: a?.earned_score ?? 0,
+            maxMarks: q.marks,
+            userAnswer: raw
+          };
+        });
+        const totalQ = Number(lp.total_questions) || questions.length || 1;
+        const pct = Math.min(100, Math.round(((Number(lp.correct_count) || 0) / totalQ) * 100));
+        const isGuest = String(lp.user_id || '').startsWith('guest-');
+        return {
+          attemptId: lp.participant_id,
+          studentId: lp.user_id,
+          studentName: isGuest ? `${lp.display_name} [GUEST]` : lp.display_name,
+          studentEmail: isGuest ? 'Guest Mode' : 'Live Session',
+          isGuest,
+          scorePercentage: pct,
+          submittedAt: lp.created_at,
+          cells
+        };
+      }));
+    } catch {}
+
+    res.json({ success: true, data: { questions, matrix: [...matrix, ...liveMatrixRows] } });
   } catch (err) {
     next(err);
   }
