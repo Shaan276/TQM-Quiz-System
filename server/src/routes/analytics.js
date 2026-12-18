@@ -567,8 +567,10 @@ router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER
     let liveAttempts = [];
     if (!sectionId) {
       try {
-        const liveWhere = [`qs.quiz_id IN (${qPlaceholders})`];
-        const liveParams = [...targetQuizIds];
+        const liveTargetIds = quizId ? [quizId] : quizIds;
+        const livePlaceholders = liveTargetIds.map(() => '?').join(',');
+        const liveWhere = [`qs.quiz_id IN (${livePlaceholders})`];
+        const liveParams = [...liveTargetIds];
         if (studentId) {
           liveWhere.push('sp.user_id = ?');
           liveParams.push(studentId);
