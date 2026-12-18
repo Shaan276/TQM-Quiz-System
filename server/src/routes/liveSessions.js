@@ -11,7 +11,8 @@ const router = express.Router();
 // -------------------------------------------------------------
 router.post('/', authenticateToken, requirePermission('live:host'), async (req, res, next) => {
   try {
-    const { quizId, shuffleQuestions, shuffleOptions, timeLimitOverride } = req.body;
+    const { quizId, options: bodyOptions, ...restBody } = req.body || {};
+    const mergedOptions = { ...(bodyOptions || {}), ...restBody };
 
     if (!quizId) {
       return res.status(400).json({
@@ -27,11 +28,7 @@ router.post('/', authenticateToken, requirePermission('live:host'), async (req, 
       }
     }
 
-    const sessionState = await liveSessionManager.createSession(quizId, req.user, {
-      shuffleQuestions,
-      shuffleOptions,
-      timeLimitOverride
-    });
+    const sessionState = await liveSessionManager.createSession(quizId, req.user, mergedOptions);
 
     res.status(201).json({
       success: true,

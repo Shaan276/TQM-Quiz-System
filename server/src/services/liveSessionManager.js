@@ -1210,7 +1210,7 @@ class LiveSessionManager {
     if (session.hostId !== hostUserId) throw new Error('Unauthorized');
 
     if (session.status !== 'QUESTION_ACTIVE') {
-      throw new Error('Can only pause an active question');
+      return { success: false, message: 'Can only pause an active question' };
     }
 
     if (session.timer) {

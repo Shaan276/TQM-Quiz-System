@@ -527,11 +527,12 @@ export default function LiveHostView({ sessionId, onBack }) {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {status === 'PAUSED' ? (
+              {status === 'PAUSED' && (
                 <button onClick={handleResumeSession} className="px-3 py-1.5 rounded-xl bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/40 text-xs font-bold flex items-center gap-1.5">
                   <Play size={13} /> Resume Exam
                 </button>
-              ) : (
+              )}
+              {status === 'QUESTION_ACTIVE' && (
                 <button onClick={handlePauseSession} className="px-3 py-1.5 rounded-xl bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30 text-xs font-bold flex items-center gap-1.5">
                   <Pause size={13} /> Pause Exam
                 </button>

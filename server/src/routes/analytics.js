@@ -1010,11 +1010,15 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
     `, params);
 
     const enriched = await Promise.all(students.map(async (st) => {
-      const mistakeRow = await dbGet(`
-        SELECT COUNT(*) as unresolved_count 
-        FROM mistake_notebook 
-        WHERE user_id = ? AND is_resolved = 0
-      `, [st.student_id]);
+      let unresolvedMistakes = 0;
+      try {
+        const mistakeRow = await dbGet(`
+          SELECT COUNT(*) as unresolved_count 
+          FROM mistake_notebook 
+          WHERE user_id = ? AND is_resolved = 0
+        `, [st.student_id]);
+        unresolvedMistakes = Number(mistakeRow?.unresolved_count) || 0;
+      } catch {}
 
       const totalCorrect = Number(st.total_correct) || 0;
       const totalQ = Number(st.total_questions) || 0;
@@ -1039,63 +1043,66 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
         accuracy,
         passRate,
         completionRate,
-        unresolvedMistakes: mistakeRow?.unresolved_count || 0,
+        unresolvedMistakes,
         lastAttemptDate: st.last_attempt_date
       };
     }));
 
     // Also include Live Session participants (including Guest accounts) tagged with isGuest
     if (!sectionId) {
-      const guestSearchClause = (search && search.trim())
-        ? 'AND sp.display_name LIKE ?'
-        : '';
-      const liveParams = [...targetQuizIds];
-      if (guestSearchClause) liveParams.push(`%${search.trim()}%`);
+      try {
+        const guestSearchClause = (search && search.trim())
+          ? 'AND sp.display_name LIKE ?'
+          : '';
+        const liveParams = [...targetQuizIds];
+        if (guestSearchClause) liveParams.push(`%${search.trim()}%`);
 
-      const liveRows = await dbAll(`
-        SELECT 
-          sp.user_id as student_id,
-          MAX(sp.display_name) as student_name,
-          COUNT(sp.id) as total_attempts,
-          AVG(CASE WHEN qs.total_questions > 0 THEN (sp.correct_count * 100.0 / qs.total_questions) ELSE 0 END) as avg_accuracy,
-          MAX(sp.score) as high_score,
-          AVG(sp.score) as avg_score,
-          SUM(sp.correct_count) as total_correct,
-          SUM(qs.total_questions) as total_questions,
-          MAX(qs.created_at) as last_attempt_date
-        FROM session_participants sp
-        JOIN quiz_sessions qs ON sp.session_id = qs.id
-        WHERE qs.quiz_id IN (${qPlaceholders}) ${guestSearchClause}
-        GROUP BY sp.user_id
-        ORDER BY last_attempt_date DESC
-        LIMIT 100
-      `, liveParams);
+        const liveRows = await dbAll(`
+          SELECT 
+            sp.user_id as student_id,
+            MAX(sp.display_name) as student_name,
+            COUNT(sp.id) as total_attempts,
+            MAX(sp.score) as high_score,
+            AVG(sp.score) as avg_score,
+            SUM(sp.correct_count) as total_correct,
+            SUM(qs.total_questions) as total_questions,
+            MAX(qs.created_at) as last_attempt_date
+          FROM session_participants sp
+          JOIN quiz_sessions qs ON sp.session_id = qs.id
+          WHERE qs.quiz_id IN (${qPlaceholders}) ${guestSearchClause}
+          GROUP BY sp.user_id
+          ORDER BY MAX(qs.created_at) DESC
+          LIMIT 100
+        `, liveParams);
 
-      const existingIds = new Set(enriched.map(s => s.id));
-      for (const lr of liveRows) {
-        if (existingIds.has(lr.student_id)) continue;
-        const isGuest = String(lr.student_id || '').startsWith('guest-');
-        const totalCorrect = Number(lr.total_correct) || 0;
-        const totalQ = Number(lr.total_questions) || 0;
-        const accuracy = totalQ > 0 ? Math.min(100, Math.round((totalCorrect / totalQ) * 100)) : 0;
-        enriched.push({
-          id: lr.student_id,
-          name: lr.student_name || 'Guest Participant',
-          email: isGuest ? 'Guest Session' : 'Live Participant',
-          isGuest,
-          rollNumber: isGuest ? 'GUEST' : 'LIVE',
-          sectionName: isGuest ? 'Guest Mode' : 'Live Session',
-          className: 'Live Quiz',
-          totalAttempts: Number(lr.total_attempts) || 1,
-          completedAttempts: Number(lr.total_attempts) || 1,
-          averageScore: lr.avg_score ? Math.round(lr.avg_score * 10) / 10 : 0,
-          highScore: lr.high_score ? Math.round(lr.high_score * 10) / 10 : 0,
-          accuracy,
-          passRate: accuracy >= 50 ? 100 : 0,
-          completionRate: 100,
-          unresolvedMistakes: 0,
-          lastAttemptDate: lr.last_attempt_date
-        });
+        const existingIds = new Set(enriched.map(s => s.id));
+        for (const lr of liveRows) {
+          if (existingIds.has(lr.student_id)) continue;
+          const isGuest = String(lr.student_id || '').startsWith('guest-');
+          const totalCorrect = Number(lr.total_correct) || 0;
+          const totalQ = Number(lr.total_questions) || 0;
+          const accuracy = totalQ > 0 ? Math.min(100, Math.round((totalCorrect / totalQ) * 100)) : 0;
+          enriched.push({
+            id: lr.student_id,
+            name: lr.student_name || 'Guest Participant',
+            email: isGuest ? 'Guest Session' : 'Live Participant',
+            isGuest,
+            rollNumber: isGuest ? 'GUEST' : 'LIVE',
+            sectionName: isGuest ? 'Guest Mode' : 'Live Session',
+            className: 'Live Quiz',
+            totalAttempts: Number(lr.total_attempts) || 1,
+            completedAttempts: Number(lr.total_attempts) || 1,
+            averageScore: lr.avg_score ? Math.round(lr.avg_score * 10) / 10 : 0,
+            highScore: lr.high_score ? Math.round(lr.high_score * 10) / 10 : 0,
+            accuracy,
+            passRate: accuracy >= 50 ? 100 : 0,
+            completionRate: 100,
+            unresolvedMistakes: 0,
+            lastAttemptDate: lr.last_attempt_date
+          });
+        }
+      } catch (liveErr) {
+        console.warn('[Analytics] Live participants student roster merge warning:', liveErr.message);
       }
     }
 
