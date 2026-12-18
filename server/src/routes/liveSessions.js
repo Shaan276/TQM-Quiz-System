@@ -555,12 +555,20 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
 
     const me = session.participants.get(req.user.id);
     const myRankObj = leaderboard.find(l => l.userId === req.user.id);
-    const answeredMap = session.currentAnswers instanceof Map ? session.currentAnswers : new Map();
-    const myAns = rawQ ? answeredMap.get(req.user.id) : null;
+    let answeredCount = 0;
+    let myAns = null;
+    if (rawQ) {
+      const dbAnswers = await dbAll(
+        `SELECT user_id, user_answer FROM session_answers WHERE session_id = ? AND question_id = ?`,
+        [session.id, rawQ.id]
+      );
+      answeredCount = dbAnswers.length;
+      myAns = dbAnswers.find(a => a.user_id === req.user.id) || null;
+    }
 
     let remainingSeconds = 0;
-    if (session.status === 'QUESTION_ACTIVE' && session.questionEndsAt) {
-      remainingSeconds = Math.max(0, Math.ceil((session.questionEndsAt - Date.now()) / 1000));
+    if (session.status === 'QUESTION_ACTIVE' && session.serverEndTime) {
+      remainingSeconds = Math.max(0, Math.ceil((session.serverEndTime - Date.now()) / 1000));
     } else if (rawQ) {
       remainingSeconds = rawQ.time_limit_sec || 60;
     }
@@ -578,13 +586,13 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
         totalQuestions: session.totalQuestions,
         currentQuestion: isHost ? rawQ : sanitizedQ,
         participants,
-        answeredCount: answeredMap.size,
+        answeredCount,
         remainingSeconds,
         leaderboard,
         userScore: me?.score || 0,
         userRank: myRankObj?.rank || 0,
         alreadyAnswered: Boolean(myAns),
-        userAnswer: myAns?.answer || ''
+        userAnswer: myAns?.user_answer || ''
       }
     });
   } catch (err) {

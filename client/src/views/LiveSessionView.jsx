@@ -306,10 +306,16 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
             if (pData.success && pData.data) {
               const d = pData.data;
               setStatus(d.status);
-              if (d.currentQuestion) setQuestion(d.currentQuestion);
+              if (d.currentQuestion) {
+                setQuestion({
+                  ...d.currentQuestion,
+                  questionIndex: d.currentQuestionIndex ?? 0,
+                  totalQuestions: d.totalQuestions ?? 0
+                });
+              }
               setRemainingSeconds(d.remainingSeconds || 0);
               setIsAnswerSubmitted(Boolean(d.alreadyAnswered));
-              if (d.userAnswer) setSelectedAnswer(d.userAnswer);
+              setSelectedAnswer(d.userAnswer || '');
               if (d.leaderboard) setLeaderboard(d.leaderboard);
               if (d.userScore !== undefined) setCurrentScore(d.userScore);
               if (d.userRank !== undefined) setMyRank(d.userRank);
@@ -399,7 +405,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
       return;
     }
 
-    const activeToken = localStorage.getItem('quiz_access_token') || accessToken;
+    const activeToken = accessToken || guestToken || localStorage.getItem('quiz_access_token');
     try {
       const res = await fetch(`/api/v1/live-sessions/${sessionMeta?.sessionId}/answer`, {
         method: 'POST',
@@ -411,12 +417,16 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
         })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setIsAnswerSubmitted(true);
       } else {
+        setIsAnswerSubmitted(false);
+        setSelectedAnswer('');
         setErrorMessage(data.error?.message || 'Answer could not be submitted');
       }
     } catch {
+      setIsAnswerSubmitted(false);
+      setSelectedAnswer('');
       setErrorMessage('Network error submitting answer');
     }
   };

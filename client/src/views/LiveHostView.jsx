@@ -215,7 +215,14 @@ export default function LiveHostView({ sessionId, onBack }) {
             if (p.currentQuestion) setCurrentQuestion(p.currentQuestion);
             if (p.leaderboard) setLeaderboard(p.leaderboard);
             if (p.status === 'COMPLETED' && !podiumData) {
-              setPodiumData({ leaderboard: p.leaderboard || [] });
+              const lb = p.leaderboard || [];
+              setPodiumData({
+                first: lb[0] || null,
+                second: lb[1] || null,
+                third: lb[2] || null,
+                totalParticipants: lb.length,
+                fullLeaderboard: lb
+              });
             }
           }
         } catch {}
