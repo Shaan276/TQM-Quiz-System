@@ -559,7 +559,10 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
     let myAns = null;
     if (rawQ) {
       const dbAnswers = await dbAll(
-        `SELECT user_id, user_answer FROM session_answers WHERE session_id = ? AND question_id = ?`,
+        `SELECT sp.user_id, sa.user_answer
+         FROM session_answers sa
+         JOIN session_participants sp ON sa.participant_id = sp.id
+         WHERE sa.session_id = ? AND sa.question_id = ?`,
         [session.id, rawQ.id]
       );
       answeredCount = dbAnswers.length;
