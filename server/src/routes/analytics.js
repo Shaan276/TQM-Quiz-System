@@ -29,7 +29,7 @@ async function resolveAdminOrgId(req) {
 /**
  * Helper: Fetch quizzes accessible to TEACHER, ORG_ADMIN (org-scoped), or SUPER_ADMIN (all).
  */
-async function getScopedQuizzesForActor(req, columns = 'q.id') {
+async function getScopedQuizzesForActor(req, columns = 'q.id, q.title') {
   const role = normalizeRole(req.user.role);
   if (role === 'SUPER_ADMIN') {
     return dbAll(`SELECT ${columns} FROM quizzes q WHERE q.status != 'ARCHIVED' ORDER BY q.title ASC`);
@@ -960,7 +960,7 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
     const isSuperOrOrgAdmin = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
     const { quizId, sectionId, search } = req.query;
 
-    const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id');
+    const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id, q.title');
 
     const quizIds = teacherQuizzes.map(q => q.id);
     if (quizIds.length === 0) {
