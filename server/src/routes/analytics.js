@@ -987,27 +987,31 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
       params.push(`%${search.trim()}%`, `%${search.trim()}%`, `%${search.trim()}%`);
     }
 
-    const students = await dbAll(`
-      SELECT 
-        u.id as student_id, u.name as student_name, u.email as student_email,
-        se.roll_number, s.name as section_name, c.name as class_name,
-        COUNT(qa.id) as total_attempts,
-        SUM(CASE WHEN qa.status = 'COMPLETED' THEN 1 ELSE 0 END) as completed_attempts,
-        AVG(CASE WHEN qa.status = 'COMPLETED' THEN qa.score_percentage ELSE NULL END) as avg_score,
-        MAX(CASE WHEN qa.status = 'COMPLETED' THEN qa.score_percentage ELSE NULL END) as high_score,
-        SUM(CASE WHEN qa.status = 'COMPLETED' AND qa.is_passed = 1 THEN 1 ELSE 0 END) as passed_attempts,
-        SUM(qa.correct_answers) as total_correct,
-        SUM(qa.total_questions) as total_questions,
-        MAX(qa.submitted_at) as last_attempt_date
-      FROM users u
-      JOIN quiz_attempts qa ON u.id = qa.user_id
-      LEFT JOIN student_enrollments se ON u.id = se.user_id AND se.status = 'ACTIVE'
-      LEFT JOIN sections s ON se.section_id = s.id
-      LEFT JOIN classes c ON s.class_id = c.id
-      WHERE qa.quiz_id IN (${qPlaceholders}) ${sectionClause} ${searchClause}
-      GROUP BY u.id, u.name, u.email, se.roll_number, s.name, c.name
-      ORDER BY avg_score ASC, total_attempts DESC
-    `, params);
+    let students = [];
+    try {
+      students = await dbAll(`
+        SELECT 
+          u.id as student_id, u.name as student_name, u.email as student_email,
+          MAX(se.roll_number) as roll_number, MAX(s.name) as section_name,
+          COUNT(qa.id) as total_attempts,
+          SUM(CASE WHEN qa.status = 'COMPLETED' THEN 1 ELSE 0 END) as completed_attempts,
+          AVG(CASE WHEN qa.status = 'COMPLETED' THEN qa.score_percentage ELSE NULL END) as avg_score,
+          MAX(CASE WHEN qa.status = 'COMPLETED' THEN qa.score_percentage ELSE NULL END) as high_score,
+          SUM(CASE WHEN qa.status = 'COMPLETED' AND qa.is_passed = 1 THEN 1 ELSE 0 END) as passed_attempts,
+          SUM(qa.correct_answers) as total_correct,
+          SUM(qa.total_questions) as total_questions,
+          MAX(qa.submitted_at) as last_attempt_date
+        FROM users u
+        JOIN quiz_attempts qa ON u.id = qa.user_id
+        LEFT JOIN student_enrollments se ON u.id = se.user_id AND se.status = 'ACTIVE'
+        LEFT JOIN sections s ON se.section_id = s.id
+        WHERE qa.quiz_id IN (${qPlaceholders}) ${sectionClause} ${searchClause}
+        GROUP BY u.id, u.name, u.email
+        ORDER BY AVG(CASE WHEN qa.status = 'COMPLETED' THEN qa.score_percentage ELSE NULL END) ASC, COUNT(qa.id) DESC
+      `, params);
+    } catch (studentsErr) {
+      console.warn('[Analytics] Registered students query warning:', studentsErr.message);
+    }
 
     const enriched = await Promise.all(students.map(async (st) => {
       let unresolvedMistakes = 0;
