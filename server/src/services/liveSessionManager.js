@@ -6,6 +6,37 @@ function generateUUID() {
   return crypto.randomUUID();
 }
 
+function seededShuffle(items, seedStr) {
+  const arr = [...items];
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  for (let i = arr.length - 1; i > 0; i--) {
+    h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
+    const j = Math.abs(h) % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function orderQuestionsForSession(questions, sessionId, settings) {
+  let ordered = [...(questions || [])];
+  if (settings?.shuffleQuestions) {
+    ordered = seededShuffle(ordered, `${sessionId}:q`);
+  }
+  if (settings?.shuffleOptions) {
+    ordered = ordered.map(q => {
+      if (Array.isArray(q.options)) {
+        return { ...q, options: seededShuffle(q.options, `${sessionId}:opt:${q.id}`) };
+      }
+      return q;
+    });
+  }
+  return ordered;
+}
+
 // In-Memory store for high-speed synchronization
 // sessionId -> SessionState
 const activeSessions = new Map();
@@ -352,18 +383,7 @@ class LiveSessionManager {
       showLeaderboardAfterEach: Boolean(options.showLeaderboardAfterEach ?? true)
     };
 
-    let sessionQuestions = [...questions];
-    if (sessionSettings.shuffleQuestions) {
-      sessionQuestions.sort(() => Math.random() - 0.5);
-    }
-    if (sessionSettings.shuffleOptions) {
-      sessionQuestions = sessionQuestions.map(q => {
-        if (Array.isArray(q.options)) {
-          return { ...q, options: [...q.options].sort(() => Math.random() - 0.5) };
-        }
-        return q;
-      });
-    }
+    let sessionQuestions = orderQuestionsForSession(questions, sessionId, sessionSettings);
 
     await dbRun(
       `INSERT INTO quiz_sessions (
@@ -449,9 +469,10 @@ class LiveSessionManager {
 
     let session = activeSessions.get(dbSession.id);
     if (!session) {
-      const { questions } = await getQuizVersionQuestions(dbSession.quiz_id, dbSession.quiz_version || 1);
+      const { questions: rawQuestions } = await getQuizVersionQuestions(dbSession.quiz_id, dbSession.quiz_version || 1);
       let parsedSettings = {};
       try { parsedSettings = JSON.parse(dbSession.settings || '{}'); } catch {}
+      const questions = orderQuestionsForSession(rawQuestions, dbSession.id, parsedSettings);
 
       session = {
         id: dbSession.id,

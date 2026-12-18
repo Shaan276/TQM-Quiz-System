@@ -348,6 +348,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                 setSelectedAnswer(d.userAnswer);
               }
               if (d.leaderboard) setLeaderboard(d.leaderboard);
+              if (d.questionResult) setAnswerResult(d.questionResult);
               if (d.userScore !== undefined) setCurrentScore(d.userScore);
               if (d.userRank !== undefined) setMyRank(d.userRank);
               if (d.status === 'COMPLETED') {

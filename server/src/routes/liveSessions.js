@@ -561,9 +561,10 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
     const myRankObj = leaderboard.find(l => l.userId === req.user.id);
     let answeredCount = 0;
     let myAns = null;
+    let questionResult = null;
     if (rawQ) {
       const dbAnswers = await dbAll(
-        `SELECT sp.user_id, sa.user_answer
+        `SELECT sp.user_id, sa.user_answer, sa.is_correct, sa.earned_score
          FROM session_answers sa
          JOIN session_participants sp ON sa.participant_id = sp.id
          WHERE sa.session_id = ? AND sa.question_id = ?`,
@@ -571,6 +572,30 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
       );
       answeredCount = dbAnswers.length;
       myAns = dbAnswers.find(a => a.user_id === req.user.id) || null;
+
+      if (session.status === 'QUESTION_ENDED') {
+        const distribution = {};
+        for (const a of dbAnswers) {
+          const key = a.user_answer || '(No Answer)';
+          distribution[key] = (distribution[key] || 0) + 1;
+        }
+        let correctAnswerDisplay = rawQ.correct_answer || '';
+        if (!correctAnswerDisplay && Array.isArray(rawQ.options)) {
+          const correctOpts = rawQ.options.filter(o => o.is_correct === 1 || o.is_correct === true);
+          if (correctOpts.length > 0) {
+            correctAnswerDisplay = correctOpts.map(o => o.option_text).join(', ');
+          }
+        }
+        questionResult = {
+          questionIndex: qIdx,
+          correctAnswer: correctAnswerDisplay,
+          explanation: rawQ.explanation || '',
+          distribution,
+          totalAnswered: dbAnswers.length,
+          isCorrect: myAns ? Boolean(myAns.is_correct) : false,
+          earnedScore: myAns ? (myAns.earned_score || 0) : 0
+        };
+      }
     }
 
     let remainingSeconds = 0;
@@ -599,7 +624,8 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
         userScore: me?.score || 0,
         userRank: myRankObj?.rank || 0,
         alreadyAnswered: Boolean(myAns),
-        userAnswer: myAns?.user_answer || ''
+        userAnswer: myAns?.user_answer || '',
+        questionResult
       }
     });
   } catch (err) {

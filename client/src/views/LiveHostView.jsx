@@ -214,6 +214,7 @@ export default function LiveHostView({ sessionId, onBack }) {
             setRemainingSeconds(p.remainingSeconds || 0);
             if (p.currentQuestion) setCurrentQuestion(p.currentQuestion);
             if (p.leaderboard) setLeaderboard(p.leaderboard);
+            if (p.questionResult) setQuestionEndedData(p.questionResult);
             if (p.status === 'COMPLETED' && !podiumData) {
               const lb = p.leaderboard || [];
               setPodiumData({
