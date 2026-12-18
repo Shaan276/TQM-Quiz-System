@@ -229,23 +229,31 @@ router.post('/', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMI
       return res.status(400).json({ success: false, error: { message: 'Quiz must be published before creating an assignment' } });
     }
 
-    // 2. Validate teacher teaching scope (unless Org Admin)
-    if (!isOrgAdmin && targetSections.length > 0) {
-      const authorizedSections = await dbAll(`
-        SELECT section_id FROM teacher_assignments 
-        WHERE teacher_id = ? AND is_active = 1
+    // 2. Subject-only authorization: any teacher can assign to any student/programme/section
+    // within their college, but only for quizzes matching their assigned subject(s)
+    if (!isOrgAdmin) {
+      const teacherSubjects = await dbAll(`
+        SELECT DISTINCT LOWER(TRIM(subject_name)) AS subject_name
+        FROM teacher_assignments
+        WHERE teacher_id = ? AND is_active = 1 AND subject_name IS NOT NULL AND TRIM(subject_name) != ''
       `, [teacherId]);
-      const authSecIds = new Set(authorizedSections.map(a => a.section_id));
 
-      const unauthorized = targetSections.filter(sid => !authSecIds.has(sid));
-      if (unauthorized.length > 0) {
-        return res.status(403).json({
-          success: false,
-          error: {
-            code: 'ERR_FORBIDDEN_SECTION',
-            message: `You are not authorized to assign assessments to section(s): ${unauthorized.join(', ')}`
-          }
-        });
+      if (teacherSubjects.length > 0) {
+        const quizSubj = String(quiz.category || '').trim().toLowerCase();
+        const allowed = teacherSubjects.some(ts =>
+          quizSubj === ts.subject_name ||
+          quizSubj.includes(ts.subject_name) ||
+          ts.subject_name.includes(quizSubj)
+        );
+        if (!allowed) {
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: 'ERR_FORBIDDEN_SUBJECT',
+              message: `You can only assign quizzes of your assigned subject(s). Quiz subject "${quiz.category || 'General'}" is outside your teaching subject scope.`
+            }
+          });
+        }
       }
     }
 

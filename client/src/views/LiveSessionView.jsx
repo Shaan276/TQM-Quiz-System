@@ -1008,6 +1008,34 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
         </div>
       )}
 
+      {/* Live Student Leaderboard (Visible during exam when permitted by leaderboardMode) */}
+      {joined && ['QUESTION_ACTIVE', 'QUESTION_ENDED', 'PAUSED'].includes(status) && sessionSettings?.leaderboardMode !== 'DISABLED' && leaderboard.length > 0 && (
+        <div className="dashboard-card p-4 space-y-3 border border-[#1F304E] bg-[#0B111D]">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#FBBF24] flex items-center gap-2">
+              <Trophy size={14} /> Live Standings {myRank > 0 ? `(Your Rank: #${myRank})` : ''}
+            </h4>
+            <span className="text-[10px] text-[#94A3B8]">{leaderboard.length} Participants</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {leaderboard.slice(0, 6).map((item, idx) => (
+              <div
+                key={item.userId || idx}
+                className={`px-3 py-2 rounded-xl border flex items-center justify-between text-xs ${
+                  item.rank === myRank ? 'bg-[#10B981]/15 border-[#10B981]/40 text-white' : 'bg-[#121D32] border-[#1F304E] text-[#CBD5E1]'
+                }`}
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <span className="font-mono font-bold text-[#FBBF24]">#{item.rank}</span>
+                  <span className="truncate font-semibold">{item.displayName}</span>
+                </span>
+                <span className="font-mono font-bold text-[#34D399] shrink-0">{item.score} pts</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ------------------------------------------------------------- */}
       {/* 5. QUESTION ENDED (Solution & Points Feedback) */}
       {/* ------------------------------------------------------------- */}

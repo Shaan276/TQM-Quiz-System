@@ -54,11 +54,16 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
   const [qDifficulty, setQDifficulty] = useState('');
   const [qType, setQType] = useState('');
   const [expandedQuestionId, setExpandedQuestionId] = useState(null);
+  const [expandedOptionKey, setExpandedOptionKey] = useState(null);
 
   // Students roster state
   const [studentsData, setStudentsData] = useState([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [studentSearch, setStudentSearch] = useState('');
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [studentAttempts, setStudentAttempts] = useState([]);
+  const [loadingStudentAttempts, setLoadingStudentAttempts] = useState(false);
+  const [expandedAttemptId, setExpandedAttemptId] = useState(null);
 
   // Section comparison state
   const [sectionsData, setSectionsData] = useState([]);
@@ -205,6 +210,34 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
       setLoadingStudents(false);
     }
   }, [accessToken, selectedQuizId, selectedSectionId, studentSearch]);
+
+  const handleSelectStudent = async (st) => {
+    if (selectedStudent?.id === st.id) {
+      setSelectedStudent(null);
+      setStudentAttempts([]);
+      setExpandedAttemptId(null);
+      return;
+    }
+    setSelectedStudent(st);
+    setStudentAttempts([]);
+    setExpandedAttemptId(null);
+    setLoadingStudentAttempts(true);
+    try {
+      const res = await fetch(`/api/v1/analytics/teacher/insights/students/${encodeURIComponent(st.id)}/attempts`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` }
+      });
+      const json = await res.json();
+      if (json.success) {
+        const list = json.data.attempts || [];
+        setStudentAttempts(list);
+        if (list.length > 0) setExpandedAttemptId(list[0].attemptId);
+      }
+    } catch (e) {
+      console.error('Failed to load student attempts:', e);
+    } finally {
+      setLoadingStudentAttempts(false);
+    }
+  };
 
   // 4. Fetch Sections Data
   const fetchSections = useCallback(async (groupOverride) => {
@@ -838,37 +871,76 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
                     {Array.isArray(q.optionDistribution) && q.optionDistribution.length > 0 && (
                       <div className="space-y-2 pt-2">
                         <p className="text-[10px] uppercase font-bold text-[#64748B] tracking-wider">
-                          Option Choice Selection Distribution:
+                          Option Choice Selection Distribution (Click an option to see who chose it):
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          {q.optionDistribution.map((opt) => (
-                            <div
-                              key={opt.id}
-                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all ${
-                                opt.is_correct
-                                  ? 'bg-[#10B981]/15 border-[#10B981]/50 text-white'
-                                  : 'bg-[#121D32] border-[#1F304E] text-[#94A3B8]'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 overflow-hidden">
-                                <span className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${
-                                  opt.is_correct ? 'bg-[#10B981] text-[#042F2E]' : 'bg-[#1F304E] text-[#CBD5E1]'
-                                }`}>
-                                  {opt.option_key}
-                                </span>
-                                <span className={`truncate text-xs ${opt.is_correct ? 'font-bold text-[#34D399]' : ''}`}>
-                                  {opt.option_text}
-                                </span>
-                              </div>
+                          {q.optionDistribution.map((opt) => {
+                            const optKey = `${q.id}:${opt.id}`;
+                            const isOptOpen = expandedOptionKey === optKey;
+                            const optStudents = Array.isArray(opt.students) ? opt.students : [];
+                            return (
+                              <div key={opt.id} className="space-y-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedOptionKey(isOptOpen ? null : optKey)}
+                                  className={`w-full p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all text-left cursor-pointer hover:border-[#38BDF8] ${
+                                    opt.is_correct
+                                      ? 'bg-[#10B981]/15 border-[#10B981]/50 text-white'
+                                      : 'bg-[#121D32] border-[#1F304E] text-[#94A3B8]'
+                                  } ${isOptOpen ? 'ring-2 ring-[#38BDF8]/40' : ''}`}
+                                >
+                                  <div className="flex items-center gap-2 overflow-hidden">
+                                    <span className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold shrink-0 ${
+                                      opt.is_correct ? 'bg-[#10B981] text-[#042F2E]' : 'bg-[#1F304E] text-[#CBD5E1]'
+                                    }`}>
+                                      {opt.option_key}
+                                    </span>
+                                    <span className={`truncate text-xs ${opt.is_correct ? 'font-bold text-[#34D399]' : ''}`}>
+                                      {opt.option_text}
+                                    </span>
+                                  </div>
 
-                              <div className="text-right shrink-0 font-mono text-[11px]">
-                                <span className={opt.is_correct ? 'text-[#34D399] font-bold' : 'text-white'}>
-                                  {opt.count}
-                                </span>
-                                <span className="text-[#64748B] text-[10px] ml-1">({opt.percentage}%)</span>
+                                  <div className="text-right shrink-0 font-mono text-[11px] flex items-center gap-1.5">
+                                    <span className={opt.is_correct ? 'text-[#34D399] font-bold' : 'text-white'}>
+                                      {opt.count}
+                                    </span>
+                                    <span className="text-[#64748B] text-[10px]">({opt.percentage}%)</span>
+                                    {isOptOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                  </div>
+                                </button>
+
+                                {isOptOpen && (
+                                  <div className="p-2.5 rounded-xl bg-[#0B111D] border border-[#1F304E] text-[11px] space-y-1.5 animate-fadeIn">
+                                    <div className="text-[10px] font-bold uppercase text-[#94A3B8]">
+                                      Students who selected Option {opt.option_key} ({optStudents.length}):
+                                    </div>
+                                    {optStudents.length === 0 ? (
+                                      <p className="text-[#64748B]">No students selected this option.</p>
+                                    ) : (
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {optStudents.map((stu, idx) => (
+                                          <span
+                                            key={`${stu.studentId}-${idx}`}
+                                            className="px-2 py-0.5 rounded-lg bg-[#121D32] border border-[#1F304E] text-white inline-flex items-center gap-1.5"
+                                          >
+                                            <span>{stu.studentName}</span>
+                                            {stu.isGuest && (
+                                              <span className="text-[9px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-1 rounded">
+                                                GUEST
+                                              </span>
+                                            )}
+                                            <span className="text-[9px] text-[#64748B]">
+                                              ({stu.source === 'LIVE' ? 'Live' : 'Exam'})
+                                            </span>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -962,7 +1034,11 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
                   </thead>
                   <tbody className="divide-y divide-[#1B2A44] font-medium">
                     {studentsData.map((st) => (
-                      <tr key={st.id} className="hover:bg-[#121D32] transition-colors">
+                      <tr
+                        key={st.id}
+                        onClick={() => handleSelectStudent(st)}
+                        className={`hover:bg-[#121D32] transition-colors cursor-pointer ${selectedStudent?.id === st.id ? 'bg-[#121D32] ring-1 ring-inset ring-[#38BDF8]/40' : ''}`}
+                      >
                         <td className="py-3 px-4">
                           <p className="font-bold text-white flex items-center gap-2">
                             <span>{st.name}</span>
@@ -1020,6 +1096,94 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {/* Student Quiz & Answer Sheet Drilldown */}
+          {selectedStudent && (
+            <div className="dashboard-card p-5 space-y-4 border border-[#38BDF8]/40 bg-[#0B111D] animate-fadeIn">
+              <div className="flex items-center justify-between gap-3 border-b border-[#1B2A44] pb-3">
+                <div>
+                  <h4 className="text-sm font-black text-white flex items-center gap-2">
+                    <span>{selectedStudent.name}</span>
+                    {selectedStudent.isGuest && (
+                      <span className="text-[10px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-1.5 py-0.5 rounded">GUEST</span>
+                    )}
+                    <span className="text-xs font-normal text-[#94A3B8]">&mdash; Quiz History &amp; Marked Answers</span>
+                  </h4>
+                  <p className="text-[11px] text-[#64748B]">Click any quiz below to inspect the exact answers marked for each question.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStudent(null)}
+                  className="text-xs text-[#94A3B8] hover:text-white px-2.5 py-1 rounded-lg bg-[#121D32] border border-[#1F304E]"
+                >
+                  Close
+                </button>
+              </div>
+
+              {loadingStudentAttempts ? (
+                <p className="text-xs text-[#94A3B8]">Loading quiz attempts &amp; marked answers...</p>
+              ) : studentAttempts.length === 0 ? (
+                <p className="text-xs text-[#64748B]">No quiz attempts found for this student.</p>
+              ) : (
+                <div className="space-y-3">
+                  {studentAttempts.map((att) => {
+                    const isAttOpen = expandedAttemptId === att.attemptId;
+                    return (
+                      <div key={att.attemptId} className="rounded-xl border border-[#1F304E] bg-[#101A2E] overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedAttemptId(isAttOpen ? null : att.attemptId)}
+                          className="w-full p-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[#14223B] transition-colors"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="text-xs font-bold text-white flex items-center gap-2">
+                              <span>{att.quizTitle}</span>
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${att.source === 'LIVE' ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#38BDF8]/20 text-[#38BDF8]'}`}>
+                                {att.source === 'LIVE' ? `LIVE${att.joinCode ? ` #${att.joinCode}` : ''}` : 'SELF-PACED'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#94A3B8]">
+                              {att.submittedAt ? new Date(att.submittedAt).toLocaleString() : 'N/A'} &bull; {att.correctCount}/{att.totalQuestions} Correct
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3 font-mono text-xs">
+                            <span className="font-black text-[#34D399]">{att.scorePercentage}%</span>
+                            {att.livePoints !== undefined && (
+                              <span className="text-[11px] text-[#38BDF8]">({att.livePoints} pts)</span>
+                            )}
+                            {isAttOpen ? <ChevronUp size={14} className="text-[#94A3B8]" /> : <ChevronDown size={14} className="text-[#94A3B8]" />}
+                          </div>
+                        </button>
+
+                        {isAttOpen && (
+                          <div className="p-3.5 border-t border-[#1F304E] bg-[#0B111D] space-y-2">
+                            {(att.answers || []).map((ans, qIdx) => (
+                              <div key={ans.questionId} className="p-2.5 rounded-lg bg-[#121D32] border border-[#1F304E] text-xs space-y-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="font-semibold text-white">Q{qIdx + 1}. {ans.questionText}</span>
+                                  <span className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    ans.isCorrect === true ? 'bg-[#10B981]/20 text-[#34D399]' :
+                                    ans.isCorrect === false ? 'bg-[#F43F5E]/20 text-[#FB7185]' :
+                                    'bg-[#1E293B] text-[#94A3B8]'
+                                  }`}>
+                                    {ans.isCorrect === true ? '✓ Correct' : ans.isCorrect === false ? '✗ Incorrect' : 'Skipped / No Log'}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+                                  <span className="text-[#CBD5E1]">Marked: <strong className="text-white">{ans.userAnswer}</strong></span>
+                                  <span className="text-[#94A3B8]">Correct: <strong className="text-[#34D399]">{ans.correctAnswer}</strong></span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -1177,7 +1341,7 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
                             cell.status === 'PENDING_REVIEW' ? 'bg-[#F59E0B]/20 text-[#FBBF24]' :
                             'bg-[#1E293B] text-[#64748B]'
                           }`}>
-                            {cell.status === 'CORRECT' ? '✓' : cell.status === 'INCORRECT' ? '✗' : cell.status === 'PENDING_REVIEW' ? '…' : '—'}
+                            {cell.status === 'CORRECT' ? '✓' : cell.status === 'INCORRECT' ? '✗' : cell.status === 'PENDING_REVIEW' ? '…' : cell.status === 'NO_LOG' ? '•' : '—'}
                           </span>
                         </td>
                       ))}

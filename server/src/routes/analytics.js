@@ -815,9 +815,11 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       `, [q.id]);
 
       const attemptAnswers = await dbAll(`
-        SELECT aa.user_answer, aa.is_correct, aa.earned_score, aa.evaluation_status, aa.time_spent_sec, qa.score_percentage
+        SELECT aa.user_answer, aa.is_correct, aa.earned_score, aa.evaluation_status, aa.time_spent_sec, qa.score_percentage,
+               qa.user_id as student_id, u.name as student_name
         FROM attempt_answers aa
         JOIN quiz_attempts qa ON aa.attempt_id = qa.id
+        JOIN users u ON qa.user_id = u.id
         WHERE aa.question_id = ? AND qa.status = 'COMPLETED'
       `, [q.id]);
 
@@ -826,7 +828,8 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
         liveSessionAnswers = await dbAll(`
           SELECT sa.user_answer, sa.is_correct, sa.earned_score,
                  ROUND(sa.time_taken_ms / 1000.0) as time_spent_sec,
-                 CASE WHEN qs.total_questions > 0 THEN (sp.correct_count * 100.0 / qs.total_questions) ELSE 0 END as score_percentage
+                 CASE WHEN qs.total_questions > 0 THEN (sp.correct_count * 100.0 / qs.total_questions) ELSE 0 END as score_percentage,
+                 sp.user_id as student_id, sp.display_name as student_name
           FROM session_answers sa
           JOIN quiz_sessions qs ON sa.session_id = qs.id
           JOIN session_participants sp ON sa.participant_id = sp.id
@@ -835,10 +838,11 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       } catch {}
 
       const allQuestionAnswers = [
-        ...attemptAnswers,
+        ...attemptAnswers.map(aa => ({ ...aa, source: 'SELF_PACED' })),
         ...liveSessionAnswers.map(la => ({
           ...la,
-          evaluation_status: 'AUTO_GRADED'
+          evaluation_status: 'AUTO_GRADED',
+          source: 'LIVE'
         }))
       ];
 
@@ -866,7 +870,11 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       let timedCount = 0;
 
       const optionCounts = {};
-      options.forEach(o => { optionCounts[o.id] = 0; });
+      const optionSelectors = {};
+      options.forEach(o => {
+        optionCounts[o.id] = 0;
+        optionSelectors[o.id] = [];
+      });
 
       const gradedSamples = [];
 
@@ -899,10 +907,18 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
             selectedIds = [rawAns];
           }
 
+          const selectorObj = {
+            studentId: ans.student_id,
+            studentName: ans.student_name || 'Student',
+            isGuest: String(ans.student_id || '').startsWith('guest-'),
+            source: ans.source || 'SELF_PACED'
+          };
+
           selectedIds.forEach(val => {
             const valStr = String(val).trim();
             if (optionCounts[valStr] !== undefined) {
               optionCounts[valStr]++;
+              optionSelectors[valStr].push(selectorObj);
             } else {
               const matchedOpt = options.find(o =>
                 String(o.option_key || '').toLowerCase() === valStr.toLowerCase() ||
@@ -910,6 +926,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
               );
               if (matchedOpt) {
                 optionCounts[matchedOpt.id]++;
+                optionSelectors[matchedOpt.id].push(selectorObj);
               }
             }
           });
@@ -958,7 +975,8 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
         option_text: o.option_text,
         is_correct: o.is_correct === 1,
         count: optionCounts[o.id] || 0,
-        percentage: attemptedCount > 0 ? Math.round(((optionCounts[o.id] || 0) / attemptedCount) * 100) : 0
+        percentage: attemptedCount > 0 ? Math.round(((optionCounts[o.id] || 0) / attemptedCount) * 100) : 0,
+        students: optionSelectors[o.id] || []
       }));
 
       let mostCommonDistractor = null;
@@ -1224,6 +1242,147 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
 });
 
 // -------------------------------------------------------------
+// 6b. GET /api/v1/analytics/teacher/insights/students/:studentId/attempts
+// Returns quizzes a student appeared for + per-question marked answers
+// -------------------------------------------------------------
+router.get('/teacher/insights/students/:studentId/attempts', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+  try {
+    const rawStudentId = decodeURIComponent(req.params.studentId || '');
+    const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id, q.title');
+    const quizIds = teacherQuizzes.map(q => q.id);
+    if (quizIds.length === 0) {
+      return res.json({ success: true, data: { attempts: [] } });
+    }
+    const qPlaceholders = quizIds.map(() => '?').join(',');
+    const results = [];
+
+    // 1. Self-paced / assignment attempts
+    if (!rawStudentId.startsWith('guest-name:')) {
+      const selfAttempts = await dbAll(`
+        SELECT qa.id, qa.quiz_id, qa.score_percentage, qa.correct_answers, qa.total_questions,
+               qa.submitted_at, qa.status, q.title as quiz_title
+        FROM quiz_attempts qa
+        JOIN quizzes q ON qa.quiz_id = q.id
+        WHERE qa.user_id = ? AND qa.quiz_id IN (${qPlaceholders}) AND qa.status = 'COMPLETED'
+        ORDER BY qa.submitted_at DESC
+      `, [rawStudentId, ...quizIds]);
+
+      for (const att of selfAttempts) {
+        const qs = await dbAll(
+          `SELECT id, question_text, question_type, marks, sort_order FROM questions WHERE quiz_id = ? ORDER BY sort_order ASC`,
+          [att.quiz_id]
+        );
+        const ansRows = await dbAll(
+          `SELECT question_id, user_answer, is_correct, earned_score, evaluation_status FROM attempt_answers WHERE attempt_id = ?`,
+          [att.id]
+        );
+        const ansMap = new Map(ansRows.map(a => [a.question_id, a]));
+        const detailedAnswers = await Promise.all(qs.map(async (q) => {
+          const a = ansMap.get(q.id);
+          const opts = await dbAll(`SELECT id, option_key, option_text, is_correct FROM question_options WHERE question_id = ? ORDER BY sort_order ASC`, [q.id]);
+          const qObj = { ...q, options: opts };
+          let displayUserAns = a?.user_answer || '';
+          if (displayUserAns && opts.length > 0) {
+            const m = opts.find(o => o.id === displayUserAns || o.option_key === displayUserAns);
+            if (m) displayUserAns = `${m.option_key ? m.option_key + '. ' : ''}${m.option_text}`;
+          }
+          return {
+            questionId: q.id,
+            questionText: q.question_text,
+            questionType: q.question_type,
+            userAnswer: ansRows.length === 0 ? '(Summary record — no per-question log)' : (displayUserAns || '(Skipped)'),
+            correctAnswer: formatCorrectAnswer(qObj),
+            isCorrect: a ? Number(a.is_correct) === 1 : null,
+            earnedScore: a?.earned_score ?? 0,
+            maxMarks: q.marks
+          };
+        }));
+
+        results.push({
+          attemptId: att.id,
+          quizId: att.quiz_id,
+          quizTitle: att.quiz_title,
+          source: 'SELF_PACED',
+          scorePercentage: Math.round(Number(att.score_percentage) || 0),
+          correctCount: Number(att.correct_answers) || 0,
+          totalQuestions: Number(att.total_questions) || qs.length,
+          submittedAt: att.submitted_at,
+          answers: detailedAnswers
+        });
+      }
+    }
+
+    // 2. Live session participations (supports both user_id and grouped guest-name:<lower>)
+    try {
+      const isGroupedGuest = rawStudentId.startsWith('guest-name:');
+      const guestLower = isGroupedGuest ? rawStudentId.replace('guest-name:', '') : '';
+      const partClause = isGroupedGuest
+        ? `sp.user_id LIKE 'guest-%' AND LOWER(sp.display_name) = ?`
+        : `sp.user_id = ?`;
+      const partParam = isGroupedGuest ? guestLower : rawStudentId;
+
+      const liveParts = await dbAll(`
+        SELECT sp.id as participant_id, sp.session_id, sp.score, sp.correct_count,
+               qs.quiz_id, qs.join_code, qs.total_questions, qs.created_at, q.title as quiz_title
+        FROM session_participants sp
+        JOIN quiz_sessions qs ON sp.session_id = qs.id
+        JOIN quizzes q ON qs.quiz_id = q.id
+        WHERE ${partClause} AND qs.quiz_id IN (${qPlaceholders})
+        ORDER BY qs.created_at DESC
+      `, [partParam, ...quizIds]);
+
+      for (const lp of liveParts) {
+        const qs = await dbAll(
+          `SELECT id, question_text, question_type, marks, sort_order FROM questions WHERE quiz_id = ? ORDER BY sort_order ASC`,
+          [lp.quiz_id]
+        );
+        const sAns = await dbAll(
+          `SELECT question_id, user_answer, is_correct, earned_score FROM session_answers WHERE participant_id = ?`,
+          [lp.participant_id]
+        );
+        const ansMap = new Map(sAns.map(a => [a.question_id, a]));
+        const detailedAnswers = await Promise.all(qs.map(async (q) => {
+          const a = ansMap.get(q.id);
+          const opts = await dbAll(`SELECT id, option_key, option_text, is_correct FROM question_options WHERE question_id = ? ORDER BY sort_order ASC`, [q.id]);
+          const qObj = { ...q, options: opts };
+          return {
+            questionId: q.id,
+            questionText: q.question_text,
+            questionType: q.question_type,
+            userAnswer: a?.user_answer || '(Skipped)',
+            correctAnswer: formatCorrectAnswer(qObj),
+            isCorrect: a ? Number(a.is_correct) === 1 : null,
+            earnedScore: a?.earned_score ?? 0,
+            maxMarks: q.marks
+          };
+        }));
+        const totalQ = Number(lp.total_questions) || qs.length || 1;
+        const pct = Math.min(100, Math.round(((Number(lp.correct_count) || 0) / totalQ) * 100));
+        results.push({
+          attemptId: lp.participant_id,
+          quizId: lp.quiz_id,
+          quizTitle: lp.quiz_title,
+          source: 'LIVE',
+          joinCode: lp.join_code,
+          scorePercentage: pct,
+          livePoints: Math.round(Number(lp.score) || 0),
+          correctCount: Number(lp.correct_count) || 0,
+          totalQuestions: totalQ,
+          submittedAt: lp.created_at,
+          answers: detailedAnswers
+        });
+      }
+    } catch (e) {
+      console.warn('[Analytics] Student attempts live lookup warning:', e.message);
+    }
+
+    res.json({ success: true, data: { attempts: results } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
 // 7. GET /api/v1/analytics/teacher/insights/matrix - Student x Question Matrix
 // -------------------------------------------------------------
 router.get('/teacher/insights/matrix', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
@@ -1261,6 +1420,16 @@ router.get('/teacher/insights/matrix', authenticateToken, requireRole('TEACHER',
       const ansMap = new Map(answers.map(a => [a.question_id, a]));
 
       const cells = questions.map(q => {
+        if (answers.length === 0) {
+          return {
+            questionId: q.id,
+            answerId: null,
+            status: 'NO_LOG',
+            earnedScore: 0,
+            maxMarks: q.marks,
+            userAnswer: 'Seeded summary (no per-question log)'
+          };
+        }
         const a = ansMap.get(q.id);
         const raw = a?.user_answer !== undefined && a?.user_answer !== null ? String(a.user_answer).trim() : '';
         let status = 'SKIPPED';
