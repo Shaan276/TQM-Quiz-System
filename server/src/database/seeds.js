@@ -804,6 +804,74 @@ async function seedDemoAccounts(customDb = null) {
         ]
       },
       {
+        id: 'quiz-mass-amru-2',
+        title: 'Data Structures & Algorithms (B.Tech CSE Sem 3)',
+        subject: 'Data Structures & Algorithms',
+        orgId: 'org-amrapali-haldwani',
+        creatorId: 'usr-amrapali-teacher',
+        secId: 'sec-amrapali-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'What is the worst-case time complexity of binary search on a sorted array of size n?', opts: ['O(log n)', 'O(n)', 'O(n log n)', 'O(1)'], ans: 'O(log n)', exp: 'Binary search halves the search space at each step.' },
+          { type: 'MCQ_SINGLE', text: 'Which data structure follows the FIFO (First-In, First-Out) principle?', opts: ['Queue', 'Stack', 'Binary Tree', 'Hash Table'], ans: 'Queue', exp: 'A queue processes elements in the order they arrive.' },
+          { type: 'TRUE_FALSE', text: 'A stack can be used to evaluate postfix (Reverse Polish) expressions.', opts: ['True', 'False'], ans: 'True', exp: 'Postfix evaluation pushes operands onto a stack and pops them when encountering operators.' },
+          { type: 'MCQ_SINGLE', text: 'Which traversal of a Binary Search Tree yields elements in sorted ascending order?', opts: ['Inorder', 'Preorder', 'Postorder', 'Level-order'], ans: 'Inorder', exp: 'Inorder traversal (Left, Root, Right) visits BST keys in non-decreasing order.' },
+          { type: 'MCQ_SINGLE', text: 'Which algorithm finds the shortest path from a single source in a graph with non-negative edge weights?', opts: ['Dijkstra’s Algorithm', 'Kruskal’s Algorithm', 'Prim’s Algorithm', 'Floyd-Warshall'], ans: 'Dijkstra’s Algorithm', exp: 'Dijkstra’s greedy algorithm computes single-source shortest paths for non-negative weights.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-3',
+        title: 'Database Management Systems & SQL (B.Tech CSE Sem 4)',
+        subject: 'Database Management Systems',
+        orgId: 'org-amrapali-haldwani',
+        creatorId: 'usr-amrapali-teacher',
+        secId: 'sec-amrapali-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'In ACID properties of database transactions, what does the letter I stand for?', opts: ['Isolation', 'Integrity', 'Indexing', 'Inheritance'], ans: 'Isolation', exp: 'ACID stands for Atomicity, Consistency, Isolation, Durability.' },
+          { type: 'MCQ_SINGLE', text: 'Which normal form eliminates transitive functional dependencies?', opts: ['3NF (Third Normal Form)', '1NF', '2NF', 'UNF'], ans: '3NF (Third Normal Form)', exp: '3NF requires 2NF and no transitive dependency of non-prime attributes on a candidate key.' },
+          { type: 'TRUE_FALSE', text: 'A PRIMARY KEY column in SQL can contain NULL values.', opts: ['True', 'False'], ans: 'False', exp: 'Primary keys enforce both uniqueness and NOT NULL.' },
+          { type: 'MCQ_SINGLE', text: 'Which SQL clause is used to filter grouped rows after GROUP BY?', opts: ['HAVING', 'WHERE', 'ORDER BY', 'DISTINCT'], ans: 'HAVING', exp: 'WHERE filters individual rows before grouping; HAVING filters groups.' },
+          { type: 'MCQ_SINGLE', text: 'Which SQL JOIN returns all rows from the left table and matched rows from the right table?', opts: ['LEFT JOIN', 'INNER JOIN', 'CROSS JOIN', 'RIGHT JOIN'], ans: 'LEFT JOIN', exp: 'LEFT OUTER JOIN preserves all rows from the left table.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-4',
+        title: 'Operating Systems & Computer Networks (B.Tech CSE Sem 5)',
+        subject: 'Operating Systems & Networks',
+        orgId: 'org-amrapali-haldwani',
+        creatorId: 'usr-amrapali-teacher',
+        secId: 'sec-amrapali-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which CPU scheduling algorithm allocates the CPU to the process with the smallest next CPU burst?', opts: ['Shortest Job First (SJF)', 'First-Come, First-Served', 'Round Robin', 'Priority Aging'], ans: 'Shortest Job First (SJF)', exp: 'SJF minimizes average waiting time by running the shortest burst first.' },
+          { type: 'MCQ_SINGLE', text: 'Which layer of the OSI model is responsible for end-to-end reliability and flow control (e.g., TCP)?', opts: ['Transport Layer', 'Network Layer', 'Data Link Layer', 'Session Layer'], ans: 'Transport Layer', exp: 'Layer 4 (Transport) provides TCP/UDP end-to-end delivery.' },
+          { type: 'TRUE_FALSE', text: 'Thrashing occurs when a system spends more time paging than executing instructions.', opts: ['True', 'False'], ans: 'True', exp: 'Excessive page faults degrade CPU utilization.' },
+          { type: 'MCQ_SINGLE', text: 'What is the default port number for HTTPS traffic?', opts: ['443', '80', '22', '53'], ans: '443', exp: 'HTTPS uses TCP port 443.' },
+          { type: 'MCQ_SINGLE', text: 'Which condition is NOT one of Coffman’s four necessary conditions for deadlock?', opts: ['Preemption', 'Mutual Exclusion', 'Hold and Wait', 'Circular Wait'], ans: 'Preemption', exp: 'Deadlock requires No Preemption (alongside Mutual Exclusion, Hold and Wait, and Circular Wait).' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-5',
+        title: 'Total Quality Management & Six Sigma (B.Tech / MBA)',
+        subject: 'Total Quality Management',
+        orgId: 'org-amrapali-haldwani',
+        creatorId: 'usr-amrapali-teacher',
+        secId: 'sec-amrapali-a',
+        status: 'PUBLISHED',
+        timeLimit: 900,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'What does DMAIC stand for in Six Sigma quality improvement?', opts: ['Define, Measure, Analyze, Improve, Control', 'Design, Manage, Assess, Inspect, Correct', 'Develop, Monitor, Audit, Implement, Check', 'Define, Model, Align, Integrate, Certify'], ans: 'Define, Measure, Analyze, Improve, Control', exp: 'DMAIC is the core data-driven Six Sigma improvement cycle.' },
+          { type: 'MCQ_SINGLE', text: 'Which Japanese TQM philosophy means continuous incremental improvement?', opts: ['Kaizen', 'Kanban', 'Poka-Yoke', 'Gemba'], ans: 'Kaizen', exp: 'Kaizen refers to continuous improvement involving all employees.' },
+          { type: 'TRUE_FALSE', text: 'Poka-Yoke refers to mistake-proofing mechanisms that prevent human errors before they occur.', opts: ['True', 'False'], ans: 'True', exp: 'Poka-Yoke designs out defects at the source.' },
+          { type: 'MCQ_SINGLE', text: 'Who popularized the PDCA (Plan-Do-Check-Act) continuous improvement cycle?', opts: ['W. Edwards Deming', 'Frederick Taylor', 'Henry Gantt', 'Vilfredo Pareto'], ans: 'W. Edwards Deming', exp: 'Deming popularized the Shewhart/PDCA cycle in Japan and globally.' },
+          { type: 'MCQ_SINGLE', text: 'Which quality tool uses a 80/20 bar-and-line chart to prioritize the vital few causes of defects?', opts: ['Pareto Chart', 'Fishbone Diagram', 'Control Chart', 'Scatter Diagram'], ans: 'Pareto Chart', exp: 'Pareto charts rank defect categories by frequency/impact.' }
+        ]
+      },
+      {
         id: 'quiz-mass-iitd-1',
         title: 'India Science, Space & Machine Learning Quiz (Sem 1)',
         subject: 'India Science & ML',
