@@ -4,7 +4,7 @@ const http = require('http');
 const path = require('path');
 const fs = require('fs');
 const config = require('./config');
-const { getDatabase, setDatabaseInstance, closeDatabase } = require('./database');
+const { getDatabase, setDatabaseInstance, initPostgresDatabase, closeDatabase } = require('./database');
 const { runMigrations } = require('./database/migrations');
 const { seedDemoAccounts } = require('./database/seeds');
 const { initWebSocketServer } = require('./websocket');
@@ -172,9 +172,11 @@ if (require.main === module) {
       }
 
       console.log('[Startup] Initializing Quiz System Database...');
-      await runMigrations();
-      await seedDemoAccounts();
-      console.log('[Startup] Database migrations and demo accounts ready.');
+      const pgUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
+      const activeDb = pgUrl ? await initPostgresDatabase(pgUrl) : getDatabase();
+      await runMigrations(activeDb);
+      await seedDemoAccounts(activeDb);
+      console.log(`[Startup] Database (${pgUrl ? 'PostgreSQL' : 'SQLite'}) migrations and demo accounts ready.`);
 
       const app = createApp();
       const server = http.createServer(app);

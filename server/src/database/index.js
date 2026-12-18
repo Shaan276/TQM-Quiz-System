@@ -193,10 +193,176 @@ function closeDatabase() {
   });
 }
 
+/**
+ * Translate SQLite SQL syntax & placeholders to PostgreSQL cleanly.
+ */
+function translateSqlToPostgres(sql, params = []) {
+  let out = String(sql || '').trim();
+
+  // Handle PRAGMA table_info(tbl)
+  const pragmaTable = out.match(/^PRAGMA\s+table_info\s*\(\s*['"]?([a-zA-Z0-9_]+)['"]?\s*\)\s*;?$/i);
+  if (pragmaTable) {
+    return {
+      mode: 'QUERY',
+      sql: `SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
+      params: [pragmaTable[1].toLowerCase()]
+    };
+  }
+
+  // Other PRAGMA statements are no-ops in PostgreSQL
+  if (/^PRAGMA\b/i.test(out)) {
+    return { mode: 'NOOP', sql: '', params: [] };
+  }
+
+  // sqlite_master table check
+  out = out.replace(
+    /SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+type\s*=\s*'table'\s+AND\s+name\s*=\s*'([^']+)'/gi,
+    "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = '$1'"
+  );
+  out = out.replace(
+    /SELECT\s+name\s+FROM\s+sqlite_master\s+WHERE\s+type\s*=\s*'table'\s+AND\s+name\s*=\s*\?/gi,
+    "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?"
+  );
+
+  // DDL translations
+  out = out.replace(/\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b/gi, 'SERIAL PRIMARY KEY');
+  out = out.replace(/\bDATETIME\b/gi, 'TIMESTAMP');
+  out = out.replace(/\bCOLLATE\s+NOCASE\b/gi, '');
+  out = out.replace(/ALTER\s+TABLE\s+([a-zA-Z0-9_]+)\s+ADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS)/gi, 'ALTER TABLE $1 ADD COLUMN IF NOT EXISTS ');
+  out = out.replace(/DROP\s+TABLE\s+(?!IF\s+EXISTS\s+)([a-zA-Z0-9_]+)\s*;?/gi, 'DROP TABLE IF EXISTS $1 CASCADE;');
+
+  // INSERT OR IGNORE / INSERT OR REPLACE
+  const isInsertOrIgnore = /^\s*INSERT\s+OR\s+(IGNORE|REPLACE)\s+INTO\b/i.test(out);
+  if (isInsertOrIgnore) {
+    out = out.replace(/^\s*INSERT\s+OR\s+(?:IGNORE|REPLACE)\s+INTO\b/i, 'INSERT INTO');
+    if (!/\bON\s+CONFLICT\b/i.test(out)) {
+      out = out.replace(/;\s*$/, '') + ' ON CONFLICT DO NOTHING';
+    }
+  }
+
+  // DATETIME('now', '+N days/hours/minutes') and DATETIME('now')
+  out = out.replace(/DATETIME\s*\(\s*'now'\s*,\s*'([+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years))'\s*\)/gi, "(NOW() + INTERVAL '$1')");
+  out = out.replace(/DATETIME\s*\(\s*'now'\s*\)/gi, 'NOW()');
+  out = out.replace(/DATE\s*\(\s*'now'\s*\)/gi, 'CURRENT_DATE');
+
+  // Convert ? placeholders outside single-quoted string literals to $1, $2, ...
+  let idx = 0;
+  let inSingleQuote = false;
+  let converted = '';
+  for (let i = 0; i < out.length; i++) {
+    const ch = out[i];
+    if (ch === "'") {
+      if (inSingleQuote && out[i + 1] === "'") {
+        converted += "''";
+        i++;
+        continue;
+      }
+      inSingleQuote = !inSingleQuote;
+      converted += ch;
+    } else if (ch === '?' && !inSingleQuote) {
+      idx++;
+      converted += `$${idx}`;
+    } else {
+      converted += ch;
+    }
+  }
+
+  return { mode: 'QUERY', sql: converted, params };
+}
+
+/**
+ * PostgreSQL adapter (used when DATABASE_URL or POSTGRES_URL is set).
+ */
+async function initPostgresDatabase(connectionString) {
+  if (globalDbInstance && globalDbInstance.isPostgres) return globalDbInstance;
+
+  const { Pool } = require('pg');
+  const pool = new Pool({
+    connectionString,
+    ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? false : { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000
+  });
+
+  // Verify connectivity immediately
+  await pool.query('SELECT 1');
+
+  const adapter = {
+    isPostgres: true,
+    pool,
+    setPersistEnabled() {},
+    run(sql, params = [], cb) {
+      if (typeof params === 'function') {
+        cb = params;
+        params = [];
+      }
+      const t = translateSqlToPostgres(sql, params);
+      if (t.mode === 'NOOP') {
+        if (cb) cb.call({ lastID: 0, changes: 0 }, null);
+        return;
+      }
+      pool.query(t.sql, t.params)
+        .then((res) => {
+          const lastID = res.rows?.[0]?.id || 0;
+          if (cb) cb.call({ lastID, changes: res.rowCount || 0 }, null);
+        })
+        .catch((err) => {
+          if (cb) cb.call({ lastID: 0, changes: 0 }, err);
+        });
+    },
+    get(sql, params = [], cb) {
+      if (typeof params === 'function') {
+        cb = params;
+        params = [];
+      }
+      const t = translateSqlToPostgres(sql, params);
+      if (t.mode === 'NOOP') {
+        if (cb) cb(null, null);
+        return;
+      }
+      pool.query(t.sql, t.params)
+        .then((res) => {
+          if (cb) cb(null, res.rows?.[0] || null);
+        })
+        .catch((err) => {
+          if (cb) cb(err);
+        });
+    },
+    all(sql, params = [], cb) {
+      if (typeof params === 'function') {
+        cb = params;
+        params = [];
+      }
+      const t = translateSqlToPostgres(sql, params);
+      if (t.mode === 'NOOP') {
+        if (cb) cb(null, []);
+        return;
+      }
+      pool.query(t.sql, t.params)
+        .then((res) => {
+          if (cb) cb(null, res.rows || []);
+        })
+        .catch((err) => {
+          if (cb) cb(err);
+        });
+    },
+    close(cb) {
+      pool.end()
+        .then(() => { if (cb) cb(null); })
+        .catch((err) => { if (cb) cb(err); });
+    }
+  };
+
+  globalDbInstance = adapter;
+  return adapter;
+}
+
 module.exports = {
   getDatabase,
   setDatabaseInstance,
   initSqlJsDatabase,
+  initPostgresDatabase,
   closeDatabase,
   dbRun,
   dbGet,

@@ -122,7 +122,7 @@ router.post('/guest-join', async (req, res, next) => {
       });
     }
 
-    const session = liveSessionManager.getSessionByPIN(joinCode);
+    const session = await liveSessionManager.ensureSessionLoaded(joinCode);
     const dbSession = await dbGet(
       `SELECT s.*, q.title as quiz_title, q.category as quiz_category, u.name as host_name
        FROM quiz_sessions s
@@ -202,7 +202,7 @@ router.post('/guest-join', async (req, res, next) => {
 router.get('/code/:joinCode', authenticateToken, async (req, res, next) => {
   try {
     const joinCode = req.params.joinCode.trim().toUpperCase();
-    const session = liveSessionManager.getSessionByPIN(joinCode);
+    const session = await liveSessionManager.ensureSessionLoaded(joinCode);
 
     const dbSession = await dbGet(
       `SELECT s.*, q.title as quiz_title, u.name as host_name, u.organization_id as host_org_id
@@ -456,7 +456,7 @@ router.delete('/:id', authenticateToken, requireRole('TEACHER', 'SUPER_ADMIN'), 
 router.post('/:id/join-http', authenticateToken, async (req, res, next) => {
   try {
     const { id } = req.params;
-    const session = liveSessionManager.getSession(id);
+    const session = await liveSessionManager.ensureSessionLoaded(id);
     if (!session) {
       return res.status(404).json({ success: false, error: { message: 'Live session not found or expired' } });
     }
@@ -503,7 +503,7 @@ router.post('/:id/join-http', authenticateToken, async (req, res, next) => {
 router.get('/:id/poll', authenticateToken, async (req, res, next) => {
   try {
     const { id } = req.params;
-    const session = liveSessionManager.getSession(id);
+    const session = await liveSessionManager.ensureSessionLoaded(id);
     if (!session) {
       const dbSess = await dbGet(`SELECT * FROM quiz_sessions WHERE id = ?`, [id]);
       if (!dbSess) {
@@ -595,6 +595,7 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
 router.post('/:id/action', authenticateToken, requirePermission('live:host'), async (req, res, next) => {
   try {
     const { id } = req.params;
+    await liveSessionManager.ensureSessionLoaded(id);
     const { action } = req.body || {};
     if (action === 'start_session') await liveSessionManager.startSession(id, req.user.id);
     else if (action === 'next_question') await liveSessionManager.nextQuestion(id, req.user.id);
@@ -613,6 +614,7 @@ router.post('/:id/action', authenticateToken, requirePermission('live:host'), as
 router.post('/:id/answer', authenticateToken, async (req, res, next) => {
   try {
     const { id } = req.params;
+    await liveSessionManager.ensureSessionLoaded(id);
     const { questionId, answer, clientTimestamp } = req.body || {};
     await liveSessionManager.submitAnswer(id, req.user.id, questionId, answer, clientTimestamp || Date.now());
     res.json({ success: true, data: { acknowledged: true } });

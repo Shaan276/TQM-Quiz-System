@@ -1,4 +1,4 @@
-const { initSqlJsDatabase } = require('../server/src/database');
+const { initSqlJsDatabase, initPostgresDatabase } = require('../server/src/database');
 const { createApp } = require('../server/src/server');
 const { runMigrations } = require('../server/src/database/migrations');
 const { seedDemoAccounts } = require('../server/src/database/seeds');
@@ -10,7 +10,10 @@ async function getInitializedApp() {
   if (appInstance) return appInstance;
   if (!initPromise) {
     initPromise = (async () => {
-      const db = await initSqlJsDatabase('/tmp/quiz_system.db');
+      const pgUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL;
+      const db = pgUrl
+        ? await initPostgresDatabase(pgUrl)
+        : await initSqlJsDatabase('/tmp/quiz_system.db');
       db.setPersistEnabled(false);
       const app = createApp(db);
       await runMigrations(db);

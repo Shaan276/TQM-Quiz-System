@@ -404,6 +404,83 @@ class LiveSessionManager {
   }
 
   /**
+   * Hydrate or refresh a live session from the database (stateless serverless support)
+   */
+  async ensureSessionLoaded(idOrPin) {
+    if (!idOrPin) return null;
+    const clean = String(idOrPin).trim();
+    const dbSession = await dbGet(
+      `SELECT s.*, q.title as quiz_title, q.category as quiz_category, u.name as host_name
+       FROM quiz_sessions s
+       JOIN quizzes q ON s.quiz_id = q.id
+       JOIN users u ON s.host_id = u.id
+       WHERE s.id = ? OR UPPER(s.join_code) = ?`,
+      [clean, clean.toUpperCase()]
+    );
+    if (!dbSession) return null;
+
+    let session = activeSessions.get(dbSession.id);
+    if (!session) {
+      const { questions } = await getQuizVersionQuestions(dbSession.quiz_id, dbSession.quiz_version || 1);
+      let parsedSettings = {};
+      try { parsedSettings = JSON.parse(dbSession.settings || '{}'); } catch {}
+
+      session = {
+        id: dbSession.id,
+        quizId: dbSession.quiz_id,
+        quizVersion: dbSession.quiz_version || 1,
+        quizTitle: dbSession.quiz_title,
+        quizCategory: dbSession.quiz_category,
+        hostId: dbSession.host_id,
+        hostName: dbSession.host_name,
+        joinCode: dbSession.join_code,
+        status: dbSession.status,
+        currentQuestionIndex: dbSession.current_question_index || 0,
+        totalQuestions: questions.length || dbSession.total_questions || 0,
+        questions: questions || [],
+        settings: parsedSettings,
+        participants: new Map(),
+        answersByQuestion: new Map(),
+        timer: null,
+        serverStartTime: null,
+        serverEndTime: null,
+        remainingSeconds: 0,
+        pausedRemainingMs: 0,
+        hostSockets: new Set(),
+        participantSockets: new Set()
+      };
+      activeSessions.set(dbSession.id, session);
+      pinToSessionId.set(String(dbSession.join_code).toUpperCase(), dbSession.id);
+    } else {
+      session.status = dbSession.status;
+      session.currentQuestionIndex = dbSession.current_question_index || 0;
+    }
+
+    // Sync participants from DB so all serverless containers see joined players & scores
+    const dbParticipants = await dbAll(
+      `SELECT * FROM session_participants WHERE session_id = ?`,
+      [dbSession.id]
+    );
+    for (const p of dbParticipants) {
+      const existing = session.participants.get(p.user_id);
+      session.participants.set(p.user_id, {
+        userId: p.user_id,
+        displayName: p.display_name,
+        score: p.score || 0,
+        streak: p.streak || 0,
+        correctCount: p.correct_count || 0,
+        incorrectCount: p.incorrect_count || 0,
+        warningCount: p.warning_count || 0,
+        isFlagged: Boolean(p.is_flagged),
+        connected: existing ? existing.connected : true,
+        ws: existing?.ws || null
+      });
+    }
+
+    return session;
+  }
+
+  /**
    * Register host WebSocket connection
    */
   registerHostSocket(sessionId, hostUser, ws) {
