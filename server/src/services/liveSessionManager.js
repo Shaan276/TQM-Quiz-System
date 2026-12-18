@@ -484,6 +484,21 @@ class LiveSessionManager {
       session.currentQuestionIndex = dbSession.current_question_index || 0;
     }
 
+    // Sync active question timing & answer bucket if hydrated across serverless containers
+    if (session.status === 'QUESTION_ACTIVE') {
+      const cq = session.questions[session.currentQuestionIndex];
+      if (cq) {
+        if (!session.answersByQuestion.has(cq.id)) {
+          session.answersByQuestion.set(cq.id, new Map());
+        }
+        if (!session.serverEndTime) {
+          const lim = session.settings?.timeLimitOverride || cq.time_limit_sec || 60;
+          session.serverStartTime = Date.now();
+          session.serverEndTime = Date.now() + (lim * 1000);
+        }
+      }
+    }
+
     // Sync participants from DB so all serverless containers see joined players & scores
     const dbParticipants = await dbAll(
       `SELECT * FROM session_participants WHERE session_id = ?`,
@@ -492,6 +507,7 @@ class LiveSessionManager {
     for (const p of dbParticipants) {
       const existing = session.participants.get(p.user_id);
       session.participants.set(p.user_id, {
+        id: p.id,
         userId: p.user_id,
         displayName: p.display_name,
         score: p.score || 0,
@@ -501,6 +517,7 @@ class LiveSessionManager {
         warningCount: p.warning_count || 0,
         isFlagged: Boolean(p.is_flagged),
         connected: existing ? existing.connected : true,
+        sockets: existing?.sockets || new Set(),
         ws: existing?.ws || null
       });
     }
@@ -890,7 +907,7 @@ class LiveSessionManager {
     // Authoritative Server Deadline Check (+ 1500ms network latency buffer)
     const now = Date.now();
     const GRACE_BUFFER_MS = 1500;
-    if (now > (session.serverEndTime + GRACE_BUFFER_MS)) {
+    if (session.serverEndTime && now > (session.serverEndTime + GRACE_BUFFER_MS)) {
       throw new Error('Question time limit has expired');
     }
 
@@ -898,9 +915,16 @@ class LiveSessionManager {
     if (!participant) {
       throw new Error('Participant not registered in this session');
     }
+    if (!participant.id) {
+      participant.id = `sp-${sessionId}-${userId}`;
+    }
 
-    const answersMap = session.answersByQuestion.get(currentQ.id);
-    if (answersMap && answersMap.has(userId)) {
+    let answersMap = session.answersByQuestion.get(currentQ.id);
+    if (!answersMap) {
+      answersMap = new Map();
+      session.answersByQuestion.set(currentQ.id, answersMap);
+    }
+    if (answersMap.has(userId)) {
       throw new Error('Duplicate submission: you have already answered this question');
     }
 
@@ -961,7 +985,7 @@ class LiveSessionManager {
     console.log(`[LiveSession ${session.joinCode}] Answer from ${participant.displayName}: Score +${evalResult.earnedScore}`);
 
     // Acknowledge submission to student socket
-    for (const ws of participant.sockets) {
+    for (const ws of (participant.sockets || [])) {
       sendToSocket(ws, 'answer_acknowledged', {
         questionId: currentQ.id,
         status: 'ACCEPTED',

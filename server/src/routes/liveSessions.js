@@ -462,7 +462,9 @@ router.post('/:id/join-http', authenticateToken, async (req, res, next) => {
     }
     const existing = session.participants.get(req.user.id);
     if (!existing) {
+      const spId = `sp-${id}-${req.user.id}`;
       session.participants.set(req.user.id, {
+        id: spId,
         userId: req.user.id,
         displayName: req.user.name || req.user.email || 'Participant',
         isGuest: !!req.user.isGuest,
@@ -473,12 +475,13 @@ router.post('/:id/join-http', authenticateToken, async (req, res, next) => {
         warningCount: 0,
         isFlagged: false,
         connected: true,
+        sockets: new Set(),
         ws: null
       });
       await dbRun(
         `INSERT OR IGNORE INTO session_participants (id, session_id, user_id, display_name, score, correct_count, rank, is_connected)
          VALUES (?, ?, ?, ?, 0, 0, 0, 1)`,
-        [`sp-${id}-${req.user.id}`, id, req.user.id, req.user.name || 'Participant']
+        [spId, id, req.user.id, req.user.name || 'Participant']
       );
     } else {
       existing.connected = true;
