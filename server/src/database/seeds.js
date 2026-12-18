@@ -1058,6 +1058,194 @@ async function seedDemoAccounts(customDb = null) {
     }
     console.log('[Seeds] Seeded 4 additional quizzes for Prof. Neha Bisht.');
   }
+
+  // 13. Seed 7 more quizzes for Prof. Neha Bisht (1 Live, 1 Student-Paced, 5 Formal Assessments with past & pending due dates)
+  const nehaSevenMarker = await dbGet(`SELECT id FROM quizzes WHERE id = 'quiz-mass-amru-12'`, [], db);
+  if (!nehaSevenMarker) {
+    const nehaSevenQuizzes = [
+      {
+        id: 'quiz-mass-amru-6',
+        title: 'Artificial Intelligence & Machine Learning Live Challenge (Sem 6)',
+        subject: 'Artificial Intelligence & ML',
+        deliveryMode: 'TIMED_TEACHER_PACED',
+        dueOffset: '+5 days',
+        dueSql: "DATETIME('now', '+5 days')",
+        isPastDue: false,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which activation function outputs values strictly between 0 and 1?', opts: ['Sigmoid', 'ReLU', 'Leaky ReLU', 'Linear'], ans: 'Sigmoid', exp: 'The logistic sigmoid maps real numbers into (0, 1).' },
+          { type: 'MCQ_SINGLE', text: 'Which algorithm is an unsupervised clustering method?', opts: ['K-Means', 'Logistic Regression', 'Decision Tree Classifier', 'Naive Bayes'], ans: 'K-Means', exp: 'K-Means partitions unlabeled data into K clusters.' },
+          { type: 'TRUE_FALSE', text: 'Overfitting occurs when a model performs well on training data but poorly on unseen test data.', opts: ['True', 'False'], ans: 'True', exp: 'Overfitting memorizes noise in the training set.' },
+          { type: 'MCQ_SINGLE', text: 'Which technique is commonly used to prevent overfitting in neural networks by randomly zeroing activations?', opts: ['Dropout', 'Gradient Explosion', 'One-Hot Encoding', 'Batch Normalization Only'], ans: 'Dropout', exp: 'Dropout randomly drops units during training to improve generalization.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-7',
+        title: 'Web Technologies & React Full-Stack Exam (Sem 5)',
+        subject: 'Web Technologies & React',
+        deliveryMode: 'TIMED_SELF_PACED',
+        dueOffset: '+4 days',
+        dueSql: "DATETIME('now', '+4 days')",
+        isPastDue: false,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which React hook is used to manage local component state in a functional component?', opts: ['useState', 'useRefOnly', 'useMemoize', 'useRoute'], ans: 'useState', exp: 'useState returns a stateful value and a setter function.' },
+          { type: 'MCQ_SINGLE', text: 'Which HTTP status code indicates that a new resource was successfully created?', opts: ['201 Created', '200 OK', '204 No Content', '400 Bad Request'], ans: '201 Created', exp: '201 Created is returned after successful resource creation.' },
+          { type: 'TRUE_FALSE', text: 'CORS headers are enforced by web browsers to control cross-origin HTTP requests.', opts: ['True', 'False'], ans: 'True', exp: 'Browsers enforce the Same-Origin Policy and CORS.' },
+          { type: 'MCQ_SINGLE', text: 'In REST APIs, which HTTP method is idempotent and used to replace a resource?', opts: ['PUT', 'POST', 'CONNECT', 'TRACE'], ans: 'PUT', exp: 'PUT replaces the target resource idempotently.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-8',
+        title: 'Computer Architecture & Microprocessors (Sem 3)',
+        subject: 'Computer Architecture',
+        deliveryMode: 'ASSESSMENT',
+        dueOffset: '-5 days',
+        dueSql: "DATETIME('now', '-5 days')",
+        isPastDue: true,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which small, ultra-fast memory inside the CPU holds the address of the next instruction to execute?', opts: ['Program Counter (PC)', 'Accumulator', 'Cache L3', 'Virtual Page Table'], ans: 'Program Counter (PC)', exp: 'The Program Counter tracks the next instruction address.' },
+          { type: 'MCQ_SINGLE', text: 'In pipelining, a hazard caused by an instruction depending on the result of a previous instruction is called?', opts: ['Data Hazard', 'Structural Hazard', 'Control Hazard', 'Bus Contention'], ans: 'Data Hazard', exp: 'RAW/WAR/WAW dependencies create data hazards.' },
+          { type: 'TRUE_FALSE', text: 'RISC architectures typically use fixed-length instructions and a load/store memory model.', opts: ['True', 'False'], ans: 'True', exp: 'RISC emphasizes uniform instruction decoding and register-to-register ALU ops.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-9',
+        title: 'Software Engineering & Agile Practices (Sem 6)',
+        subject: 'Software Engineering',
+        deliveryMode: 'ASSESSMENT',
+        dueOffset: '-2 days',
+        dueSql: "DATETIME('now', '-2 days')",
+        isPastDue: true,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'In Scrum, what is the typical duration of a Sprint?', opts: ['1 to 4 weeks', '6 months', '1 year', '24 hours'], ans: '1 to 4 weeks', exp: 'Scrum sprints are time-boxed iterations of 1–4 weeks.' },
+          { type: 'MCQ_SINGLE', text: 'Which testing level verifies the interaction between integrated modules or services?', opts: ['Integration Testing', 'Unit Testing', 'Alpha Testing', 'Smoke Testing'], ans: 'Integration Testing', exp: 'Integration testing checks interfaces and data flow across modules.' },
+          { type: 'TRUE_FALSE', text: 'Regression testing ensures that recent code changes have not broken existing functionality.', opts: ['True', 'False'], ans: 'True', exp: 'Regression suites re-verify previously working features.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-10',
+        title: 'Cloud Computing & DevOps Essentials (Sem 7)',
+        subject: 'Cloud Computing & DevOps',
+        deliveryMode: 'ASSESSMENT',
+        dueOffset: '+3 days',
+        dueSql: "DATETIME('now', '+3 days')",
+        isPastDue: false,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which cloud service model provides virtualized computing resources over the internet (e.g., EC2)?', opts: ['IaaS', 'SaaS', 'PaaS', 'FaaS'], ans: 'IaaS', exp: 'Infrastructure as a Service (IaaS) supplies VMs, storage, and networking.' },
+          { type: 'MCQ_SINGLE', text: 'Which tool is widely used for containerizing applications into portable images?', opts: ['Docker', 'Jenkins', 'Ansible', 'Prometheus'], ans: 'Docker', exp: 'Docker packages apps and dependencies into OCI containers.' },
+          { type: 'TRUE_FALSE', text: 'CI/CD stands for Continuous Integration and Continuous Delivery/Deployment.', opts: ['True', 'False'], ans: 'True', exp: 'CI/CD automates building, testing, and deploying code.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-11',
+        title: 'Cyber Security & Cryptography Fundamentals (Sem 7)',
+        subject: 'Cyber Security',
+        deliveryMode: 'ASSESSMENT',
+        dueOffset: '+6 days',
+        dueSql: "DATETIME('now', '+6 days')",
+        isPastDue: false,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'Which cryptographic algorithm uses a public key for encryption and a private key for decryption?', opts: ['RSA (Asymmetric)', 'AES-256', 'SHA-256', 'ChaCha20'], ans: 'RSA (Asymmetric)', exp: 'RSA is an asymmetric public-key cryptosystem.' },
+          { type: 'MCQ_SINGLE', text: 'What does SQL Injection exploit?', opts: ['Unsanitized user input in database queries', 'Weak Wi-Fi passwords', 'ARP spoofing', 'Buffer overflow in BIOS'], ans: 'Unsanitized user input in database queries', exp: 'Parameterized queries prevent SQL injection.' },
+          { type: 'TRUE_FALSE', text: 'Hashing algorithms like SHA-256 are one-way functions designed not to be reversed.', opts: ['True', 'False'], ans: 'True', exp: 'Cryptographic hashes are preimage-resistant one-way digests.' }
+        ]
+      },
+      {
+        id: 'quiz-mass-amru-12',
+        title: 'Discrete Mathematics & Graph Theory (Sem 2)',
+        subject: 'Discrete Mathematics',
+        deliveryMode: 'ASSESSMENT',
+        dueOffset: '-8 days',
+        dueSql: "DATETIME('now', '-8 days')",
+        isPastDue: true,
+        questions: [
+          { type: 'MCQ_SINGLE', text: 'In any undirected graph, the sum of degrees of all vertices equals?', opts: ['2 × Number of Edges', 'Number of Edges', 'Number of Vertices squared', '0'], ans: '2 × Number of Edges', exp: 'By the Handshaking Lemma, sum(deg) = 2|E|.' },
+          { type: 'MCQ_SINGLE', text: 'How many edges does a connected tree with n vertices have?', opts: ['n - 1', 'n', 'n + 1', 'n(n - 1)/2'], ans: 'n - 1', exp: 'Every tree on n vertices has exactly n - 1 edges.' },
+          { type: 'TRUE_FALSE', text: 'A complete graph K_n with n vertices has n(n - 1)/2 edges.', opts: ['True', 'False'], ans: 'True', exp: 'Each pair of distinct vertices is connected by one edge.' }
+        ]
+      }
+    ];
+
+    const amruOrgId = 'org-amrapali-haldwani';
+    const amruTeacherId = 'usr-amrapali-teacher';
+    const amruSecId = 'sec-amrapali-a';
+    const amruStudentIds = ['usr-amrapali-student', 'usr-mass-amru-s1', 'usr-mass-amru-s2'];
+
+    for (const qz of nehaSevenQuizzes) {
+      await dbRun(
+        `INSERT OR IGNORE INTO quizzes (id, title, category, description, creator_id, organization_id, status, visibility, delivery_mode, time_limit_sec, passing_percentage, shuffle_questions, shuffle_options, version, published_version)
+         VALUES (?, ?, ?, ?, ?, ?, 'PUBLISHED', 'PUBLIC', ?, 900, 60, 1, 1, 1, 1)`,
+        [qz.id, qz.title, qz.subject, `${qz.subject} — Amrapali University assessment`, amruTeacherId, amruOrgId, qz.deliveryMode],
+        db
+      );
+
+      const snapshotQuestions = [];
+      for (let i = 0; i < qz.questions.length; i++) {
+        const qq = qz.questions[i];
+        const qId = `${qz.id}-q-${i + 1}`;
+        await dbRun(
+          `INSERT OR IGNORE INTO questions (id, quiz_id, question_text, question_type, marks, time_limit_sec, explanation, sort_order, settings)
+           VALUES (?, ?, ?, ?, 1, 60, ?, ?, '{}')`,
+          [qId, qz.id, qq.text, qq.type, qq.exp, i],
+          db
+        );
+        const qOpts = [];
+        for (let j = 0; j < qq.opts.length; j++) {
+          const optText = qq.opts[j];
+          const optId = `${qId}-opt-${j + 1}`;
+          const optKey = String.fromCharCode(65 + j);
+          const isCorrect = optText === qq.ans ? 1 : 0;
+          await dbRun(
+            `INSERT OR IGNORE INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [optId, qId, optKey, optText, isCorrect, j],
+            db
+          );
+          qOpts.push({ id: optId, option_key: optKey, option_text: optText, is_correct: isCorrect });
+        }
+        snapshotQuestions.push({
+          id: qId,
+          question_text: qq.text,
+          question_type: qq.type,
+          marks: 1,
+          time_limit_sec: 60,
+          explanation: qq.exp,
+          sort_order: i,
+          options: qOpts,
+          answers: []
+        });
+      }
+
+      await dbRun(
+        `INSERT OR IGNORE INTO quiz_versions (id, quiz_id, version, title, snapshot_data, published_by)
+         VALUES (?, ?, 1, ?, ?, ?)`,
+        [`qv-${qz.id}`, qz.id, qz.title, JSON.stringify({ quiz: { id: qz.id, title: qz.title }, questions: snapshotQuestions }), amruTeacherId],
+        db
+      );
+
+      // Create assignment with past or pending due_date + recipients
+      const asgnId = `asgn-${qz.id}`;
+      await dbRun(
+        `INSERT OR IGNORE INTO assignments (id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions, scope_type, target_sections, target_students, due_date, time_limit_sec, max_attempts, status)
+         VALUES (?, ?, ?, 1, ?, ?, ?, 'SECTION', ?, '[]', ${qz.dueSql}, 900, 2, 'PUBLISHED')`,
+        [asgnId, amruOrgId, qz.id, amruTeacherId, `${qz.title} (${qz.isPastDue ? 'Closed' : 'Upcoming'})`, `${qz.subject} scheduled assessment`, JSON.stringify([amruSecId])],
+        db
+      );
+
+      for (let sIdx = 0; sIdx < amruStudentIds.length; sIdx++) {
+        const sId = amruStudentIds[sIdx];
+        const recipStatus = qz.isPastDue ? (sIdx === 0 ? 'OVERDUE' : 'SUBMITTED') : 'ASSIGNED';
+        const scoreVal = recipStatus === 'SUBMITTED' ? 80 : null;
+        const passedVal = recipStatus === 'SUBMITTED' ? 1 : null;
+        await dbRun(
+          `INSERT OR IGNORE INTO assignment_recipients (id, assignment_id, student_id, section_id, source, status, score, is_passed)
+           VALUES (?, ?, ?, ?, 'SECTION', ?, ?, ?)`,
+          [`recip-${qz.id}-${sIdx + 1}`, asgnId, sId, amruSecId, recipStatus, scoreVal, passedVal],
+          db
+        );
+      }
+    }
+    console.log('[Seeds] Seeded 7 additional quizzes for Prof. Neha Bisht (1 Live, 1 Student-Paced, 5 Formal with past & pending due dates).');
+  }
 }
 
 module.exports = {
