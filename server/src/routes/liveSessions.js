@@ -450,4 +450,175 @@ router.delete('/:id', authenticateToken, requireRole('TEACHER', 'SUPER_ADMIN'), 
   }
 });
 
+// -------------------------------------------------------------
+// 8. HTTP Fallback Endpoints for Serverless / No-WebSocket Environments (e.g. Vercel)
+// -------------------------------------------------------------
+router.post('/:id/join-http', authenticateToken, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const session = liveSessionManager.getSession(id);
+    if (!session) {
+      return res.status(404).json({ success: false, error: { message: 'Live session not found or expired' } });
+    }
+    const existing = session.participants.get(req.user.id);
+    if (!existing) {
+      session.participants.set(req.user.id, {
+        userId: req.user.id,
+        displayName: req.user.name || req.user.email || 'Participant',
+        isGuest: !!req.user.isGuest,
+        score: 0,
+        streak: 0,
+        correctCount: 0,
+        incorrectCount: 0,
+        warningCount: 0,
+        isFlagged: false,
+        connected: true,
+        ws: null
+      });
+      await dbRun(
+        `INSERT OR IGNORE INTO session_participants (id, session_id, user_id, display_name, score, streak)
+         VALUES (?, ?, ?, ?, 0, 0)`,
+        [`sp-${id}-${req.user.id}`, id, req.user.id, req.user.name || 'Participant']
+      ).catch(() => {});
+    } else {
+      existing.connected = true;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        sessionId: session.id,
+        joinCode: session.joinCode,
+        quizTitle: session.quizTitle,
+        hostName: session.hostName,
+        status: session.status,
+        totalQuestions: session.totalQuestions
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/:id/poll', authenticateToken, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const session = liveSessionManager.getSession(id);
+    if (!session) {
+      const dbSess = await dbGet(`SELECT * FROM quiz_sessions WHERE id = ?`, [id]);
+      if (!dbSess) {
+        return res.status(404).json({ success: false, error: { message: 'Session not found' } });
+      }
+      return res.json({
+        success: true,
+        data: {
+          sessionId: dbSess.id,
+          joinCode: dbSess.join_code,
+          status: dbSess.status,
+          currentQuestionIndex: dbSess.current_question_index,
+          totalQuestions: dbSess.total_questions,
+          participants: [],
+          leaderboard: []
+        }
+      });
+    }
+
+    const isHost = session.hostId === req.user.id;
+    const qIdx = session.currentQuestionIndex;
+    const rawQ = qIdx >= 0 && qIdx < session.questions.length ? session.questions[qIdx] : null;
+    const sanitizedQ = rawQ ? {
+      id: rawQ.id,
+      question_text: rawQ.question_text,
+      question_type: rawQ.question_type,
+      marks: rawQ.marks,
+      time_limit_sec: rawQ.time_limit_sec,
+      options: (rawQ.options || []).map(o => ({
+        id: o.id,
+        option_key: o.option_key,
+        option_text: o.option_text
+      }))
+    } : null;
+
+    const participants = Array.from(session.participants.values()).map(p => ({
+      userId: p.userId,
+      displayName: p.displayName,
+      score: p.score,
+      streak: p.streak,
+      warningCount: p.warningCount,
+      isFlagged: p.isFlagged,
+      connected: p.connected
+    }));
+
+    const leaderboard = [...participants]
+      .sort((a, b) => b.score - a.score)
+      .map((p, idx) => ({ ...p, rank: idx + 1 }));
+
+    const me = session.participants.get(req.user.id);
+    const myRankObj = leaderboard.find(l => l.userId === req.user.id);
+    const answeredMap = session.currentAnswers instanceof Map ? session.currentAnswers : new Map();
+    const myAns = rawQ ? answeredMap.get(req.user.id) : null;
+
+    let remainingSeconds = 0;
+    if (session.status === 'QUESTION_ACTIVE' && session.questionEndsAt) {
+      remainingSeconds = Math.max(0, Math.ceil((session.questionEndsAt - Date.now()) / 1000));
+    } else if (rawQ) {
+      remainingSeconds = rawQ.time_limit_sec || 60;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        sessionId: session.id,
+        joinCode: session.joinCode,
+        quizTitle: session.quizTitle,
+        quizCategory: session.quizCategory,
+        hostName: session.hostName,
+        status: session.status,
+        currentQuestionIndex: qIdx,
+        totalQuestions: session.totalQuestions,
+        currentQuestion: isHost ? rawQ : sanitizedQ,
+        participants,
+        answeredCount: answeredMap.size,
+        remainingSeconds,
+        leaderboard,
+        userScore: me?.score || 0,
+        userRank: myRankObj?.rank || 0,
+        alreadyAnswered: Boolean(myAns),
+        userAnswer: myAns?.answer || ''
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/action', authenticateToken, requirePermission('live:host'), async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { action } = req.body || {};
+    if (action === 'start_session') await liveSessionManager.startSession(id, req.user.id);
+    else if (action === 'next_question') await liveSessionManager.nextQuestion(id, req.user.id);
+    else if (action === 'show_leaderboard') await liveSessionManager.showLeaderboard(id, req.user.id);
+    else if (action === 'end_session') await liveSessionManager.endSession(id, req.user.id);
+    else if (action === 'end_question') await liveSessionManager.endQuestion(id);
+    else return res.status(400).json({ success: false, error: { message: 'Unsupported live action' } });
+
+    const session = liveSessionManager.getSession(id);
+    res.json({ success: true, data: { status: session?.status || 'UPDATED' } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/answer', authenticateToken, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { questionId, answer, clientTimestamp } = req.body || {};
+    await liveSessionManager.submitAnswer(id, req.user.id, questionId, answer, clientTimestamp || Date.now());
+    res.json({ success: true, data: { acknowledged: true } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

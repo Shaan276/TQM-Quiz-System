@@ -265,13 +265,74 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
       }
     };
 
+    let httpPollInterval = null;
+    const startHttpFallback = async () => {
+      if (httpPollInterval) return;
+      try {
+        // Look up session by joinCode
+        const codeRes = await fetch(`/api/v1/live-sessions/code/${encodeURIComponent(code)}`, {
+          headers: { Authorization: `Bearer ${activeToken}` }
+        });
+        const codeData = await codeRes.json();
+        if (!codeData.success || !codeData.data?.sessionId) {
+          setConnectionStatus('DISCONNECTED');
+          setErrorMessage(codeData.error?.message || 'Live session not found for this PIN.');
+          return;
+        }
+        const sid = codeData.data.sessionId;
+        const joinRes = await fetch(`/api/v1/live-sessions/${sid}/join-http`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${activeToken}` }
+        });
+        const joinData = await joinRes.json();
+        if (!joinData.success) {
+          setConnectionStatus('DISCONNECTED');
+          setErrorMessage(joinData.error?.message || 'Unable to join live session.');
+          return;
+        }
+
+        setErrorMessage('');
+        setConnectionStatus('CONNECTED');
+        setJoined(true);
+        setSessionMeta(joinData.data);
+        setStatus(joinData.data.status || 'LOBBY');
+
+        const pollState = async () => {
+          try {
+            const pRes = await fetch(`/api/v1/live-sessions/${sid}/poll`, {
+              headers: { Authorization: `Bearer ${activeToken}` }
+            });
+            const pData = await pRes.json();
+            if (pData.success && pData.data) {
+              const d = pData.data;
+              setStatus(d.status);
+              if (d.currentQuestion) setQuestion(d.currentQuestion);
+              setRemainingSeconds(d.remainingSeconds || 0);
+              setIsAnswerSubmitted(Boolean(d.alreadyAnswered));
+              if (d.userAnswer) setSelectedAnswer(d.userAnswer);
+              if (d.leaderboard) setLeaderboard(d.leaderboard);
+              if (d.userScore !== undefined) setCurrentScore(d.userScore);
+              if (d.userRank !== undefined) setMyRank(d.userRank);
+              if (d.status === 'COMPLETED') {
+                setPodiumData({ leaderboard: d.leaderboard || [] });
+              }
+            }
+          } catch {}
+        };
+        pollState();
+        httpPollInterval = setInterval(pollState, 1500);
+      } catch {
+        setConnectionStatus('DISCONNECTED');
+        setErrorMessage('Failed to connect to the live session.');
+      }
+    };
+
     ws.onclose = () => {
-      setConnectionStatus('DISCONNECTED');
+      if (!httpPollInterval) startHttpFallback();
     };
 
     ws.onerror = () => {
-      setConnectionStatus('DISCONNECTED');
-      setErrorMessage('Failed to connect to the live session gateway');
+      startHttpFallback();
     };
   };
 
@@ -312,14 +373,16 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
     }
   }, [status]);
 
-  // Submit Answer handler
-  const handleSubmitAnswer = (answerValue) => {
+  // Submit Answer handler (WebSocket with HTTP REST Fallback)
+  const handleSubmitAnswer = async (answerValue) => {
     if (isAnswerSubmitted || !question) return;
     const finalAnswer = answerValue !== undefined ? answerValue : selectedAnswer;
 
     if (finalAnswer === undefined || finalAnswer === null || String(finalAnswer).trim() === '') {
       return;
     }
+
+    const formattedAnswer = typeof finalAnswer === 'object' ? JSON.stringify(finalAnswer) : String(finalAnswer);
 
     if (wsRef.current && wsRef.current.readyState === 1) {
       wsRef.current.send(JSON.stringify({
@@ -328,11 +391,33 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
         payload: {
           sessionId: sessionMeta?.sessionId,
           questionId: question.id,
-          answer: typeof finalAnswer === 'object' ? JSON.stringify(finalAnswer) : String(finalAnswer),
+          answer: formattedAnswer,
           clientTimestamp: Date.now()
         }
       }));
       setIsAnswerSubmitted(true);
+      return;
+    }
+
+    const activeToken = localStorage.getItem('quiz_access_token') || accessToken;
+    try {
+      const res = await fetch(`/api/v1/live-sessions/${sessionMeta?.sessionId}/answer`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          questionId: question.id,
+          answer: formattedAnswer,
+          clientTimestamp: Date.now()
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsAnswerSubmitted(true);
+      } else {
+        setErrorMessage(data.error?.message || 'Answer could not be submitted');
+      }
+    } catch {
+      setErrorMessage('Network error submitting answer');
     }
   };
 

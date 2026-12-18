@@ -193,16 +193,48 @@ export default function LiveHostView({ sessionId, onBack }) {
       }
     };
 
+    let pollInterval = null;
+    const startHttpPolling = () => {
+      if (pollInterval) return;
+      setConnectionStatus('CONNECTED');
+      const pollOnce = async () => {
+        try {
+          const res = await fetch(`/api/v1/live-sessions/${sessionId}/poll`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          const data = await res.json();
+          if (data.success && data.data) {
+            const p = data.data;
+            setSession(prev => ({ ...(prev || {}), ...p }));
+            setStatus(p.status);
+            setQuestionIndex(p.currentQuestionIndex);
+            setTotalQuestions(p.totalQuestions);
+            setParticipants(p.participants || []);
+            setAnsweredCount(p.answeredCount || 0);
+            setRemainingSeconds(p.remainingSeconds || 0);
+            if (p.currentQuestion) setCurrentQuestion(p.currentQuestion);
+            if (p.leaderboard) setLeaderboard(p.leaderboard);
+            if (p.status === 'COMPLETED' && !podiumData) {
+              setPodiumData({ leaderboard: p.leaderboard || [] });
+            }
+          }
+        } catch {}
+      };
+      pollOnce();
+      pollInterval = setInterval(pollOnce, 1500);
+    };
+
     ws.onclose = () => {
-      setConnectionStatus('DISCONNECTED');
+      if (!pollInterval) startHttpPolling();
     };
 
     ws.onerror = () => {
-      setConnectionStatus('DISCONNECTED');
+      startHttpPolling();
     };
 
     return () => {
       if (ws.readyState === 1) ws.close();
+      if (pollInterval) clearInterval(pollInterval);
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [sessionId, accessToken]);
@@ -232,42 +264,30 @@ export default function LiveHostView({ sessionId, onBack }) {
     }
   }, [status]);
 
-  // Host Action Handlers
-  const handleStartSession = () => {
+  // Host Action Handlers (WebSocket with HTTP REST Fallback)
+  const sendHostAction = async (action) => {
     if (wsRef.current && wsRef.current.readyState === 1) {
-      wsRef.current.send(JSON.stringify({ event: 'start_session', sessionId }));
+      wsRef.current.send(JSON.stringify({ event: action, sessionId }));
+      return;
     }
+    try {
+      await fetch(`/api/v1/live-sessions/${sessionId}/action`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+    } catch {}
   };
 
-  const handlePauseSession = () => {
-    if (wsRef.current && wsRef.current.readyState === 1) {
-      wsRef.current.send(JSON.stringify({ event: 'pause_session', sessionId }));
-    }
-  };
-
-  const handleResumeSession = () => {
-    if (wsRef.current && wsRef.current.readyState === 1) {
-      wsRef.current.send(JSON.stringify({ event: 'resume_session', sessionId }));
-    }
-  };
-
-  const handleShowLeaderboard = () => {
-    if (wsRef.current && wsRef.current.readyState === 1) {
-      wsRef.current.send(JSON.stringify({ event: 'show_leaderboard', sessionId }));
-    }
-  };
-
-  const handleNextQuestion = () => {
-    if (wsRef.current && wsRef.current.readyState === 1) {
-      wsRef.current.send(JSON.stringify({ event: 'next_question', sessionId }));
-    }
-  };
+  const handleStartSession = () => sendHostAction('start_session');
+  const handlePauseSession = () => sendHostAction('pause_session');
+  const handleResumeSession = () => sendHostAction('resume_session');
+  const handleShowLeaderboard = () => sendHostAction('show_leaderboard');
+  const handleNextQuestion = () => sendHostAction('next_question');
 
   const handleEndSession = () => {
     if (!window.confirm('Are you sure you want to conclude this live session?')) return;
-    if (wsRef.current && wsRef.current.readyState === 1) {
-      wsRef.current.send(JSON.stringify({ event: 'end_session', sessionId }));
-    }
+    sendHostAction('end_session');
   };
 
   const handleCopyCode = () => {
