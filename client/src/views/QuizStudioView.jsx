@@ -96,7 +96,19 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
         });
         const data = await res.json();
         if (data.success) {
-          setQuiz(data.data.quiz);
+          let loadedQuiz = data.data.quiz;
+          try {
+            const savedModes = JSON.parse(localStorage.getItem('qubeix_quiz_delivery_modes') || '{}');
+            if (savedModes[quizId] && loadedQuiz.delivery_mode !== savedModes[quizId]) {
+              loadedQuiz = { ...loadedQuiz, delivery_mode: savedModes[quizId] };
+              fetch(`/api/v1/quizzes/${quizId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+                body: JSON.stringify({ delivery_mode: savedModes[quizId] })
+              }).catch(() => {});
+            }
+          } catch {}
+          setQuiz(loadedQuiz);
           const loadedQuestions = (data.data.quiz.questions || []).map(q => {
             if (Array.isArray(q.options)) {
               return {
@@ -802,6 +814,11 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                       onClick={async () => {
                         const updated = { ...quiz, delivery_mode: m.key };
                         setQuiz(updated);
+                        try {
+                          const savedModes = JSON.parse(localStorage.getItem('qubeix_quiz_delivery_modes') || '{}');
+                          savedModes[quizId] = m.key;
+                          localStorage.setItem('qubeix_quiz_delivery_modes', JSON.stringify(savedModes));
+                        } catch {}
                         setSaveStatus('SAVING');
                         try {
                           const r = await fetch(`/api/v1/quizzes/${quizId}`, {

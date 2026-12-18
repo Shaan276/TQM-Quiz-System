@@ -333,7 +333,12 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
       });
       const qData = await qRes.json();
       if (qData.success) {
-        setQuizzes(qData.data.quizzes || []);
+        let loaded = qData.data.quizzes || [];
+        try {
+          const savedModes = JSON.parse(localStorage.getItem('qubeix_quiz_delivery_modes') || '{}');
+          loaded = loaded.map(q => savedModes[q.id] ? { ...q, delivery_mode: savedModes[q.id] } : q);
+        } catch {}
+        setQuizzes(loaded);
       }
 
       // 4. Fetch Hosted Live Sessions History
