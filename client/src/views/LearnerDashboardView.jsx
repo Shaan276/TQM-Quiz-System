@@ -359,47 +359,70 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
         </div>
       )}
 
-      {/* Top Header & Quick Actions */}
-      <div className="pb-5 border-b border-[#1E304D] flex flex-col md:flex-row md:items-center justify-between gap-5">
+      {/* Top Header & Quick Actions matching all.html Student Dashboard */}
+      <div className="bg-[#0B1628] border border-[#1E304D] rounded-md px-6 pt-5 pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#10B981] animate-pulse" />
-            <span className="text-xs text-[#34D399] font-bold tracking-wider uppercase">
-              Learner Arena &bull; Assessment Portal
-            </span>
-          </div>
-          <h1 className="text-3xl font-extrabold text-white tracking-tight flex items-center gap-3">
-            <GraduationCap className="text-[#34D399]" size={30} />
-            Assessment Hub
+          <h1 className="text-2xl font-bold text-[#F1F5F9] tracking-tight">
+            Student Assessment Workspace
           </h1>
-          <p className="text-sm text-[#94A3B8] mt-1.5">
-            Welcome back, <strong className="text-white font-semibold">{user?.name}</strong> &bull; Practice self-paced quizzes, review mistake corrections, and join live competitions.
+          <p className="text-sm text-[#CBD5E1] mt-0.5">
+            Welcome, <strong className="text-white">{user?.name}</strong> · Access assigned institutional assessments, review permitted results, and submit assessment requests.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => setActiveRoute('attempt-history')}
-            className="btn-secondary text-xs py-2.5 px-4 font-semibold gap-2"
+            className="px-3 py-2 rounded border border-[#1E304D] text-xs font-bold text-[#F1F5F9] hover:bg-[#101E34] flex items-center gap-1.5"
           >
-            <History size={15} className="text-[#38BDF8]" />
-            Past Attempts
+            <History size={14} className="text-[#38BDF8]" />
+            Results
           </button>
 
           <button
             onClick={() => setActiveRoute('mistake-notebook')}
-            className="btn-secondary text-xs py-2.5 px-4 font-semibold gap-2 text-[#34D399] border-[#34D399]/30 hover:border-[#34D399]/60"
+            className="px-3 py-2 rounded border border-[#1E304D] text-xs font-bold text-[#34D399] hover:bg-[#101E34] flex items-center gap-1.5"
           >
-            <BookMarked size={15} />
+            <BookMarked size={14} />
             Mistake Notebook
             {analytics?.mistakes?.unresolved > 0 && (
-              <span className="ml-1 px-2 py-0.5 rounded-full bg-[#F43F5E] text-white text-[10px] font-bold shadow-sm">
+              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-[#F43F5E] text-white text-[10px] font-bold">
                 {analytics.mistakes.unresolved}
               </span>
             )}
           </button>
+
+          <button
+            onClick={() => setActiveRoute('questions-requests')}
+            className="px-3.5 py-2 rounded border border-[#1E304D] text-xs font-bold text-[#F1F5F9] hover:bg-[#101E34]"
+          >
+            Raise a Request
+          </button>
         </div>
       </div>
+
+      {/* Priority Active Assessment Banner matching all.html Student Dashboard */}
+      {quizzes.length > 0 && (
+        <section className="bg-[#0B1628] border border-[#34D399]/40 rounded-md p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-[#064E3B] text-[#A7F3D0] text-xs font-bold">Active Now</span>
+              <span className="font-mono text-xs text-[#FBBF24]">{quizzes[0].time_limit_sec ? `${Math.round(quizzes[0].time_limit_sec / 60)}m Window` : 'Open Window'}</span>
+            </div>
+            <h2 className="text-lg font-semibold text-[#F1F5F9]">{quizzes[0].title}</h2>
+            <p className="text-xs text-[#CBD5E1]">
+              {quizzes[0].question_count || 0} Questions · {quizzes[0].total_marks || quizzes[0].question_count || 0} Marks · {quizzes[0].creator_name || 'Faculty'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onStartAttempt && onStartAttempt(quizzes[0].id)}
+            className="px-5 py-2.5 rounded bg-[#34D399] text-[#022C22] font-bold text-xs hover:bg-[#10B981] shrink-0"
+          >
+            Start Assessment
+          </button>
+        </section>
+      )}
 
       {/* Institutional Enrollment Status Banner (Full-Width - Fix for img1) */}
       {enrollment && enrollment.status === 'ACTIVE' ? (

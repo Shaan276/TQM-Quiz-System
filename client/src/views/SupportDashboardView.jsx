@@ -57,51 +57,74 @@ export default function SupportDashboardView() {
   };
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-24 md:pb-16">
-      <div className="pb-5 border-b border-[#1E304D]">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#34D399]">Technical &amp; Account Helpdesk</p>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-0.5">
-          QUBEIX Support Console
-        </h1>
-        <p className="text-xs sm:text-sm text-[#94A3B8] mt-1">
-          Welcome, {user?.name}. Resolve login, registration, PIN joining, and submission issues. Assessment marks and answer keys remain strictly restricted.
-        </p>
+    <div className="w-full max-w-[1440px] mx-auto space-y-5 pb-24 md:pb-16">
+      {/* Header matching all.html Support Dashboard */}
+      <div className="bg-[#0B1628] border border-[#1E304D] rounded-md px-6 pt-5">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4">
+          <div>
+            <h1 className="text-2xl font-bold text-[#F1F5F9]">Support Operations Dashboard</h1>
+            <p className="text-sm text-[#CBD5E1] mt-0.5">
+              Handle login, verification, and technical assessment issues within scoped support permissions.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => { setTab('inbox'); setStatusFilter('OPEN'); }}
+              className="px-3 py-1.5 rounded border border-[#1E304D] text-xs font-bold text-[#F1F5F9] hover:bg-[#101E34]"
+            >
+              View Open ({tickets.filter(t => t.status === 'OPEN').length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('mine')}
+              className="px-3 py-1.5 rounded bg-[#34D399] text-[#022C22] text-xs font-bold hover:bg-[#10B981]"
+            >
+              Open My Queue ({tickets.length})
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center gap-6 overflow-x-auto no-scrollbar">
+          {[
+            { id: 'inbox', label: 'Ticket Inbox' },
+            { id: 'mine', label: 'My Assigned Tickets' },
+            { id: 'escalations', label: 'Escalations' },
+            { id: 'lookup', label: 'Users & Organizations' },
+            { id: 'kb', label: 'Knowledge Base' }
+          ].map(t => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`py-2.5 text-sm whitespace-nowrap transition-colors border-b-2 font-bold ${
+                tab === t.id ? 'border-[#34D399] text-[#34D399]' : 'border-transparent text-[#CBD5E1] hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Stitch Unified Support Metric Strip */}
-      <section className="bg-[#0B1628] border border-[#1E304D] rounded-xl grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#1E304D]">
-        {[
-          { label: 'Total Tickets', value: tickets.length, color: 'text-white' },
-          { label: 'Open / Pending', value: tickets.filter(t => t.status === 'OPEN').length, color: 'text-[#FBBF24]' },
-          { label: 'Escalated', value: tickets.filter(t => t.status === 'ESCALATED').length, color: 'text-[#F87171]' },
-          { label: 'Resolved', value: tickets.filter(t => t.status === 'RESOLVED').length, color: 'text-[#34D399]' }
-        ].map((m) => (
-          <div key={m.label} className="p-4 flex flex-col gap-0.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">{m.label}</span>
-            <span className={`text-2xl font-bold tabular-nums font-mono ${m.color}`}>{m.value}</span>
-          </div>
-        ))}
-      </section>
-
-      <div className="border-b border-[#1E304D] flex items-center gap-6 overflow-x-auto no-scrollbar">
-        {[
-          { id: 'inbox', label: 'Ticket Inbox' },
-          { id: 'mine', label: 'My Assigned Tickets' },
-          { id: 'escalations', label: 'Escalations' },
-          { id: 'lookup', label: 'User & Institution Lookup' },
-          { id: 'kb', label: 'Knowledge Base' }
-        ].map(t => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`pb-2.5 text-xs whitespace-nowrap transition-colors border-b-2 ${
-              tab === t.id ? 'border-[#34D399] text-[#34D399] font-bold' : 'border-transparent text-[#94A3B8] hover:text-white font-semibold'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* 4-Card Metric Grid matching all.html */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Total Open</p>
+          <p className="font-mono text-2xl font-bold text-[#F1F5F9] tabular-nums mt-1">{tickets.filter(t => t.status === 'OPEN').length}</p>
+          <p className="font-mono text-xs text-[#94A3B8] mt-1">{tickets.length} Total in view</p>
+        </div>
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Waiting Response</p>
+          <p className="font-mono text-2xl font-bold text-[#F1F5F9] tabular-nums mt-1">{tickets.filter(t => t.status === 'IN_PROGRESS').length}</p>
+        </div>
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Escalated / Overdue</p>
+          <p className="font-mono text-2xl font-bold text-[#F87171] tabular-nums mt-1">{tickets.filter(t => t.status === 'ESCALATED').length}</p>
+        </div>
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Resolved Today</p>
+          <p className="font-mono text-2xl font-bold text-[#34D399] tabular-nums mt-1">{tickets.filter(t => t.status === 'RESOLVED').length}</p>
+        </div>
       </div>
 
       {['inbox', 'mine', 'escalations'].includes(tab) && (

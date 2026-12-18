@@ -670,35 +670,34 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
   }
 
   return (
-    <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-24 md:pb-16">
+    <div className="w-full max-w-[1440px] mx-auto space-y-5 pb-24 md:pb-16">
       
-      {/* Top Header & CTAs */}
-      <div className="pb-5 border-b border-[#1E304D] flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+      {/* Top Header & CTAs matching all.html Teacher Dashboard */}
+      <div className="bg-[#0B1628] border border-[#1E304D] rounded-md px-6 pt-5 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold text-white tracking-tight flex items-center gap-3">
-            <Zap className="text-[#10B981] fill-current" size={28} />
-            Quiz Studio & Assessment Center
+          <h1 className="text-2xl font-bold text-[#F1F5F9] tracking-tight">
+            Teacher Assessment Command Centre
           </h1>
-          <p className="text-sm text-[#94A3B8] mt-1.5">
-            Author interactive assessments, configure scoring policies, and publish quizzes.
+          <p className="text-sm text-[#CBD5E1] mt-0.5">
+            Create assessments, monitor live participation, evaluate descriptive scripts, and publish results.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             onClick={() => setActiveRoute('question-bank')}
-            className="btn-secondary text-xs py-2.5 px-4 font-semibold gap-2"
+            className="px-3 py-2 rounded border border-[#1E304D] text-xs font-bold text-[#F1F5F9] hover:bg-[#101E34] flex items-center gap-1.5"
           >
-            <Database size={15} />
+            <Database size={14} />
             Question Bank ({metrics.bankQuestionsCount})
           </button>
           
           <button
             onClick={handleCreateNewQuiz}
-            className="btn-emerald-primary text-xs py-2.5 px-5 font-bold shadow-lg shadow-[#10B981]/20 gap-2"
+            className="px-3.5 py-2 rounded bg-[#34D399] text-[#022C22] text-xs font-bold hover:bg-[#10B981] flex items-center gap-1.5"
           >
-            <Plus size={16} />
-            Create New Quiz
+            <Plus size={15} />
+            Create Assessment
           </button>
         </div>
       </div>
@@ -719,44 +718,80 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         </div>
       )}
 
-      {/* Stitch Unified 4-Metric Strip */}
-      <section aria-label="Teacher studio metrics" className="bg-[#0B1628] border border-[#1E304D] rounded-xl grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#1E304D]">
-        <div className="p-4 flex flex-col gap-1">
-          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
-            Total Quizzes
-            <Layers size={14} className="text-[#38BDF8]" />
-          </p>
-          <p className="text-2xl font-bold text-white font-mono tabular-nums">{metrics.totalQuizzes}</p>
-          <span className="text-xs text-[#CBD5E1]">Authored by you</span>
+      {/* 4-Card Metric Grid matching all.html Teacher Dashboard */}
+      <section aria-label="Teacher studio metrics" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Assessments Created</p>
+          <p className="font-mono text-2xl font-bold text-[#F1F5F9] tabular-nums mt-1">{metrics.totalQuizzes}</p>
+          <p className="font-mono text-xs text-[#94A3B8] mt-1">{metrics.publishedQuizzes} Published · {metrics.draftQuizzes} Draft</p>
         </div>
 
-        <div className="p-4 flex flex-col gap-1">
-          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
-            Published Quizzes
-            <CheckCircle2 size={14} className="text-[#34D399]" />
-          </p>
-          <p className="text-2xl font-bold text-[#34D399] font-mono tabular-nums">{metrics.publishedQuizzes}</p>
-          <span className="text-xs text-[#CBD5E1]">Live for students</span>
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Published Quizzes</p>
+          <p className="font-mono text-2xl font-bold text-[#34D399] tabular-nums mt-1">{metrics.publishedQuizzes}</p>
+          <p className="font-mono text-xs text-[#94A3B8] mt-1">Live for students</p>
         </div>
 
-        <div className="p-4 flex flex-col gap-1">
-          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
-            Draft Quizzes
-            <Clock size={14} className="text-[#FBBF24]" />
-          </p>
-          <p className="text-2xl font-bold text-[#FBBF24] font-mono tabular-nums">{metrics.draftQuizzes}</p>
-          <span className="text-xs text-[#CBD5E1]">Work in progress</span>
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Pending Requests</p>
+          <p className="font-mono text-2xl font-bold text-[#FBBF24] tabular-nums mt-1">{challenges.filter(c => c.status === 'PENDING').length}</p>
+          <p className="font-mono text-xs text-[#94A3B8] mt-1">Student clarifications</p>
         </div>
 
-        <div className="p-4 flex flex-col gap-1">
-          <p className="text-[11px] uppercase font-bold tracking-wider text-[#94A3B8] flex items-center justify-between">
-            Total Questions
-            <HelpCircle size={14} className="text-[#A78BFA]" />
-          </p>
-          <p className="text-2xl font-bold text-[#A78BFA] font-mono tabular-nums">{metrics.totalQuestions}</p>
-          <span className="text-xs text-[#CBD5E1]">Across all quizzes</span>
+        <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+          <p className="text-xs font-bold text-[#94A3B8]">Total Questions</p>
+          <p className="font-mono text-2xl font-bold text-[#A78BFA] tabular-nums mt-1">{metrics.totalQuestions}</p>
+          <p className="font-mono text-xs text-[#94A3B8] mt-1">Across all quizzes</p>
         </div>
       </section>
+
+      {/* 12-Column Overview Split matching all.html Teacher Dashboard */}
+      {dashboardTab === 'quizzes' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <section className="lg:col-span-7 bg-[#0B1628] border border-[#1E304D] rounded-md overflow-hidden">
+            <div className="p-3.5 border-b border-[#1E304D] bg-[#101E34] flex items-center justify-between">
+              <span className="text-xs font-bold text-[#F1F5F9]">Active &amp; Upcoming Assessments</span>
+              <span className="font-mono text-xs text-[#34D399]">{quizzes.filter(q => q.status === 'PUBLISHED').length} Published</span>
+            </div>
+            <div className="divide-y divide-[#1E304D]">
+              {quizzes.slice(0, 3).map((q) => (
+                <div key={q.id} className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F1F5F9] truncate">{q.title}</p>
+                    <p className="font-mono text-xs text-[#94A3B8]">{q.category || 'General'} · {q.question_count || 0} Questions</p>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 ${q.status === 'PUBLISHED' ? 'bg-[#064E3B] text-[#A7F3D0]' : 'bg-[#0C4A6E] text-[#BAE6FD]'}`}>
+                    {q.status === 'PUBLISHED' ? 'Active' : q.status}
+                  </span>
+                </div>
+              ))}
+              {quizzes.length === 0 && <div className="p-4 text-xs text-[#94A3B8]">No assessments created yet.</div>}
+            </div>
+          </section>
+
+          <section className="lg:col-span-5 bg-[#0B1628] border border-[#1E304D] rounded-md overflow-hidden">
+            <div className="p-3.5 border-b border-[#1E304D] bg-[#101E34]">
+              <span className="text-xs font-bold text-[#F1F5F9]">Pending Evaluations &amp; Clarifications</span>
+            </div>
+            <div className="divide-y divide-[#1E304D]">
+              {challenges.filter(c => c.status === 'PENDING').slice(0, 3).map((c) => (
+                <div key={c.id} className="p-3.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#F1F5F9] truncate">{c.quiz_title || 'Assessment Query'}</p>
+                    <p className="font-mono text-xs text-[#FBBF24] truncate">{c.student_name} · {c.status}</p>
+                  </div>
+                  <button type="button" onClick={() => setDashboardTab('challenges')} className="px-2.5 py-1 rounded bg-[#34D399] text-[#022C22] text-xs font-bold shrink-0">
+                    Review
+                  </button>
+                </div>
+              ))}
+              {challenges.filter(c => c.status === 'PENDING').length === 0 && (
+                <div className="p-4 text-xs text-[#94A3B8]">All student queries and evaluations are up to date.</div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Primary Dashboard Navigation Tabs */}
       <div className="flex items-center gap-4 border-b border-[#1B2A44] pb-2 overflow-x-auto">
