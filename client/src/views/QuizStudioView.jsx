@@ -400,11 +400,17 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
     }
   };
 
-  // Publish / Unpublish
+  // Publish / Unpublish (flush delivery_mode first so recent mode changes are never lost)
   const handleTogglePublish = async () => {
     const isPub = quiz.status === 'PUBLISHED';
     const endpoint = isPub ? `/api/v1/quizzes/${quizId}/unpublish` : `/api/v1/quizzes/${quizId}/publish`;
     try {
+      await fetch(`/api/v1/quizzes/${quizId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+        body: JSON.stringify({ delivery_mode: quiz.delivery_mode || 'ASSESSMENT' })
+      }).catch(() => {});
+
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${accessToken}` }
@@ -793,10 +799,27 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                     <button
                       key={m.key}
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         const updated = { ...quiz, delivery_mode: m.key };
                         setQuiz(updated);
-                        triggerAutosave(updated, questions);
+                        setSaveStatus('SAVING');
+                        try {
+                          const r = await fetch(`/api/v1/quizzes/${quizId}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
+                            body: JSON.stringify({ delivery_mode: m.key })
+                          });
+                          const d = await r.json();
+                          if (d.success) {
+                            setSaveStatus('SAVED');
+                            setLastSavedAt(new Date());
+                            setSaveError('');
+                          } else {
+                            triggerAutosave(updated, questions);
+                          }
+                        } catch {
+                          triggerAutosave(updated, questions);
+                        }
                       }}
                       className={`p-2.5 rounded-xl border text-left transition-all ${
                         active

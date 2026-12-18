@@ -183,6 +183,7 @@ router.get('/discover', authenticateToken, async (req, res, next) => {
         q.shuffle_questions,
         q.shuffle_options,
         q.show_explanations,
+        q.delivery_mode,
         q.version,
         q.created_at,
         q.updated_at,
