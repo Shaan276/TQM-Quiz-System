@@ -331,6 +331,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
 
       // 3. Fetch quizzes with query params
       const params = new URLSearchParams();
+      params.append('limit', '50');
       if (search.trim()) params.append('search', search.trim());
       if (category) params.append('category', category);
       if (status) params.append('status', status);
