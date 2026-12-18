@@ -314,6 +314,34 @@ class LiveSessionManager {
       throw new Error('This quiz has no questions');
     }
 
+    // Enforce single active live session per teacher: disband any existing active session
+    const existingActive = await dbAll(
+      `SELECT id, join_code FROM quiz_sessions WHERE host_id = ? AND status NOT IN ('COMPLETED', 'CANCELLED')`,
+      [hostUser.id]
+    );
+    for (const oldSess of existingActive) {
+      const memSess = activeSessions.get(oldSess.id);
+      if (memSess) {
+        if (memSess.timer) {
+          clearTimeout(memSess.timer);
+          memSess.timer = null;
+        }
+        memSess.status = 'CANCELLED';
+        broadcast(memSess, 'session_ended', { reason: 'Host started a new live session.' });
+        pinToSessionId.delete(String(memSess.joinCode).toUpperCase());
+        activeSessions.delete(oldSess.id);
+      }
+      if (oldSess.join_code) {
+        pinToSessionId.delete(String(oldSess.join_code).toUpperCase());
+      }
+    }
+    if (existingActive.length > 0) {
+      await dbRun(
+        `UPDATE quiz_sessions SET status = 'CANCELLED', ended_at = CURRENT_TIMESTAMP WHERE host_id = ? AND status NOT IN ('COMPLETED', 'CANCELLED')`,
+        [hostUser.id]
+      );
+    }
+
     const joinCode = await generateUniquePIN(hostUser?.name || 'Teacher');
     const sessionId = generateUUID();
 

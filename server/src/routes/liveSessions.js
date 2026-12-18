@@ -476,10 +476,10 @@ router.post('/:id/join-http', authenticateToken, async (req, res, next) => {
         ws: null
       });
       await dbRun(
-        `INSERT OR IGNORE INTO session_participants (id, session_id, user_id, display_name, score, streak)
-         VALUES (?, ?, ?, ?, 0, 0)`,
+        `INSERT OR IGNORE INTO session_participants (id, session_id, user_id, display_name, score, correct_count, rank, is_connected)
+         VALUES (?, ?, ?, ?, 0, 0, 0, 1)`,
         [`sp-${id}-${req.user.id}`, id, req.user.id, req.user.name || 'Participant']
-      ).catch(() => {});
+      );
     } else {
       existing.connected = true;
     }
