@@ -60,6 +60,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
   const [bankQuestions, setBankQuestions] = useState([]);
   const [selectedBankQIds, setSelectedBankQIds] = useState([]);
   const [bankLoading, setBankLoading] = useState(false);
+  const [bankSearch, setBankSearch] = useState('');
 
   // Bank Auto-save and sync states for new/written questions (Compulsory)
   const autoSaveNewToBank = true;
@@ -546,7 +547,12 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
             });
             const d = await r.json();
             const qList = d.data?.quiz?.questions || d.data?.questions || [];
-            return d.success ? qList.map(qq => ({ ...qq, quiz_title: oq.title })) : [];
+            return d.success ? qList.map(qq => ({
+              ...qq,
+              quiz_title: oq.title,
+              category: qq.category || oq.category,
+              creator_name: oq.creator_name || 'Instructor'
+            })) : [];
           } catch {
             return [];
           }
@@ -657,7 +663,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
       )}
 
       {/* Top Floating Command Bar */}
-      <div className="dashboard-card p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 sticky top-4 z-30 shadow-2xl backdrop-blur-md bg-[#0B111D]/95">
+      <div className="dashboard-card p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 sticky top-4 z-30 shadow-xl bg-[#0B111D]">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => {
@@ -673,43 +679,43 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
           </button>
 
           <div className="min-w-0">
-            <h2 className="text-sm font-extrabold text-white truncate max-w-[200px] sm:max-w-xs md:max-w-md">
+            <h2 className="text-sm font-extrabold text-white truncate max-w-[220px] sm:max-w-xs">
               {quiz.title || 'Untitled Quiz'}
             </h2>
-            <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
-              <span className="text-[#34D399] font-semibold truncate max-w-[120px]">
-                Subject: {quiz.category || 'General'}
+            <div className="flex items-center gap-2 text-[11px] text-[#64748B] whitespace-nowrap">
+              <span className="text-[#34D399] font-semibold truncate max-w-[140px]">
+                {quiz.category || 'General'}
               </span>
               <span>&bull;</span>
-              <span>{questions.length} Qs</span>
+              <span className="shrink-0">{questions.length} Qs</span>
               <span>&bull;</span>
-              <span>{totalPoints} Pts</span>
+              <span className="shrink-0">{totalPoints} Pts</span>
             </div>
           </div>
 
           {/* Autosave Status Badge */}
-          <div className="ml-2 hidden sm:flex items-center">
+          <div className="ml-1 hidden sm:flex items-center shrink-0">
             {saveStatus === 'SAVED' && (
-              <span className="h-7 px-2.5 rounded-lg bg-[#10B981]/15 text-[#34D399] text-[10px] font-semibold flex items-center gap-1.5 border border-[#10B981]/25">
+              <span className="h-7 px-2.5 rounded-lg bg-[#10B981]/15 text-[#34D399] text-[10px] font-semibold flex items-center gap-1 border border-[#10B981]/25 whitespace-nowrap">
                 <CheckCircle2 size={12} /> Saved
               </span>
             )}
             {saveStatus === 'SAVING' && (
-              <span className="h-7 px-2.5 rounded-lg bg-[#06B6D4]/15 text-[#06B6D4] text-[10px] font-semibold flex items-center gap-1.5 animate-pulse border border-[#06B6D4]/25">
+              <span className="h-7 px-2.5 rounded-lg bg-[#06B6D4]/15 text-[#06B6D4] text-[10px] font-semibold flex items-center gap-1 animate-pulse border border-[#06B6D4]/25 whitespace-nowrap">
                 <span className="w-2 h-2 border-2 border-[#06B6D4] border-t-transparent rounded-full animate-spin" />
                 Saving...
               </span>
             )}
             {saveStatus === 'DIRTY' && (
-              <span className="h-7 px-2.5 rounded-lg bg-[#F59E0B]/15 text-[#F59E0B] text-[10px] font-semibold flex items-center gap-1.5 border border-[#F59E0B]/25">
+              <span className="h-7 px-2.5 rounded-lg bg-[#F59E0B]/15 text-[#F59E0B] text-[10px] font-semibold flex items-center gap-1 border border-[#F59E0B]/25 whitespace-nowrap">
                 <Clock size={12} /> Unsaved
               </span>
             )}
           </div>
         </div>
 
-        {/* Action Buttons Group - Responsive wrapping */}
-        <div className="flex items-center gap-2 flex-wrap">
+        {/* Action Buttons Group - Crisp single-row on desktop */}
+        <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap shrink-0">
           <button
             onClick={() => handleAddQuestionBelow(questions.length - 1, 'MCQ_SINGLE')}
             className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold bg-[#10B981] hover:bg-[#059669] text-white shadow-sm transition-all whitespace-nowrap shrink-0"
@@ -1844,10 +1850,10 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
 
       {/* IMPORT FROM BANK MODAL (Whole Quiz or Particular Questions) */}
       {showBankModal && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="dashboard-card max-w-2xl w-full p-6 space-y-4 animate-fadeIn max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="dashboard-card max-w-2xl w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
             
-            <div className="flex items-center justify-between pb-3 border-b border-[#1B2A44]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#1B2A44] shrink-0">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <FolderInput size={18} className="text-[#06B6D4]" />
                 Import Questions from Bank or Existing Quizzes
@@ -1857,12 +1863,23 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
               </button>
             </div>
 
+            {/* Search Input (quiz name, question text, subject, or teacher name) */}
+            <div className="shrink-0">
+              <input
+                type="text"
+                value={bankSearch}
+                onChange={(e) => setBankSearch(e.target.value)}
+                placeholder="Search by quiz name, question text, subject, or teacher name..."
+                className="w-full py-2 px-3.5 rounded-xl bg-[#0B111D] border border-[#2D436B] text-xs text-white placeholder:text-[#64748B] outline-none focus:border-[#38BDF8]"
+              />
+            </div>
+
             {/* Modal Tabs */}
-            <div className="flex items-center gap-2 border-b border-[#1B2A44] pb-2">
+            <div className="flex items-center gap-2 border-b border-[#1B2A44] pb-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setBankTab('quizzes')}
-                className={`text-xs py-1.5 px-3 rounded-lg font-bold transition-all ${
+                className={`text-xs py-1.5 px-3 rounded-lg font-bold ${
                   bankTab === 'quizzes' ? 'bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/30' : 'text-[#94A3B8]'
                 }`}
               >
@@ -1872,7 +1889,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
               <button
                 type="button"
                 onClick={() => setBankTab('individual')}
-                className={`text-xs py-1.5 px-3 rounded-lg font-bold transition-all ${
+                className={`text-xs py-1.5 px-3 rounded-lg font-bold ${
                   bankTab === 'individual' ? 'bg-[#06B6D4]/20 text-[#06B6D4] border border-[#06B6D4]/30' : 'text-[#94A3B8]'
                 }`}
               >
@@ -1880,32 +1897,41 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
               </button>
             </div>
 
+            <div className="overflow-y-auto overscroll-contain pr-1 flex-1 space-y-3">
             {/* Tab 1: Whole Quiz Import */}
-            {bankTab === 'quizzes' && (
+            {bankTab === 'quizzes' && (() => {
+              const qTerm = bankSearch.trim().toLowerCase();
+              const filteredQuizzes = qTerm
+                ? bankQuizzes.filter(bq =>
+                    `${bq.title || ''} ${bq.category || ''} ${bq.creator_name || ''}`.toLowerCase().includes(qTerm)
+                  )
+                : bankQuizzes;
+              return (
               <div className="space-y-3">
                 <p className="text-xs text-[#94A3B8]">
                   Select an entire existing quiz to clone all of its questions into this quiz:
                 </p>
 
-                {bankQuizzes.length === 0 ? (
-                  <p className="text-xs text-[#64748B] py-6 text-center">No other quizzes found in your account.</p>
+                {filteredQuizzes.length === 0 ? (
+                  <p className="text-xs text-[#64748B] py-6 text-center">No matching quizzes found.</p>
                 ) : (
-                  bankQuizzes.map((bQuiz) => (
+                  filteredQuizzes.map((bQuiz) => (
                     <div
                       key={bQuiz.id}
-                      className="p-3.5 rounded-xl bg-[#121D32] border border-[#1F304E] flex items-center justify-between gap-3 hover:border-[#34D399] transition-all"
+                      className="p-3.5 rounded-xl bg-[#121D32] border border-[#1F304E] flex items-center justify-between gap-3 hover:border-[#34D399]"
                     >
-                      <div>
-                        <h4 className="text-xs font-bold text-white">{bQuiz.title}</h4>
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-bold text-white truncate">{bQuiz.title}</h4>
                         <span className="text-[10px] text-[#34D399]">
                           Subject: {bQuiz.category} &bull; {bQuiz.question_count || 0} Questions
+                          {bQuiz.creator_name ? ` • By ${bQuiz.creator_name}` : ''}
                         </span>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => handleImportWholeQuiz(bQuiz.id)}
-                        className="btn-emerald-primary text-xs py-1.5 px-3 font-bold"
+                        className="btn-emerald-primary text-xs py-1.5 px-3 font-bold shrink-0"
                       >
                         Import Whole Quiz
                       </button>
@@ -1913,13 +1939,21 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                   ))
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* Tab 2: Individual Questions Import */}
-            {bankTab === 'individual' && (
+            {bankTab === 'individual' && (() => {
+              const qTerm = bankSearch.trim().toLowerCase();
+              const filteredQuestions = qTerm
+                ? bankQuestions.filter(bq =>
+                    `${bq.question_text || ''} ${bq.quiz_title || ''} ${bq.category || ''} ${bq.creator_name || ''}`.toLowerCase().includes(qTerm)
+                  )
+                : bankQuestions;
+              return (
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs text-[#94A3B8]">
-                  <span>Check specific questions to import:</span>
+                  <span>Showing {filteredQuestions.length} of {bankQuestions.length} questions:</span>
                   <button
                     type="button"
                     onClick={handleImportSelectedBankQuestions}
@@ -1930,8 +1964,8 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                   </button>
                 </div>
 
-                <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
-                  {bankQuestions.map((bQ) => {
+                <div className="space-y-2">
+                  {filteredQuestions.map((bQ) => {
                     const isSelected = selectedBankQIds.includes(bQ.id);
                     return (
                       <div
@@ -1943,7 +1977,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                             setSelectedBankQIds([...selectedBankQIds, bQ.id]);
                           }
                         }}
-                        className={`p-3 rounded-xl border flex items-center gap-3 cursor-pointer transition-all ${
+                        className={`p-3 rounded-xl border flex items-center gap-3 cursor-pointer ${
                           isSelected ? 'bg-[#06B6D4]/15 border-[#06B6D4]' : 'bg-[#121D32] border-[#1F304E]'
                         }`}
                       >
@@ -1956,8 +1990,8 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
 
                         <div className="flex-1 overflow-hidden">
                           <p className="text-xs font-semibold text-white truncate">{bQ.question_text}</p>
-                          <span className="text-[10px] text-[#64748B]">
-                            {bQ.question_type} &bull; Subject: {bQ.category}
+                          <span className="text-[10px] text-[#94A3B8] truncate block">
+                            {bQ.question_type} &bull; {bQ.quiz_title ? `${bQ.quiz_title} • ` : ''}{bQ.category || 'General'}{bQ.creator_name ? ` • ${bQ.creator_name}` : ''}
                           </span>
                         </div>
                       </div>
@@ -1965,7 +1999,9 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
+            </div>
 
           </div>
         </div>

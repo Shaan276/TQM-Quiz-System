@@ -50,8 +50,8 @@ export default function QuizResultView({ attemptId, onRetake, onReviewMistakes, 
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          quizId: data.quiz.id,
-          questionId: challengeModalItem.question_id,
+          quizId: data.quiz?.id || data.attempt?.quiz_id,
+          questionId: challengeModalItem.question_id || challengeModalItem.id,
           attemptId: attemptId || null,
           studentAnswer: challengeModalItem.user_answer || '',
           officialAnswer: challengeModalItem.correct_answer || '',

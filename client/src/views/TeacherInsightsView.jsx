@@ -268,7 +268,7 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
   // Load tab-specific data on tab change
   useEffect(() => {
     if (!accessToken) return;
-    if (activeTab === 'questions') {
+    if (activeTab === 'questions' || activeTab === 'focus') {
       fetchQuestions();
     } else if (activeTab === 'students') {
       fetchStudents();
@@ -435,6 +435,18 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
         >
           <HelpCircle size={15} />
           Question-Level Analysis &amp; Distractors
+        </button>
+
+        <button
+          onClick={() => setActiveTab('focus')}
+          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+            activeTab === 'focus'
+              ? 'border-[#F43F5E] text-[#FB7185]'
+              : 'border-transparent text-[#94A3B8] hover:text-white'
+          }`}
+        >
+          <Target size={15} />
+          Questions to Focus (&lt;50%)
         </button>
 
         <button
@@ -988,6 +1000,76 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
 
         </div>
       )}
+
+      {/* SUB-TAB 2B: QUESTIONS TO FOCUS (<50% ACCURACY) */}
+      {activeTab === 'focus' && (() => {
+        const focusQuestions = questionsData
+          .filter(q => (q.attemptedCount || 0) > 0 && (q.accuracy || 0) < 50)
+          .sort((a, b) => (a.accuracy || 0) - (b.accuracy || 0));
+        return (
+          <div className="space-y-4">
+            <div className="dashboard-card p-5 border border-[#F43F5E]/30 bg-[#170E14]/60 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-black text-[#FB7185] flex items-center gap-2">
+                  <Target size={16} /> Questions &amp; Topics Requiring Re-Teaching (&lt;50% Accuracy)
+                </h3>
+                <p className="text-xs text-[#94A3B8] mt-0.5">
+                  Automatically highlights low-accuracy questions so you can revisit and teach these concepts in class.
+                </p>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-[#F43F5E]/20 border border-[#F43F5E]/40 text-xs font-bold text-[#FB7185]">
+                {focusQuestions.length} Focus Question(s)
+              </span>
+            </div>
+
+            {loadingQuestions ? (
+              <div className="py-12 text-center text-xs text-[#94A3B8]">Analyzing low-accuracy questions...</div>
+            ) : focusQuestions.length === 0 ? (
+              <div className="dashboard-card p-10 text-center text-xs text-[#34D399]">
+                No attempted questions currently below 50% accuracy! Great class mastery.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {focusQuestions.map(q => (
+                  <div key={q.id} className="dashboard-card p-5 border-l-4 border-l-[#F43F5E] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <span className="px-2 py-0.5 rounded bg-[#F43F5E]/20 text-[#FB7185] font-mono font-bold">
+                          {q.accuracy}% Accuracy
+                        </span>
+                        <span className="px-2 py-0.5 rounded bg-[#121D32] text-[#38BDF8] font-semibold">
+                          Topic: {q.topic || q.quizCategory || 'General'}
+                        </span>
+                        <span className="text-[#94A3B8]">{q.quizTitle}</span>
+                      </div>
+                      {onNavigateToQuizStudio && (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateToQuizStudio(q.quizId)}
+                          className="text-xs text-[#38BDF8] hover:underline font-semibold"
+                        >
+                          Open Quiz &rarr;
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-sm font-bold text-white">{q.questionText}</p>
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-[#94A3B8]">
+                      <span>Correct: <strong className="text-[#34D399]">{q.correctCount}</strong></span>
+                      <span>Incorrect: <strong className="text-[#FB7185]">{q.incorrectCount}</strong></span>
+                      <span>Answer Key: <strong className="text-white">{q.correctAnswerText}</strong></span>
+                    </div>
+                    {q.mostCommonDistractor && (
+                      <div className="p-2.5 rounded-xl bg-[#F43F5E]/10 border border-[#F43F5E]/30 text-xs text-[#FB7185]">
+                        <strong>Common Misconception:</strong> {q.mostCommonDistractor.count} student(s) ({q.mostCommonDistractor.percentage}%) chose Option {q.mostCommonDistractor.option_key} (&ldquo;{q.mostCommonDistractor.option_text}&rdquo;). Recommend re-teaching <strong>{q.topic || q.quizCategory || 'this topic'}</strong>.
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ============================================================ */}
       {/* SUB-TAB 3: STUDENT ROSTER INSIGHTS */}
