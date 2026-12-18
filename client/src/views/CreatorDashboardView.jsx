@@ -275,6 +275,16 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
 
   // Start Test / Launch Mode Modal state
   const [launchModalQuiz, setLaunchModalQuiz] = useState(null);
+  const [launchSettings, setLaunchSettings] = useState({
+    shuffleQuestions: false,
+    shuffleOptions: false,
+    leaderboardMode: 'LIVE',
+    anonymousLeaderboard: false,
+    tieBreaker: 'FASTEST_TIME',
+    showCorrectAnswers: true,
+    enforceFullscreen: true,
+    timeLimitOverride: ''
+  });
 
   const isCreatorOrAdmin = ['CREATOR', 'TEACHER', 'ADMIN', 'SUPER_ADMIN'].includes((user?.role || '').toUpperCase());
 
@@ -563,16 +573,30 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
     }
   };
 
-  // Host live multiplayer session
-  const handleHostLiveSession = async (quizId) => {
+  // Host live multiplayer or student-paced live session
+  const handleHostLiveSession = async (quizId, customOptions = null) => {
     try {
+      const opts = customOptions || launchSettings;
       const res = await fetch('/api/v1/live-sessions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${accessToken}`
         },
-        body: JSON.stringify({ quizId })
+        body: JSON.stringify({
+          quizId,
+          options: {
+            selfPaced: Boolean(opts.selfPaced),
+            shuffleQuestions: Boolean(opts.shuffleQuestions),
+            shuffleOptions: Boolean(opts.shuffleQuestions && opts.shuffleOptions),
+            leaderboardMode: opts.leaderboardMode || 'LIVE',
+            anonymousLeaderboard: Boolean(opts.anonymousLeaderboard),
+            tieBreaker: opts.tieBreaker || 'FASTEST_TIME',
+            showCorrectAnswers: opts.showCorrectAnswers !== false,
+            enforceFullscreen: opts.enforceFullscreen !== false,
+            timeLimitOverride: opts.timeLimitOverride ? Number(opts.timeLimitOverride) : null
+          }
+        })
       });
       const data = await res.json();
       if (data.success && data.data?.sessionId) {
@@ -1677,6 +1701,11 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                                 <p className="font-bold text-white flex items-center gap-1.5">
                                   <span>#{p.rank || '-'}</span>
                                   <span>{p.display_name}</span>
+                                  {(p.isGuest || String(p.user_id || '').startsWith('guest-')) && (
+                                    <span className="text-[9px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-1.5 py-0.5 rounded border border-[#38BDF8]/30">
+                                      GUEST
+                                    </span>
+                                  )}
                                 </p>
                                 <p className="text-[10px] text-[#64748B]">{p.correct_count} correct</p>
                               </div>
@@ -2114,7 +2143,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                 </button>
               </div>
 
-              {/* Option 2: Self-Paced Practice & Exam */}
+              {/* Option 2: Student-Paced Live Exam (Teacher Starts, Students Control Questions) */}
               <div className="p-4 rounded-xl bg-[#0E1626] border border-[#1B2A44] hover:border-[#38BDF8]/60 transition-all flex flex-col justify-between space-y-3">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -2122,24 +2151,24 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                       <Clock size={18} />
                     </span>
                     <span className="text-[10px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-2 py-0.5 rounded-full">
-                      On-Demand
+                      Student-Controlled
                     </span>
                   </div>
-                  <h4 className="text-sm font-black text-white">Self-Paced Practice &amp; Exam</h4>
+                  <h4 className="text-sm font-black text-white">Student-Paced Live Exam</h4>
                   <p className="text-xs text-[#94A3B8] leading-relaxed">
-                    Students take the quiz on their own schedule with per-question timers, server-authoritative scoring, and instant scorecard.
+                    Teacher starts the live session with a PIN; students navigate &amp; control questions themselves while monitored live.
                   </p>
                 </div>
                 <button
                   onClick={() => {
                     const qId = launchModalQuiz.id;
                     setLaunchModalQuiz(null);
-                    onOpenPreview(qId);
+                    handleHostLiveSession(qId, { ...launchSettings, selfPaced: true });
                   }}
                   className="btn-secondary text-xs py-2 px-3 font-bold w-full justify-center gap-1.5 text-[#38BDF8] border-[#38BDF8]/30 hover:bg-[#38BDF8]/15"
                 >
-                  <BookOpen size={14} />
-                  <span>Preview / Run Exam</span>
+                  <Play size={14} />
+                  <span>Start Student-Paced Session</span>
                 </button>
               </div>
 
@@ -2168,6 +2197,118 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                 </button>
               </div>
 
+            </div>
+
+            {/* Live Session & Examination Settings */}
+            <div className="p-4 rounded-xl bg-[#0B1220] border border-[#1F304E] space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#34D399]">
+                  Session &amp; Assessment Settings
+                </h4>
+                <span className="text-[10px] text-[#94A3B8]">Applies to Teacher-Paced &amp; Student-Paced</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {/* Shuffle Questions + Sub-option Shuffle Options */}
+                <div className="p-3 rounded-xl bg-[#101A2E] border border-[#1F304E] space-y-2">
+                  <label className="flex items-center gap-2.5 cursor-pointer text-white font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={launchSettings.shuffleQuestions}
+                      onChange={(e) => setLaunchSettings(prev => ({
+                        ...prev,
+                        shuffleQuestions: e.target.checked,
+                        shuffleOptions: e.target.checked ? prev.shuffleOptions : false
+                      }))}
+                      className="rounded border-[#2D436B] bg-[#0B111D] text-[#10B981]"
+                    />
+                    <span>Shuffle Questions</span>
+                  </label>
+                  <label className={`flex items-center gap-2.5 pl-6 text-[11px] ${launchSettings.shuffleQuestions ? 'cursor-pointer text-[#CBD5E1]' : 'opacity-45 cursor-not-allowed text-[#64748B]'}`}>
+                    <input
+                      type="checkbox"
+                      disabled={!launchSettings.shuffleQuestions}
+                      checked={launchSettings.shuffleOptions}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, shuffleOptions: e.target.checked }))}
+                      className="rounded border-[#2D436B] bg-[#0B111D] text-[#38BDF8]"
+                    />
+                    <span>Shuffle Answer Options (sub-option)</span>
+                  </label>
+                </div>
+
+                {/* Leaderboard Mode & Tie-Breaker */}
+                <div className="p-3 rounded-xl bg-[#101A2E] border border-[#1F304E] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#94A3B8] font-semibold">Leaderboard Mode:</span>
+                    <select
+                      value={launchSettings.leaderboardMode}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, leaderboardMode: e.target.value }))}
+                      className="bg-[#0B111D] border border-[#2D436B] rounded-lg px-2 py-1 text-[11px] text-white"
+                    >
+                      <option value="LIVE">Live (During Exam)</option>
+                      <option value="AFTER_SUBMISSION">After Submission Only</option>
+                      <option value="DISABLED">Disabled (Hidden)</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#94A3B8] font-semibold">Tie-Breaking Rule:</span>
+                    <select
+                      value={launchSettings.tieBreaker}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, tieBreaker: e.target.value }))}
+                      className="bg-[#0B111D] border border-[#2D436B] rounded-lg px-2 py-1 text-[11px] text-white"
+                    >
+                      <option value="FASTEST_TIME">Fastest Response Time</option>
+                      <option value="HIGHEST_ACCURACY">Highest Accuracy</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Extra Controls */}
+                <div className="p-3 rounded-xl bg-[#101A2E] border border-[#1F304E] space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-[#CBD5E1]">
+                    <input
+                      type="checkbox"
+                      checked={launchSettings.anonymousLeaderboard}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, anonymousLeaderboard: e.target.checked }))}
+                      className="rounded border-[#2D436B] bg-[#0B111D] text-[#10B981]"
+                    />
+                    <span>Anonymous Student Names on Leaderboard</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-[#CBD5E1]">
+                    <input
+                      type="checkbox"
+                      checked={launchSettings.showCorrectAnswers}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, showCorrectAnswers: e.target.checked }))}
+                      className="rounded border-[#2D436B] bg-[#0B111D] text-[#10B981]"
+                    />
+                    <span>Show Correct Answers After Question / Submit</span>
+                  </label>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#101A2E] border border-[#1F304E] space-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-[#CBD5E1]">
+                    <input
+                      type="checkbox"
+                      checked={launchSettings.enforceFullscreen}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, enforceFullscreen: e.target.checked }))}
+                      className="rounded border-[#2D436B] bg-[#0B111D] text-[#10B981]"
+                    />
+                    <span>Enforce Fullscreen (3 Exits = Instant Quit)</span>
+                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#94A3B8]">Time Limit Override (sec):</span>
+                    <input
+                      type="number"
+                      min="10"
+                      max="3600"
+                      placeholder="Default"
+                      value={launchSettings.timeLimitOverride}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, timeLimitOverride: e.target.value }))}
+                      className="w-24 bg-[#0B111D] border border-[#2D436B] rounded-lg px-2 py-1 text-[11px] text-white"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Anti-cheat banner notice */}

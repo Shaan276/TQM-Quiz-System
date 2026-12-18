@@ -1738,9 +1738,11 @@ async function runMigrations(customDb = null) {
     );
   `, [], db);
 
+  const appliedRows = await dbAll(`SELECT version FROM schema_migrations`, [], db);
+  const appliedSet = new Set(appliedRows.map(r => Number(r.version)));
+
   for (const migration of MIGRATIONS) {
-    const existing = await dbGet(`SELECT version FROM schema_migrations WHERE version = ?`, [migration.version], db);
-    if (!existing) {
+    if (!appliedSet.has(Number(migration.version))) {
       console.log(`[Migrations] Applying migration v${migration.version}: ${migration.name}...`);
       await migration.up(db);
       await dbRun(

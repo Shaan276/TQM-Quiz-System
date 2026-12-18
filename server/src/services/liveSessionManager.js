@@ -377,10 +377,20 @@ class LiveSessionManager {
     const sessionId = generateUUID();
 
     const sessionSettings = {
+      selfPaced: Boolean(options.selfPaced),
       shuffleQuestions: Boolean(options.shuffleQuestions ?? quiz.shuffle_questions),
       shuffleOptions: Boolean(options.shuffleOptions ?? quiz.shuffle_options),
       timeLimitOverride: options.timeLimitOverride ? Number(options.timeLimitOverride) : null,
-      showLeaderboardAfterEach: Boolean(options.showLeaderboardAfterEach ?? true)
+      showLeaderboardAfterEach: Boolean(options.showLeaderboardAfterEach ?? true),
+      leaderboardMode: ['LIVE', 'AFTER_SUBMISSION', 'DISABLED'].includes(options.leaderboardMode)
+        ? options.leaderboardMode
+        : 'LIVE',
+      anonymousLeaderboard: Boolean(options.anonymousLeaderboard),
+      tieBreaker: options.tieBreaker === 'HIGHEST_ACCURACY' ? 'HIGHEST_ACCURACY' : 'FASTEST_TIME',
+      showCorrectAnswers: options.showCorrectAnswers !== undefined ? Boolean(options.showCorrectAnswers) : true,
+      enforceFullscreen: options.enforceFullscreen !== undefined ? Boolean(options.enforceFullscreen) : true,
+      submittedUsers: [],
+      announcement: null
     };
 
     let sessionQuestions = orderQuestionsForSession(questions, sessionId, sessionSettings);
@@ -503,9 +513,17 @@ class LiveSessionManager {
     } else {
       session.status = dbSession.status;
       session.currentQuestionIndex = dbSession.current_question_index || 0;
+      try {
+        if (dbSession.settings) {
+          session.settings = JSON.parse(dbSession.settings);
+        }
+      } catch {}
     }
 
     // Sync active question timing & answer bucket if hydrated across serverless containers
+    if (session.status === 'STARTING') {
+      await this.activateQuestion(session, 0);
+    }
     if (session.status === 'QUESTION_ACTIVE') {
       const cq = session.questions[session.currentQuestionIndex];
       if (cq) {
@@ -803,17 +821,8 @@ class LiveSessionManager {
     session.status = 'STARTING';
     await dbRun(`UPDATE quiz_sessions SET status = 'STARTING' WHERE id = ?`, [sessionId]);
 
-    broadcast(session, 'session_starting', {
-      countdownSeconds: 3,
-      totalQuestions: session.totalQuestions
-    });
-
-    // 3-second starting countdown before first question
-    setTimeout(() => {
-      if (session.status === 'STARTING') {
-        this.activateQuestion(session, 0);
-      }
-    }, 3000);
+    // Immediately activate Q1 synchronously so serverless platforms (Vercel) never freeze a 3s setTimeout
+    await this.activateQuestion(session, 0);
 
     return { success: true };
   }
@@ -913,15 +922,27 @@ class LiveSessionManager {
     const session = activeSessions.get(sessionId);
     if (!session) throw new Error('Live session not found');
 
+    if (session.status === 'PAUSED') {
+      throw new Error('Examination is currently paused by your teacher');
+    }
     if (session.status !== 'QUESTION_ACTIVE') {
       throw new Error('Answers are not currently accepted for this question');
     }
 
-    const currentQ = session.questions[session.currentQuestionIndex];
+    const submittedList = Array.isArray(session.settings?.submittedUsers) ? session.settings.submittedUsers : [];
+    if (submittedList.includes(userId)) {
+      throw new Error('Your attempt has already been submitted');
+    }
+
+    const isSelfPaced = Boolean(session.settings?.selfPaced);
+    const currentQ = (isSelfPaced && questionId)
+      ? (session.questions.find(q => q.id === questionId) || session.questions[session.currentQuestionIndex])
+      : session.questions[session.currentQuestionIndex];
     if (!currentQ) {
       throw new Error('No active question in this session');
     }
-    if (questionId && questionId !== 'placeholder' && currentQ.id !== questionId) {
+    const targetQuestionIndex = Math.max(0, session.questions.findIndex(q => q.id === currentQ.id));
+    if (!isSelfPaced && questionId && questionId !== 'placeholder' && currentQ.id !== questionId) {
       throw new Error('Mismatched active question');
     }
 
@@ -976,7 +997,7 @@ class LiveSessionManager {
         sessionId,
         participant.id,
         currentQ.id,
-        session.currentQuestionIndex,
+        targetQuestionIndex,
         evalResult.userAnswerDisplay,
         evalResult.isCorrect,
         evalResult.earnedScore,
@@ -1033,8 +1054,8 @@ class LiveSessionManager {
       totalParticipants: session.participants.size
     });
 
-    // If 100% of connected participants have answered, trigger early end
-    if (answersMap.size >= session.participants.size && session.participants.size > 0) {
+    // If 100% of connected participants have answered (teacher-paced only), trigger early end
+    if (!isSelfPaced && answersMap.size >= session.participants.size && session.participants.size > 0) {
       console.log(`[LiveSession ${session.joinCode}] All participants answered early.`);
       if (session.timer) {
         clearTimeout(session.timer);
@@ -1183,7 +1204,7 @@ class LiveSessionManager {
   /**
    * Pause Session (Host control)
    */
-  pauseSession(sessionId, hostUserId) {
+  async pauseSession(sessionId, hostUserId) {
     const session = activeSessions.get(sessionId);
     if (!session) throw new Error('Session not found');
     if (session.hostId !== hostUserId) throw new Error('Unauthorized');
@@ -1200,6 +1221,7 @@ class LiveSessionManager {
     const now = Date.now();
     session.pausedRemainingMs = Math.max(0, (session.serverEndTime || now) - now);
     session.status = 'PAUSED';
+    await dbRun(`UPDATE quiz_sessions SET status = 'PAUSED' WHERE id = ?`, [sessionId]);
 
     broadcast(session, 'session_paused', {
       remainingSeconds: Math.ceil(session.pausedRemainingMs / 1000)
@@ -1209,9 +1231,94 @@ class LiveSessionManager {
   }
 
   /**
+   * Extend Examination Time (Host control)
+   */
+  async extendTime(sessionId, hostUserId, extraSeconds = 60) {
+    const session = activeSessions.get(sessionId);
+    if (!session) throw new Error('Session not found');
+    if (session.hostId !== hostUserId) throw new Error('Unauthorized');
+
+    const addSec = Math.max(15, Math.min(1800, Number(extraSeconds) || 60));
+    const addMs = addSec * 1000;
+    if (session.serverEndTime) {
+      session.serverEndTime += addMs;
+    } else {
+      session.serverEndTime = Date.now() + addMs;
+    }
+    if (session.status === 'PAUSED') {
+      session.pausedRemainingMs = (session.pausedRemainingMs || 0) + addMs;
+    }
+    session.settings = {
+      ...(session.settings || {}),
+      extraTimeSeconds: ((session.settings?.extraTimeSeconds) || 0) + addSec
+    };
+    await dbRun(`UPDATE quiz_sessions SET settings = ? WHERE id = ?`, [JSON.stringify(session.settings), sessionId]);
+    return { success: true, extraSeconds: addSec };
+  }
+
+  /**
+   * Force-Submit an Individual Participant Attempt (Host control)
+   */
+  async forceSubmitParticipant(sessionId, hostUserId, targetUserId) {
+    const session = activeSessions.get(sessionId);
+    if (!session) throw new Error('Session not found');
+    if (session.hostId !== hostUserId) throw new Error('Unauthorized');
+    if (!targetUserId) throw new Error('Target participant is required');
+
+    const existing = Array.isArray(session.settings?.submittedUsers) ? session.settings.submittedUsers : [];
+    if (!existing.includes(targetUserId)) {
+      session.settings = {
+        ...(session.settings || {}),
+        submittedUsers: [...existing, targetUserId]
+      };
+      await dbRun(`UPDATE quiz_sessions SET settings = ? WHERE id = ?`, [JSON.stringify(session.settings), sessionId]);
+    }
+    return { success: true, targetUserId };
+  }
+
+  /**
+   * Student Finishes Self-Paced Live Exam
+   */
+  async finishSelfPacedAttempt(sessionId, userId) {
+    const session = activeSessions.get(sessionId);
+    if (!session) throw new Error('Session not found');
+    const existing = Array.isArray(session.settings?.submittedUsers) ? session.settings.submittedUsers : [];
+    if (!existing.includes(userId)) {
+      session.settings = {
+        ...(session.settings || {}),
+        submittedUsers: [...existing, userId]
+      };
+      await dbRun(`UPDATE quiz_sessions SET settings = ? WHERE id = ?`, [JSON.stringify(session.settings), sessionId]);
+    }
+    return { success: true };
+  }
+
+  /**
+   * Send Live Announcement to All Participants (Host control)
+   */
+  async sendAnnouncement(sessionId, hostUserId, message) {
+    const session = activeSessions.get(sessionId);
+    if (!session) throw new Error('Session not found');
+    if (session.hostId !== hostUserId) throw new Error('Unauthorized');
+    const cleanMsg = String(message || '').trim().slice(0, 300);
+    if (!cleanMsg) throw new Error('Announcement message cannot be empty');
+
+    session.settings = {
+      ...(session.settings || {}),
+      announcement: {
+        id: generateUUID(),
+        message: cleanMsg,
+        sentAt: new Date().toISOString()
+      }
+    };
+    await dbRun(`UPDATE quiz_sessions SET settings = ? WHERE id = ?`, [JSON.stringify(session.settings), sessionId]);
+    return { success: true, announcement: session.settings.announcement };
+  }
+
+  /**
    * Resume Session (Host control)
    */
-  resumeSession(sessionId, hostUserId) {
+  async resumeSession(sessionId, hostUserId) {
     const session = activeSessions.get(sessionId);
     if (!session) throw new Error('Session not found');
     if (session.hostId !== hostUserId) throw new Error('Unauthorized');
@@ -1225,6 +1332,7 @@ class LiveSessionManager {
     session.serverStartTime = now;
     session.serverEndTime = now + remainingMs;
     session.status = 'QUESTION_ACTIVE';
+    await dbRun(`UPDATE quiz_sessions SET status = 'QUESTION_ACTIVE' WHERE id = ?`, [sessionId]);
 
     session.timer = setTimeout(() => {
       if (session.status === 'QUESTION_ACTIVE') {

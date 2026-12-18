@@ -19,7 +19,16 @@ import {
 
 export default function LiveSessionView({ initialPin = '', onBack }) {
   const { accessToken, user } = useAuth();
-  const [pin, setPin] = useState(() => initialPin || sessionStorage.getItem('quiz_active_live_pin') || '');
+  const [pin, setPin] = useState(() => {
+    try {
+      const staged = sessionStorage.getItem('quiz_active_live_pin');
+      if (staged) {
+        sessionStorage.removeItem('quiz_active_live_pin');
+        return staged;
+      }
+    } catch {}
+    return initialPin || '';
+  });
   const [guestName, setGuestName] = useState(() => sessionStorage.getItem('quiz_guest_name') || '');
   const [guestToken, setGuestToken] = useState('');
   const [joined, setJoined] = useState(false);
@@ -40,6 +49,13 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
   const [leaderboard, setLeaderboard] = useState([]);
   const [podiumData, setPodiumData] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [sessionSettings, setSessionSettings] = useState({});
+  const [allQuestions, setAllQuestions] = useState([]);
+  const [selfPacedIdx, setSelfPacedIdx] = useState(0);
+  const [myAnswersMap, setMyAnswersMap] = useState({});
+  const [isSelfPacedSubmitted, setIsSelfPacedSubmitted] = useState(false);
+  const [announcement, setAnnouncement] = useState(null);
+  const selfPacedIdxRef = useRef(0);
 
   // Fullscreen & Anti-Cheat State
   const [warningCount, setWarningCount] = useState(0);
@@ -53,6 +69,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
 
   const wsRef = useRef(null);
   const timerRef = useRef(null);
+  const isJoiningRef = useRef(false);
 
   // Helper to enter fullscreen
   const enterFullscreen = () => {
@@ -146,19 +163,23 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
 
   // Initialize or handle joining
   const handleConnectAndJoin = async (pinToUse) => {
+    if (isJoiningRef.current) return;
     const code = (pinToUse || pin).trim().toUpperCase();
     if (!code || code.length < 4) {
       setErrorMessage('Please enter a valid session PIN');
       return;
     }
+    if (!accessToken && !guestToken && !guestName.trim()) {
+      setErrorMessage('Please enter your display name to join without logging in');
+      return;
+    }
+
+    isJoiningRef.current = true;
+    setConnectionStatus('CONNECTING');
     setErrorMessage('');
 
     let activeToken = accessToken || guestToken;
     if (!activeToken) {
-      if (!guestName.trim()) {
-        setErrorMessage('Please enter your display name to join without logging in');
-        return;
-      }
       try {
         const res = await fetch('/api/v1/live-sessions/guest-join', {
           method: 'POST',
@@ -168,14 +189,117 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
         const data = await res.json();
         if (!res.ok || !data.success) {
           setErrorMessage(data.error?.message || 'Unable to join live session as guest');
+          setConnectionStatus('DISCONNECTED');
+          isJoiningRef.current = false;
           return;
         }
         activeToken = data.data.accessToken;
         setGuestToken(activeToken);
       } catch {
         setErrorMessage('Network error while joining live session');
+        setConnectionStatus('DISCONNECTED');
+        isJoiningRef.current = false;
         return;
       }
+    }
+
+    let httpPollInterval = null;
+    const startHttpFallback = async () => {
+      if (httpPollInterval) return;
+      try {
+        const codeRes = await fetch(`/api/v1/live-sessions/code/${encodeURIComponent(code)}`, {
+          headers: { Authorization: `Bearer ${activeToken}` }
+        });
+        const codeData = await codeRes.json();
+        if (!codeRes.ok || !codeData.success) {
+          setConnectionStatus('DISCONNECTED');
+          setErrorMessage(codeData.error?.message || 'Live session not found');
+          isJoiningRef.current = false;
+          return;
+        }
+        const sId = codeData.data.sessionId;
+        await fetch(`/api/v1/live-sessions/${sId}/join-http`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${activeToken}` }
+        });
+        setJoined(true);
+        setConnectionStatus('CONNECTED');
+        setSessionMeta({
+          sessionId: sId,
+          joinCode: codeData.data.joinCode,
+          quizTitle: codeData.data.quizTitle,
+          hostName: codeData.data.hostName
+        });
+        isJoiningRef.current = false;
+
+        const pollState = async () => {
+          try {
+            const pRes = await fetch(`/api/v1/live-sessions/${sId}/poll`, {
+              headers: { Authorization: `Bearer ${activeToken}` }
+            });
+            const pData = await pRes.json();
+            if (pData.success && pData.data) {
+              const d = pData.data;
+              setStatus(prev => (prev === 'TERMINATED' ? 'TERMINATED' : d.status));
+              if (d.settings) setSessionSettings(d.settings);
+              if (d.announcement) setAnnouncement(d.announcement);
+              if (d.isSubmitted !== undefined) setIsSelfPacedSubmitted(Boolean(d.isSubmitted));
+
+              if (d.settings?.selfPaced && Array.isArray(d.questions) && d.questions.length > 0) {
+                setAllQuestions(d.questions);
+                if (d.myAnswersMap) setMyAnswersMap(d.myAnswersMap);
+                const idx = Math.min(selfPacedIdxRef.current, d.questions.length - 1);
+                const activeQ = d.questions[idx];
+                if (activeQ) {
+                  setQuestion({ ...activeQ, questionIndex: idx, totalQuestions: d.questions.length });
+                  const savedAns = d.myAnswersMap?.[activeQ.id] || '';
+                  setIsAnswerSubmitted(Boolean(savedAns));
+                  if (savedAns) setSelectedAnswer(savedAns);
+                }
+              } else {
+                if (d.currentQuestion) {
+                  setQuestion(prev => {
+                    const nextIdx = d.currentQuestionIndex ?? 0;
+                    if (prev && prev.id !== d.currentQuestion.id) {
+                      setSelectedAnswer(d.userAnswer || '');
+                      setMultiSelected([]);
+                    }
+                    return {
+                      ...d.currentQuestion,
+                      questionIndex: nextIdx,
+                      totalQuestions: d.totalQuestions ?? 0
+                    };
+                  });
+                }
+                setIsAnswerSubmitted(Boolean(d.alreadyAnswered));
+                if (d.userAnswer) {
+                  setSelectedAnswer(d.userAnswer);
+                }
+              }
+              setRemainingSeconds(d.remainingSeconds || 0);
+              if (d.leaderboard) setLeaderboard(d.leaderboard);
+              if (d.questionResult) setAnswerResult(d.questionResult);
+              if (d.userScore !== undefined) setCurrentScore(d.userScore);
+              if (d.userRank !== undefined) setMyRank(d.userRank);
+              if (d.status === 'COMPLETED') {
+                setPodiumData({ leaderboard: d.leaderboard || [] });
+              }
+            }
+          } catch {}
+        };
+        pollState();
+        httpPollInterval = setInterval(pollState, 1500);
+      } catch {
+        setConnectionStatus('DISCONNECTED');
+        setErrorMessage('Failed to connect to the live session.');
+        isJoiningRef.current = false;
+      }
+    };
+
+    const canUseWs = Boolean(import.meta.env.VITE_WS_URL) || ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (!canUseWs) {
+      await startHttpFallback();
+      return;
     }
 
     const envWs = import.meta.env.VITE_WS_URL;
@@ -284,84 +408,6 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
         }
       } catch (err) {
         console.error('[LiveStudent] WS message error:', err);
-      }
-    };
-
-    let httpPollInterval = null;
-    const startHttpFallback = async () => {
-      if (httpPollInterval) return;
-      try {
-        // Look up session by joinCode
-        const codeRes = await fetch(`/api/v1/live-sessions/code/${encodeURIComponent(code)}`, {
-          headers: { Authorization: `Bearer ${activeToken}` }
-        });
-        const codeData = await codeRes.json();
-        if (!codeData.success || !codeData.data?.sessionId) {
-          setConnectionStatus('DISCONNECTED');
-          setErrorMessage(codeData.error?.message || 'Live session not found for this PIN.');
-          return;
-        }
-        const sid = codeData.data.sessionId;
-        const joinRes = await fetch(`/api/v1/live-sessions/${sid}/join-http`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${activeToken}` }
-        });
-        const joinData = await joinRes.json();
-        if (!joinData.success) {
-          setConnectionStatus('DISCONNECTED');
-          setErrorMessage(joinData.error?.message || 'Unable to join live session.');
-          return;
-        }
-
-        setErrorMessage('');
-        setConnectionStatus('CONNECTED');
-        setJoined(true);
-        setSessionMeta(joinData.data);
-        setStatus(joinData.data.status || 'LOBBY');
-
-        const pollState = async () => {
-          try {
-            const pRes = await fetch(`/api/v1/live-sessions/${sid}/poll`, {
-              headers: { Authorization: `Bearer ${activeToken}` }
-            });
-            const pData = await pRes.json();
-            if (pData.success && pData.data) {
-              const d = pData.data;
-              setStatus(prev => (prev === 'TERMINATED' ? 'TERMINATED' : d.status));
-              if (d.currentQuestion) {
-                setQuestion(prev => {
-                  const nextIdx = d.currentQuestionIndex ?? 0;
-                  if (prev && prev.id !== d.currentQuestion.id) {
-                    setSelectedAnswer(d.userAnswer || '');
-                    setMultiSelected([]);
-                  }
-                  return {
-                    ...d.currentQuestion,
-                    questionIndex: nextIdx,
-                    totalQuestions: d.totalQuestions ?? 0
-                  };
-                });
-              }
-              setRemainingSeconds(d.remainingSeconds || 0);
-              setIsAnswerSubmitted(Boolean(d.alreadyAnswered));
-              if (d.userAnswer) {
-                setSelectedAnswer(d.userAnswer);
-              }
-              if (d.leaderboard) setLeaderboard(d.leaderboard);
-              if (d.questionResult) setAnswerResult(d.questionResult);
-              if (d.userScore !== undefined) setCurrentScore(d.userScore);
-              if (d.userRank !== undefined) setMyRank(d.userRank);
-              if (d.status === 'COMPLETED') {
-                setPodiumData({ leaderboard: d.leaderboard || [] });
-              }
-            }
-          } catch {}
-        };
-        pollState();
-        httpPollInterval = setInterval(pollState, 1500);
-      } catch {
-        setConnectionStatus('DISCONNECTED');
-        setErrorMessage('Failed to connect to the live session.');
       }
     };
 
@@ -528,6 +574,27 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
         </div>
       )}
 
+      {/* Teacher Live Announcement Banner */}
+      {joined && announcement?.message && (
+        <div className="bg-[#38BDF8]/15 border border-[#38BDF8]/40 rounded-xl p-3 flex items-center justify-between gap-3 text-xs text-[#BAE6FD] animate-fadeIn">
+          <span className="flex items-center gap-2 font-semibold">
+            <span>📢</span> <strong className="text-white">Teacher Announcement:</strong> {announcement.message}
+          </span>
+          <button onClick={() => setAnnouncement(null)} className="text-[#94A3B8] hover:text-white font-bold">✕</button>
+        </div>
+      )}
+
+      {/* Paused Overlay */}
+      {joined && status === 'PAUSED' && !fullscreenTerminated && (
+        <div className="dashboard-card p-8 text-center space-y-3 border-2 border-[#F59E0B]/40 bg-[#15120E] animate-fadeIn">
+          <div className="text-3xl">⏸️</div>
+          <h3 className="text-xl font-black text-[#FBBF24]">Examination Paused by Teacher</h3>
+          <p className="text-xs text-[#94A3B8]">
+            Please wait. Your progress is saved and the timer will resume when your teacher continues the session.
+          </p>
+        </div>
+      )}
+
       {/* Terminated by 3x Fullscreen Exit */}
       {joined && (fullscreenTerminated || status === 'TERMINATED') && (
         <div className="dashboard-card p-8 md:p-12 text-center space-y-5 border-2 border-[#F43F5E]/50 bg-[#170E14] animate-fadeIn">
@@ -611,9 +678,9 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
             <button
               type="submit"
               disabled={pin.length < 4 || connectionStatus === 'CONNECTING'}
-              className="w-full btn-emerald-primary text-base font-extrabold py-3.5 rounded-2xl shadow-xl shadow-[#10B981]/25 transition-all"
+              className="w-full btn-emerald-primary text-base font-extrabold py-3.5 rounded-2xl shadow-xl shadow-[#10B981]/25 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {connectionStatus === 'CONNECTING' ? 'Connecting...' : 'Join Game'}
+              {connectionStatus === 'CONNECTING' ? 'Joining Quiz...' : 'Join Game'}
             </button>
           </form>
         </div>
@@ -662,8 +729,94 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
       {/* ------------------------------------------------------------- */}
       {/* 4. QUESTION ACTIVE RUNNER */}
       {/* ------------------------------------------------------------- */}
-      {joined && status === 'QUESTION_ACTIVE' && question && (
+      {joined && status === 'QUESTION_ACTIVE' && question && !isSelfPacedSubmitted && (
         <div className="dashboard-card p-6 md:p-8 space-y-6 animate-fadeIn">
+
+          {/* Student-Paced Question Palette & Navigation */}
+          {sessionSettings?.selfPaced && allQuestions.length > 1 && (
+            <div className="p-3 rounded-xl bg-[#0B111D] border border-[#1F304E] flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {allQuestions.map((qItem, idx) => {
+                  const isAnswered = Boolean(myAnswersMap[qItem.id]);
+                  const isCurrent = idx === selfPacedIdx;
+                  return (
+                    <button
+                      key={qItem.id}
+                      type="button"
+                      onClick={() => {
+                        selfPacedIdxRef.current = idx;
+                        setSelfPacedIdx(idx);
+                        setQuestion({ ...qItem, questionIndex: idx, totalQuestions: allQuestions.length });
+                        const saved = myAnswersMap[qItem.id] || '';
+                        setSelectedAnswer(saved);
+                        setMultiSelected([]);
+                        setIsAnswerSubmitted(Boolean(saved));
+                      }}
+                      className={`w-8 h-8 rounded-lg text-xs font-bold border transition-all ${
+                        isCurrent
+                          ? 'bg-[#38BDF8] text-[#082F49] border-[#38BDF8] ring-2 ring-[#38BDF8]/40'
+                          : isAnswered
+                            ? 'bg-[#10B981]/25 text-[#34D399] border-[#10B981]/50'
+                            : 'bg-[#121D32] text-[#94A3B8] border-[#1F304E] hover:text-white'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={selfPacedIdx === 0}
+                  onClick={() => {
+                    const nextIdx = Math.max(0, selfPacedIdx - 1);
+                    const qItem = allQuestions[nextIdx];
+                    selfPacedIdxRef.current = nextIdx;
+                    setSelfPacedIdx(nextIdx);
+                    setQuestion({ ...qItem, questionIndex: nextIdx, totalQuestions: allQuestions.length });
+                    const saved = myAnswersMap[qItem.id] || '';
+                    setSelectedAnswer(saved);
+                    setIsAnswerSubmitted(Boolean(saved));
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#132238] border border-[#1F304E] text-xs font-bold text-[#CBD5E1] disabled:opacity-40"
+                >
+                  ← Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={selfPacedIdx >= allQuestions.length - 1}
+                  onClick={() => {
+                    const nextIdx = Math.min(allQuestions.length - 1, selfPacedIdx + 1);
+                    const qItem = allQuestions[nextIdx];
+                    selfPacedIdxRef.current = nextIdx;
+                    setSelfPacedIdx(nextIdx);
+                    setQuestion({ ...qItem, questionIndex: nextIdx, totalQuestions: allQuestions.length });
+                    const saved = myAnswersMap[qItem.id] || '';
+                    setSelectedAnswer(saved);
+                    setIsAnswerSubmitted(Boolean(saved));
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#132238] border border-[#1F304E] text-xs font-bold text-[#CBD5E1] disabled:opacity-40"
+                >
+                  Next →
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const activeToken = accessToken || guestToken || localStorage.getItem('quiz_access_token');
+                    await fetch(`/api/v1/live-sessions/${sessionMeta?.sessionId}/finish`, {
+                      method: 'POST',
+                      headers: { Authorization: `Bearer ${activeToken}` }
+                    }).catch(() => {});
+                    setIsSelfPacedSubmitted(true);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#10B981] text-[#022C22] text-xs font-extrabold hover:bg-[#34D399]"
+                >
+                  Finish &amp; Submit Exam
+                </button>
+              </div>
+            </div>
+          )}
           
           {/* Header & Synchronized Countdown Timer */}
           <div className="flex items-center justify-between pb-4 border-b border-[#1B2A44]">
@@ -839,6 +992,19 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
             </div>
           )}
 
+        </div>
+      )}
+
+      {/* Self-Paced Submitted Waiting View */}
+      {joined && status === 'QUESTION_ACTIVE' && isSelfPacedSubmitted && (
+        <div className="dashboard-card p-8 text-center space-y-4 border border-[#10B981]/40 bg-[#0E1626] animate-fadeIn">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#10B981]/20 text-[#34D399] flex items-center justify-center">
+            <CheckCircle2 size={30} />
+          </div>
+          <h3 className="text-xl font-black text-white">Exam Submitted!</h3>
+          <p className="text-xs text-[#94A3B8]">
+            Your answers have been recorded. Current Score: <strong className="text-[#34D399]">{currentScore} pts</strong>
+          </p>
         </div>
       )}
 

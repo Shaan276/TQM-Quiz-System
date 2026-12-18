@@ -964,7 +964,14 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
                     {studentsData.map((st) => (
                       <tr key={st.id} className="hover:bg-[#121D32] transition-colors">
                         <td className="py-3 px-4">
-                          <p className="font-bold text-white">{st.name}</p>
+                          <p className="font-bold text-white flex items-center gap-2">
+                            <span>{st.name}</span>
+                            {st.isGuest && (
+                              <span className="text-[10px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-1.5 py-0.5 rounded border border-[#38BDF8]/30">
+                                GUEST
+                              </span>
+                            )}
+                          </p>
                           <p className="text-[10px] text-[#64748B]">{st.email}</p>
                         </td>
 

@@ -158,12 +158,31 @@ router.post('/guest-join', async (req, res, next) => {
       });
     }
 
-    const guestId = `guest-${crypto.randomUUID()}`;
-    await dbRun(
-      `INSERT INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status)
-       VALUES (?, ?, 'GUEST_NO_LOGIN', ?, 'STUDENT', 'INDIVIDUAL', 1, 'APPROVED')`,
-      [guestId, `${guestId}@guest.qubeix.local`, displayName.slice(0, 60)]
-    );
+    const targetSessionId = session ? session.id : dbSession.id;
+    const cleanName = displayName.slice(0, 60);
+
+    // Deduplicate rapid double-clicks / retries in LOBBY with same guest name
+    let guestId = null;
+    if (effectiveStatus === 'LOBBY') {
+      const existingGuest = await dbGet(
+        `SELECT user_id FROM session_participants
+         WHERE session_id = ? AND user_id LIKE 'guest-%' AND LOWER(display_name) = LOWER(?)
+         LIMIT 1`,
+        [targetSessionId, cleanName]
+      );
+      if (existingGuest?.user_id) {
+        guestId = existingGuest.user_id;
+      }
+    }
+
+    if (!guestId) {
+      guestId = `guest-${crypto.randomUUID()}`;
+      await dbRun(
+        `INSERT INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status)
+         VALUES (?, ?, 'GUEST_NO_LOGIN', ?, 'STUDENT', 'INDIVIDUAL', 1, 'APPROVED')`,
+        [guestId, `${guestId}@guest.qubeix.local`, cleanName]
+      );
+    }
 
     const guestToken = signAccessToken({
       id: guestId,
@@ -542,34 +561,96 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
       }))
     } : null;
 
-    const participants = Array.from(session.participants.values()).map(p => ({
-      userId: p.userId,
-      displayName: p.displayName,
-      score: p.score,
-      correctCount: p.correctCount || 0,
-      streak: p.streak,
-      warningCount: p.warningCount,
-      isFlagged: p.isFlagged,
-      connected: p.connected
-    }));
+    const allSessionAnswers = await dbAll(
+      `SELECT sp.user_id, sa.question_id, sa.user_answer, sa.is_correct, sa.earned_score, sa.time_taken_ms
+       FROM session_answers sa
+       JOIN session_participants sp ON sa.participant_id = sp.id
+       WHERE sa.session_id = ?`,
+      [session.id]
+    );
 
-    const leaderboard = [...participants]
-      .sort((a, b) => b.score - a.score)
-      .map((p, idx) => ({ ...p, rank: idx + 1 }));
+    const perUserStats = new Map();
+    const myAnswersMap = {};
+    for (const a of allSessionAnswers) {
+      const prev = perUserStats.get(a.user_id) || { answeredCount: 0, totalTimeMs: 0 };
+      prev.answeredCount += 1;
+      prev.totalTimeMs += (a.time_taken_ms || 0);
+      perUserStats.set(a.user_id, prev);
+      if (a.user_id === req.user.id) {
+        myAnswersMap[a.question_id] = a.user_answer;
+      }
+    }
+
+    const submittedSet = new Set(Array.isArray(session.settings?.submittedUsers) ? session.settings.submittedUsers : []);
+    const totalQCount = session.totalQuestions || session.questions?.length || 1;
+    const isSelfPaced = Boolean(session.settings?.selfPaced);
+
+    const participants = Array.from(session.participants.values()).map(p => {
+      const uStats = perUserStats.get(p.userId) || { answeredCount: 0, totalTimeMs: 0 };
+      const isSubmitted = submittedSet.has(p.userId) || (uStats.answeredCount >= totalQCount && isSelfPaced);
+      const isGuest = String(p.userId).startsWith('guest-');
+      let liveStatus = 'ACTIVE';
+      if (isSubmitted) liveStatus = 'SUBMITTED';
+      else if (p.isFlagged) liveStatus = 'FLAGGED';
+      else if (!p.connected) liveStatus = 'DISCONNECTED';
+      else if (session.status === 'LOBBY' || uStats.answeredCount === 0) liveStatus = session.status === 'LOBBY' ? 'JOINED' : 'NOT_STARTED';
+
+      return {
+        userId: p.userId,
+        displayName: p.displayName,
+        isGuest,
+        score: p.score,
+        correctCount: p.correctCount || 0,
+        answeredCount: uStats.answeredCount,
+        progressPct: Math.min(100, Math.round((uStats.answeredCount / totalQCount) * 100)),
+        totalTimeMs: uStats.totalTimeMs,
+        streak: p.streak,
+        warningCount: p.warningCount,
+        isFlagged: p.isFlagged,
+        connected: p.connected,
+        isSubmitted,
+        liveStatus,
+        needsAttention: Boolean(p.isFlagged || p.warningCount > 0 || !p.connected)
+      };
+    });
+
+    const tieBreaker = session.settings?.tieBreaker || 'FASTEST_TIME';
+    const sortedParticipants = [...participants].sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (tieBreaker === 'HIGHEST_ACCURACY') {
+        if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
+        return a.totalTimeMs - b.totalTimeMs;
+      }
+      if (a.totalTimeMs !== b.totalTimeMs) return a.totalTimeMs - b.totalTimeMs;
+      return b.correctCount - a.correctCount;
+    });
+
+    const fullLeaderboard = sortedParticipants.map((p, idx) => ({ ...p, rank: idx + 1 }));
+    const leaderboardMode = session.settings?.leaderboardMode || 'LIVE';
+    const anonymousLeaderboard = Boolean(session.settings?.anonymousLeaderboard);
+    const iAmSubmitted = submittedSet.has(req.user.id);
+
+    let visibleLeaderboard = fullLeaderboard;
+    if (!isHost) {
+      if (leaderboardMode === 'DISABLED') {
+        visibleLeaderboard = [];
+      } else if (leaderboardMode === 'AFTER_SUBMISSION' && session.status !== 'COMPLETED' && !iAmSubmitted) {
+        visibleLeaderboard = [];
+      } else if (anonymousLeaderboard) {
+        visibleLeaderboard = fullLeaderboard.map(item => ({
+          ...item,
+          displayName: item.userId === req.user.id ? `${item.displayName} (You)` : `Participant #${item.rank}`
+        }));
+      }
+    }
 
     const me = session.participants.get(req.user.id);
-    const myRankObj = leaderboard.find(l => l.userId === req.user.id);
+    const myRankObj = fullLeaderboard.find(l => l.userId === req.user.id);
     let answeredCount = 0;
     let myAns = null;
     let questionResult = null;
     if (rawQ) {
-      const dbAnswers = await dbAll(
-        `SELECT sp.user_id, sa.user_answer, sa.is_correct, sa.earned_score
-         FROM session_answers sa
-         JOIN session_participants sp ON sa.participant_id = sp.id
-         WHERE sa.session_id = ? AND sa.question_id = ?`,
-        [session.id, rawQ.id]
-      );
+      const dbAnswers = allSessionAnswers.filter(a => a.question_id === rawQ.id);
       answeredCount = dbAnswers.length;
       myAns = dbAnswers.find(a => a.user_id === req.user.id) || null;
 
@@ -598,8 +679,25 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
       }
     }
 
+    const sanitizedQuestions = isSelfPaced && !isHost && session.status === 'QUESTION_ACTIVE'
+      ? (session.questions || []).map(q => ({
+          id: q.id,
+          question_text: q.question_text,
+          question_type: q.question_type,
+          time_limit_sec: q.time_limit_sec,
+          marks: q.marks,
+          options: (q.options || []).map(o => ({
+            id: o.id,
+            option_key: o.option_key,
+            option_text: o.option_text
+          }))
+        }))
+      : null;
+
     let remainingSeconds = 0;
-    if (session.status === 'QUESTION_ACTIVE' && session.serverEndTime) {
+    if (session.status === 'PAUSED') {
+      remainingSeconds = Math.max(0, Math.ceil((session.pausedRemainingMs || 0) / 1000));
+    } else if (session.status === 'QUESTION_ACTIVE' && session.serverEndTime) {
       remainingSeconds = Math.max(0, Math.ceil((session.serverEndTime - Date.now()) / 1000));
     } else if (rawQ) {
       remainingSeconds = rawQ.time_limit_sec || 60;
@@ -617,10 +715,15 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
         currentQuestionIndex: qIdx,
         totalQuestions: session.totalQuestions,
         currentQuestion: isHost ? rawQ : sanitizedQ,
+        questions: sanitizedQuestions,
+        myAnswersMap: isSelfPaced ? myAnswersMap : undefined,
+        isSubmitted: iAmSubmitted,
+        settings: session.settings || {},
+        announcement: session.settings?.announcement || null,
         participants,
         answeredCount,
         remainingSeconds,
-        leaderboard,
+        leaderboard: visibleLeaderboard,
         userScore: me?.score || 0,
         userRank: myRankObj?.rank || 0,
         alreadyAnswered: Boolean(myAns),
@@ -637,12 +740,17 @@ router.post('/:id/action', authenticateToken, requirePermission('live:host'), as
   try {
     const { id } = req.params;
     await liveSessionManager.ensureSessionLoaded(id);
-    const { action } = req.body || {};
+    const { action, seconds, targetUserId, message } = req.body || {};
     if (action === 'start_session') await liveSessionManager.startSession(id, req.user.id);
     else if (action === 'next_question') await liveSessionManager.nextQuestion(id, req.user.id);
     else if (action === 'show_leaderboard') await liveSessionManager.showLeaderboard(id, req.user.id);
     else if (action === 'end_session') await liveSessionManager.endSession(id, req.user.id);
     else if (action === 'end_question') await liveSessionManager.endQuestion(id);
+    else if (action === 'pause_session') await liveSessionManager.pauseSession(id, req.user.id);
+    else if (action === 'resume_session') await liveSessionManager.resumeSession(id, req.user.id);
+    else if (action === 'extend_time') await liveSessionManager.extendTime(id, req.user.id, seconds || 60);
+    else if (action === 'force_submit_student') await liveSessionManager.forceSubmitParticipant(id, req.user.id, targetUserId);
+    else if (action === 'send_announcement') await liveSessionManager.sendAnnouncement(id, req.user.id, message);
     else return res.status(400).json({ success: false, error: { message: 'Unsupported live action' } });
 
     const session = liveSessionManager.getSession(id);
@@ -659,6 +767,17 @@ router.post('/:id/answer', authenticateToken, async (req, res, next) => {
     const { questionId, answer, clientTimestamp } = req.body || {};
     await liveSessionManager.submitAnswer(id, req.user.id, questionId, answer, clientTimestamp || Date.now());
     res.json({ success: true, data: { acknowledged: true } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/finish', authenticateToken, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    await liveSessionManager.ensureSessionLoaded(id);
+    await liveSessionManager.finishSelfPacedAttempt(id, req.user.id);
+    res.json({ success: true, data: { submitted: true } });
   } catch (err) {
     next(err);
   }

@@ -41,9 +41,13 @@ export default function LiveHostView({ sessionId, onBack }) {
   const [countdownNum, setCountdownNum] = useState(3);
   const [isLeaderboardVisible, setIsLeaderboardVisible] = useState(true);
   const [violationToast, setViolationToast] = useState(null);
+  const [announcementText, setAnnouncementText] = useState('');
+  const [announcementFeedback, setAnnouncementFeedback] = useState('');
+  const [showAlertsPanel, setShowAlertsPanel] = useState(false);
 
   const wsRef = useRef(null);
   const timerRef = useRef(null);
+  const pollOnceRef = useRef(null);
 
   // Fetch initial session metadata immediately via REST on mount
   useEffect(() => {
@@ -68,6 +72,55 @@ export default function LiveHostView({ sessionId, onBack }) {
   // Initialize WebSocket Connection
   useEffect(() => {
     if (!sessionId || !accessToken) return;
+
+    let pollInterval = null;
+    const startHttpPolling = () => {
+      if (pollInterval) return;
+      setConnectionStatus('CONNECTED');
+      const pollOnce = async () => {
+        try {
+          const res = await fetch(`/api/v1/live-sessions/${sessionId}/poll`, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          const data = await res.json();
+          if (data.success && data.data) {
+            const p = data.data;
+            setSession(prev => ({ ...(prev || {}), ...p }));
+            setStatus(p.status);
+            setQuestionIndex(p.currentQuestionIndex);
+            setTotalQuestions(p.totalQuestions);
+            setParticipants(p.participants || []);
+            setAnsweredCount(p.answeredCount || 0);
+            setRemainingSeconds(p.remainingSeconds || 0);
+            if (p.currentQuestion) setCurrentQuestion(p.currentQuestion);
+            if (p.leaderboard) setLeaderboard(p.leaderboard);
+            if (p.questionResult) setQuestionEndedData(p.questionResult);
+            if (p.status === 'COMPLETED' && !podiumData) {
+              const lb = p.leaderboard || [];
+              setPodiumData({
+                first: lb[0] || null,
+                second: lb[1] || null,
+                third: lb[2] || null,
+                totalParticipants: lb.length,
+                fullLeaderboard: lb
+              });
+            }
+          }
+        } catch {}
+      };
+      pollOnceRef.current = pollOnce;
+      pollOnce();
+      pollInterval = setInterval(pollOnce, 1500);
+    };
+
+    const canUseWs = Boolean(import.meta.env.VITE_WS_URL) || ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    if (!canUseWs) {
+      startHttpPolling();
+      return () => {
+        if (pollInterval) clearInterval(pollInterval);
+        if (timerRef.current) clearInterval(timerRef.current);
+      };
+    }
 
     const envWs = import.meta.env.VITE_WS_URL;
     let wsUrl;
@@ -193,45 +246,6 @@ export default function LiveHostView({ sessionId, onBack }) {
       }
     };
 
-    let pollInterval = null;
-    const startHttpPolling = () => {
-      if (pollInterval) return;
-      setConnectionStatus('CONNECTED');
-      const pollOnce = async () => {
-        try {
-          const res = await fetch(`/api/v1/live-sessions/${sessionId}/poll`, {
-            headers: { Authorization: `Bearer ${accessToken}` }
-          });
-          const data = await res.json();
-          if (data.success && data.data) {
-            const p = data.data;
-            setSession(prev => ({ ...(prev || {}), ...p }));
-            setStatus(p.status);
-            setQuestionIndex(p.currentQuestionIndex);
-            setTotalQuestions(p.totalQuestions);
-            setParticipants(p.participants || []);
-            setAnsweredCount(p.answeredCount || 0);
-            setRemainingSeconds(p.remainingSeconds || 0);
-            if (p.currentQuestion) setCurrentQuestion(p.currentQuestion);
-            if (p.leaderboard) setLeaderboard(p.leaderboard);
-            if (p.questionResult) setQuestionEndedData(p.questionResult);
-            if (p.status === 'COMPLETED' && !podiumData) {
-              const lb = p.leaderboard || [];
-              setPodiumData({
-                first: lb[0] || null,
-                second: lb[1] || null,
-                third: lb[2] || null,
-                totalParticipants: lb.length,
-                fullLeaderboard: lb
-              });
-            }
-          }
-        } catch {}
-      };
-      pollOnce();
-      pollInterval = setInterval(pollOnce, 1500);
-    };
-
     ws.onclose = () => {
       if (!pollInterval) startHttpPolling();
     };
@@ -273,8 +287,9 @@ export default function LiveHostView({ sessionId, onBack }) {
   }, [status]);
 
   // Host Action Handlers (WebSocket with HTTP REST Fallback)
-  const sendHostAction = async (action) => {
-    if (wsRef.current && wsRef.current.readyState === 1) {
+  const sendHostAction = async (action, extraPayload = {}) => {
+    const useWs = wsRef.current && wsRef.current.readyState === 1 && Object.keys(extraPayload).length === 0 && !['pause_session', 'resume_session'].includes(action);
+    if (useWs) {
       wsRef.current.send(JSON.stringify({ event: action, sessionId }));
       return;
     }
@@ -282,14 +297,27 @@ export default function LiveHostView({ sessionId, onBack }) {
       await fetch(`/api/v1/live-sessions/${sessionId}/action`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action })
+        body: JSON.stringify({ action, ...extraPayload })
       });
+      if (pollOnceRef.current) {
+        await pollOnceRef.current();
+      }
     } catch {}
   };
 
   const handleStartSession = () => sendHostAction('start_session');
   const handlePauseSession = () => sendHostAction('pause_session');
   const handleResumeSession = () => sendHostAction('resume_session');
+  const handleExtendTime = (seconds = 60) => sendHostAction('extend_time', { seconds });
+  const handleForceSubmitStudent = (targetUserId) => sendHostAction('force_submit_student', { targetUserId });
+  const handleSendAnnouncement = async (e) => {
+    e?.preventDefault();
+    if (!announcementText.trim()) return;
+    await sendHostAction('send_announcement', { message: announcementText.trim() });
+    setAnnouncementFeedback('Announcement sent to all students!');
+    setAnnouncementText('');
+    setTimeout(() => setAnnouncementFeedback(''), 3000);
+  };
   const handleShowLeaderboard = () => sendHostAction('show_leaderboard');
   const handleNextQuestion = () => sendHostAction('next_question');
 
@@ -381,6 +409,11 @@ export default function LiveHostView({ sessionId, onBack }) {
                     #{item.rank}
                   </span>
                   <span className="truncate font-semibold">{item.displayName}</span>
+                  {item.isGuest && (
+                    <span className="text-[10px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-1.5 py-0.5 rounded border border-[#38BDF8]/30 shrink-0">
+                      GUEST
+                    </span>
+                  )}
                   {item.isFlagged ? (
                     <span className="text-[10px] font-extrabold text-[#FB7185] bg-[#F43F5E]/20 px-1.5 py-0.5 rounded border border-[#F43F5E]/40 animate-pulse shrink-0">
                       🚩 Flagged
@@ -407,7 +440,7 @@ export default function LiveHostView({ sessionId, onBack }) {
     <div className="max-w-5xl mx-auto space-y-6 pb-20">
       
       {/* Top Host Command Bar */}
-      <div className="dashboard-card p-4 flex flex-wrap items-center justify-between gap-4 border-b border-[#1B2A44] sticky top-4 z-40 bg-[#0B111D]/95 backdrop-blur-md">
+      <div className="dashboard-card p-4 flex flex-wrap items-center justify-between gap-4 border-b border-[#1B2A44] bg-[#0B111D]/95">
         <div className="flex items-center gap-3">
           <button
             onClick={handleLeaveView}
@@ -474,6 +507,183 @@ export default function LiveHostView({ sessionId, onBack }) {
           )}
         </div>
       </div>
+
+      {/* Live Examination Monitor (Active during running exam) */}
+      {['QUESTION_ACTIVE', 'PAUSED', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status) && (
+        <div className="dashboard-card p-5 space-y-4 border border-[#1F304E]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Users size={16} className="text-[#34D399]" />
+                Live Examination Monitor
+                {session?.settings?.selfPaced && (
+                  <span className="text-[10px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-2 py-0.5 rounded-full">
+                    Student-Paced
+                  </span>
+                )}
+              </h3>
+              <p className="text-[11px] text-[#94A3B8]">
+                Real-time student progress, activity alerts, and proctoring controls.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {status === 'PAUSED' ? (
+                <button onClick={handleResumeSession} className="px-3 py-1.5 rounded-xl bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/40 text-xs font-bold flex items-center gap-1.5">
+                  <Play size={13} /> Resume Exam
+                </button>
+              ) : (
+                <button onClick={handlePauseSession} className="px-3 py-1.5 rounded-xl bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30 text-xs font-bold flex items-center gap-1.5">
+                  <Pause size={13} /> Pause Exam
+                </button>
+              )}
+              <button onClick={() => handleExtendTime(60)} className="px-3 py-1.5 rounded-xl bg-[#132238] border border-[#2D436B] text-[#38BDF8] text-xs font-bold hover:bg-[#1E293B]">
+                +1m Time
+              </button>
+              <button onClick={() => handleExtendTime(300)} className="px-3 py-1.5 rounded-xl bg-[#132238] border border-[#2D436B] text-[#38BDF8] text-xs font-bold hover:bg-[#1E293B]">
+                +5m Time
+              </button>
+              <button
+                onClick={() => setShowAlertsPanel(prev => !prev)}
+                className="px-3 py-1.5 rounded-xl bg-[#F43F5E]/15 border border-[#F43F5E]/30 text-[#FB7185] text-xs font-bold"
+              >
+                Alerts ({participants.filter(p => p.needsAttention).length})
+              </button>
+            </div>
+          </div>
+
+          {/* 4 Monitor KPIs */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3 rounded-xl bg-[#0E1626] border border-[#1B2A44]">
+              <div className="text-[11px] text-[#94A3B8]">Active Students</div>
+              <div className="text-xl font-black text-[#34D399]">
+                {participants.filter(p => p.liveStatus === 'ACTIVE' || p.liveStatus === 'NOT_STARTED').length}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0E1626] border border-[#1B2A44]">
+              <div className="text-[11px] text-[#94A3B8]">Submitted</div>
+              <div className="text-xl font-black text-[#38BDF8]">
+                {participants.filter(p => p.liveStatus === 'SUBMITTED').length}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0E1626] border border-[#1B2A44]">
+              <div className="text-[11px] text-[#94A3B8]">Activity Alerts</div>
+              <div className="text-xl font-black text-[#FB7185]">
+                {participants.filter(p => p.needsAttention).length}
+              </div>
+            </div>
+            <div className="p-3 rounded-xl bg-[#0E1626] border border-[#1B2A44]">
+              <div className="text-[11px] text-[#94A3B8]">Total Joined</div>
+              <div className="text-xl font-black text-white">{participants.length}</div>
+            </div>
+          </div>
+
+          {/* Send Announcement Bar */}
+          <form onSubmit={handleSendAnnouncement} className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={announcementText}
+              onChange={(e) => setAnnouncementText(e.target.value)}
+              placeholder="Send a live announcement to all students (e.g. 5 minutes remaining)..."
+              className="flex-1 min-w-[220px] py-2 px-3 rounded-xl bg-[#0B111D] border border-[#2D436B] text-xs text-white outline-none focus:border-[#34D399]"
+            />
+            <button type="submit" className="btn-emerald-primary text-xs py-2 px-4 font-bold">
+              Send Announcement
+            </button>
+            {announcementFeedback && (
+              <span className="text-[11px] font-bold text-[#34D399]">{announcementFeedback}</span>
+            )}
+          </form>
+
+          {/* Activity Alerts Drawer */}
+          {showAlertsPanel && (
+            <div className="p-3 rounded-xl bg-[#170E14] border border-[#F43F5E]/40 space-y-1.5 text-xs">
+              <div className="font-bold text-[#FB7185]">Students Needing Attention</div>
+              {participants.filter(p => p.needsAttention).length === 0 ? (
+                <div className="text-[#94A3B8]">No active proctoring alerts or disconnections.</div>
+              ) : (
+                participants.filter(p => p.needsAttention).map(p => (
+                  <div key={p.userId} className="flex items-center justify-between text-[#CBD5E1] py-1 border-b border-[#F43F5E]/15 last:border-0">
+                    <span>
+                      <strong className="text-white">{p.displayName}</strong> {p.isGuest ? '(GUEST)' : ''} — {p.isFlagged ? 'Flagged for tab/fullscreen exits' : p.warningCount > 0 ? `${p.warningCount} warning(s)` : 'Disconnected'}
+                    </span>
+                    {!p.isSubmitted && (
+                      <button onClick={() => handleForceSubmitStudent(p.userId)} className="text-[11px] font-bold text-[#FB7185] hover:underline">
+                        Force Submit
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {/* Student Activity Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-[#94A3B8] border-b border-[#1B2A44]">
+                  <th className="py-2 pr-3">Student</th>
+                  <th className="py-2 px-3">Progress</th>
+                  <th className="py-2 px-3">Status</th>
+                  <th className="py-2 px-3">Remaining</th>
+                  <th className="py-2 px-3">Score</th>
+                  <th className="py-2 pl-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1B2A44]/60">
+                {participants.map(p => (
+                  <tr key={p.userId} className="text-[#CBD5E1]">
+                    <td className="py-2.5 pr-3 font-semibold text-white">
+                      <div className="flex items-center gap-2">
+                        <span>{p.displayName}</span>
+                        {p.isGuest && (
+                          <span className="text-[10px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-1.5 py-0.5 rounded">
+                            GUEST
+                          </span>
+                        )}
+                        {p.needsAttention && <span title="Needs Attention">⚠️</span>}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-20 h-1.5 bg-[#0B111D] rounded-full overflow-hidden">
+                          <div className="h-full bg-[#34D399]" style={{ width: `${p.progressPct || 0}%` }} />
+                        </div>
+                        <span className="font-mono text-[11px]">{p.progressPct || 0}%</span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                        p.liveStatus === 'SUBMITTED' ? 'bg-[#38BDF8]/20 text-[#38BDF8]' :
+                        p.liveStatus === 'FLAGGED' ? 'bg-[#F43F5E]/20 text-[#FB7185]' :
+                        p.liveStatus === 'DISCONNECTED' ? 'bg-[#64748B]/20 text-[#94A3B8]' :
+                        p.liveStatus === 'NOT_STARTED' ? 'bg-[#F59E0B]/20 text-[#FBBF24]' :
+                        'bg-[#10B981]/20 text-[#34D399]'
+                      }`}>
+                        {p.liveStatus || 'ACTIVE'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 font-mono">{remainingSeconds}s</td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-[#34D399]">{p.score} pts</td>
+                    <td className="py-2.5 pl-3 text-right">
+                      {!p.isSubmitted ? (
+                        <button
+                          onClick={() => handleForceSubmitStudent(p.userId)}
+                          className="px-2.5 py-1 rounded-lg bg-[#F43F5E]/15 border border-[#F43F5E]/30 text-[#FB7185] text-[11px] font-bold hover:bg-[#F43F5E]/25"
+                        >
+                          Force Submit
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-[#64748B]">Submitted</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Real-time Anti-Cheat Violation Toast for Teacher */}
       {violationToast && (

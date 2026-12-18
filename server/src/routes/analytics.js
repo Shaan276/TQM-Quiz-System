@@ -307,14 +307,15 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
 
     // Attach participants drilldown for each live session
     const liveBattles = await Promise.all(liveSessionsRaw.map(async (sess) => {
-      const participants = await dbAll(`
+      const participants = (await dbAll(`
         SELECT sp.id, sp.user_id, sp.display_name, sp.score, sp.correct_count, sp.rank,
-               sp.warning_count, sp.is_flagged, sp.flag_reason, u.email
+               sp.warning_count, sp.is_flagged, sp.flag_reason, u.email,
+               CASE WHEN sp.user_id LIKE 'guest-%' THEN 1 ELSE 0 END AS is_guest
         FROM session_participants sp
         LEFT JOIN users u ON sp.user_id = u.id
         WHERE sp.session_id = ?
         ORDER BY sp.score DESC, sp.correct_count DESC
-      `, [sess.id]);
+      `, [sess.id])).map(p => ({ ...p, isGuest: Boolean(p.is_guest || String(p.user_id || '').startsWith('guest-')) }));
 
       const winner = participants.length > 0 ? participants[0].display_name : null;
       return {
@@ -1004,7 +1005,7 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
       LEFT JOIN sections s ON se.section_id = s.id
       LEFT JOIN classes c ON s.class_id = c.id
       WHERE qa.quiz_id IN (${qPlaceholders}) ${sectionClause} ${searchClause}
-      GROUP BY u.id
+      GROUP BY u.id, u.name, u.email, se.roll_number, s.name, c.name
       ORDER BY avg_score ASC, total_attempts DESC
     `, params);
 
@@ -1027,6 +1028,7 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
         id: st.student_id,
         name: st.student_name,
         email: st.student_email,
+        isGuest: String(st.student_id || '').startsWith('guest-'),
         rollNumber: st.roll_number || 'N/A',
         sectionName: st.section_name || 'Unassigned',
         className: st.class_name || 'N/A',
@@ -1041,6 +1043,61 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
         lastAttemptDate: st.last_attempt_date
       };
     }));
+
+    // Also include Live Session participants (including Guest accounts) tagged with isGuest
+    if (!sectionId) {
+      const guestSearchClause = (search && search.trim())
+        ? 'AND sp.display_name LIKE ?'
+        : '';
+      const liveParams = [...targetQuizIds];
+      if (guestSearchClause) liveParams.push(`%${search.trim()}%`);
+
+      const liveRows = await dbAll(`
+        SELECT 
+          sp.user_id as student_id,
+          MAX(sp.display_name) as student_name,
+          COUNT(sp.id) as total_attempts,
+          AVG(CASE WHEN qs.total_questions > 0 THEN (sp.correct_count * 100.0 / qs.total_questions) ELSE 0 END) as avg_accuracy,
+          MAX(sp.score) as high_score,
+          AVG(sp.score) as avg_score,
+          SUM(sp.correct_count) as total_correct,
+          SUM(qs.total_questions) as total_questions,
+          MAX(qs.created_at) as last_attempt_date
+        FROM session_participants sp
+        JOIN quiz_sessions qs ON sp.session_id = qs.id
+        WHERE qs.quiz_id IN (${qPlaceholders}) ${guestSearchClause}
+        GROUP BY sp.user_id
+        ORDER BY last_attempt_date DESC
+        LIMIT 100
+      `, liveParams);
+
+      const existingIds = new Set(enriched.map(s => s.id));
+      for (const lr of liveRows) {
+        if (existingIds.has(lr.student_id)) continue;
+        const isGuest = String(lr.student_id || '').startsWith('guest-');
+        const totalCorrect = Number(lr.total_correct) || 0;
+        const totalQ = Number(lr.total_questions) || 0;
+        const accuracy = totalQ > 0 ? Math.min(100, Math.round((totalCorrect / totalQ) * 100)) : 0;
+        enriched.push({
+          id: lr.student_id,
+          name: lr.student_name || 'Guest Participant',
+          email: isGuest ? 'Guest Session' : 'Live Participant',
+          isGuest,
+          rollNumber: isGuest ? 'GUEST' : 'LIVE',
+          sectionName: isGuest ? 'Guest Mode' : 'Live Session',
+          className: 'Live Quiz',
+          totalAttempts: Number(lr.total_attempts) || 1,
+          completedAttempts: Number(lr.total_attempts) || 1,
+          averageScore: lr.avg_score ? Math.round(lr.avg_score * 10) / 10 : 0,
+          highScore: lr.high_score ? Math.round(lr.high_score * 10) / 10 : 0,
+          accuracy,
+          passRate: accuracy >= 50 ? 100 : 0,
+          completionRate: 100,
+          unresolvedMistakes: 0,
+          lastAttemptDate: lr.last_attempt_date
+        });
+      }
+    }
 
     res.json({
       success: true,
