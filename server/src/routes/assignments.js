@@ -230,8 +230,8 @@ router.post('/', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMI
     }
 
     // 2. Subject-only authorization: any teacher can assign to any student/programme/section
-    // within their college, but only for quizzes matching their assigned subject(s)
-    if (!isOrgAdmin) {
+    // within their college, for quizzes they authored or matching their assigned subject(s)
+    if (!isOrgAdmin && quiz.creator_id !== teacherId) {
       const teacherSubjects = await dbAll(`
         SELECT DISTINCT LOWER(TRIM(sub.name)) AS subject_name
         FROM teacher_assignments ta

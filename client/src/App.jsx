@@ -46,8 +46,18 @@ export default function App() {
   const [previewQuizId, setPreviewQuizId] = useState(null);
   
   // Phase P3 Taking & Result State
-  const [activeAttemptId, setActiveAttemptId] = useState(() => sessionStorage.getItem('quiz_active_attempt_id') || null);
-  const [activeAttemptQuizId, setActiveAttemptQuizId] = useState(() => sessionStorage.getItem('quiz_active_attempt_quiz_id') || null);
+  const extractTakeQuizIdFromUrl = () => {
+    try {
+      const h = (window.location.hash || '').replace(/^#/, '').trim();
+      const p = (window.location.pathname || '').replace(/^\/|\/$/g, '').trim();
+      const target = h.toLowerCase().startsWith('take-quiz/') ? h : (p.toLowerCase().startsWith('take-quiz/') ? p : '');
+      if (target) return target.slice(10).trim();
+    } catch {}
+    return null;
+  };
+  const urlTakeQuizId = extractTakeQuizIdFromUrl();
+  const [activeAttemptId, setActiveAttemptId] = useState(() => (urlTakeQuizId ? null : (sessionStorage.getItem('quiz_active_attempt_id') || null)));
+  const [activeAttemptQuizId, setActiveAttemptQuizId] = useState(() => urlTakeQuizId || sessionStorage.getItem('quiz_active_attempt_quiz_id') || null);
   const [resultAttemptId, setResultAttemptId] = useState(() => sessionStorage.getItem('quiz_result_attempt_id') || null);
 
   // Phase P4 Live Session State
@@ -135,17 +145,17 @@ export default function App() {
     if (path.includes('verify-email') || window.location.search.includes('verify-email')) return 'verify-email';
     if (path.includes('reset-password') || window.location.search.includes('reset-password')) return 'reset-password';
     
-    // Check real URL pathname first (e.g. /profile, /dashboard, /mistake-notebook)
-    const fromPath = resolvePathToRoute(path);
-    if (fromPath) return fromPath;
-
-    // Check URL hash fallback (e.g. #creator-dashboard or #take-quiz/quiz-id)
+    // Check URL hash first (e.g. #take-quiz/quiz-id or #creator-dashboard)
     const hash = (window.location.hash || '').replace('#', '').trim();
     if (hash) {
       const fromHash = resolvePathToRoute(hash);
       if (fromHash) return fromHash;
       if (VALID_ROUTES.includes(hash)) return hash;
     }
+
+    // Check real URL pathname (e.g. /profile, /dashboard, /take-quiz/quiz-id)
+    const fromPath = resolvePathToRoute(path);
+    if (fromPath) return fromPath;
 
     // Check sessionStorage
     const saved = sessionStorage.getItem('quiz_active_route');

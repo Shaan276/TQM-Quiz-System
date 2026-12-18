@@ -545,7 +545,8 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
               headers: { 'Authorization': `Bearer ${accessToken}` }
             });
             const d = await r.json();
-            return d.success ? (d.data.questions || []).map(qq => ({ ...qq, quiz_title: oq.title })) : [];
+            const qList = d.data?.quiz?.questions || d.data?.questions || [];
+            return d.success ? qList.map(qq => ({ ...qq, quiz_title: oq.title })) : [];
           } catch {
             return [];
           }
@@ -1875,7 +1876,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                   bankTab === 'individual' ? 'bg-[#06B6D4]/20 text-[#06B6D4] border border-[#06B6D4]/30' : 'text-[#94A3B8]'
                 }`}
               >
-                2. Select Specific Questions ({selectedBankQIds.length})
+                2. Select Specific Questions ({bankQuestions.length})
               </button>
             </div>
 

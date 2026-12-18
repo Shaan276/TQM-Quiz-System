@@ -115,7 +115,7 @@ router.get('/student', authenticateToken, async (req, res, next) => {
       dbAll(
         `SELECT q.category as subject,
                 COUNT(a.id) as attempts,
-                ROUND(AVG(a.score_percentage), 1) as avg_percentage,
+                ROUND(CAST(AVG(a.score_percentage) AS NUMERIC), 1) as avg_percentage,
                 MAX(a.score_percentage) as best_percentage
          FROM quiz_attempts a
          JOIN quizzes q ON a.quiz_id = q.id
