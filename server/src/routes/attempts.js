@@ -768,7 +768,7 @@ router.get('/quiz/:quizId', authenticateToken, requireRole('TEACHER', 'CREATOR',
       `SELECT COUNT(*) as total FROM quiz_attempts WHERE quiz_id = ? AND status = 'COMPLETED'`,
       [quizId]
     );
-    const total = countRow?.total || 0;
+    const totalSelf = Number(countRow?.total) || 0;
 
     const attempts = await dbAll(
       `SELECT 
@@ -797,11 +797,63 @@ router.get('/quiz/:quizId', authenticateToken, requireRole('TEACHER', 'CREATOR',
       [quizId, parseInt(limit), offset]
     );
 
+    let liveAttempts = [];
+    try {
+      const liveRows = await dbAll(
+        `SELECT 
+          sp.id,
+          sp.user_id,
+          sp.display_name as student_name,
+          sp.score,
+          sp.correct_count,
+          qs.total_questions,
+          qs.join_code,
+          qs.created_at as submitted_at,
+          sp.warning_count,
+          sp.is_flagged,
+          sp.flag_reason
+         FROM session_participants sp
+         JOIN quiz_sessions qs ON sp.session_id = qs.id
+         WHERE qs.quiz_id = ?
+         ORDER BY qs.created_at DESC, sp.score DESC
+         LIMIT 50`,
+        [quizId]
+      );
+      liveAttempts = liveRows.map(r => {
+        const totalQ = Number(r.total_questions) || 1;
+        const correct = Number(r.correct_count) || 0;
+        const pct = Math.min(100, Math.round((correct / totalQ) * 100));
+        const isGuest = String(r.user_id || '').startsWith('guest-');
+        return {
+          id: r.id,
+          user_id: r.user_id,
+          student_name: isGuest ? `${r.student_name} [GUEST]` : r.student_name,
+          student_email: isGuest ? `Guest • Live #${r.join_code}` : `Live #${r.join_code}`,
+          score: Number(r.score) || 0,
+          max_score: totalQ * 100,
+          score_percentage: pct,
+          is_passed: pct >= 50 ? 1 : 0,
+          total_questions: totalQ,
+          correct_answers: correct,
+          incorrect_answers: Math.max(0, totalQ - correct),
+          time_taken_sec: 0,
+          started_at: r.submitted_at,
+          submitted_at: r.submitted_at,
+          warning_count: r.warning_count || 0,
+          is_flagged: r.is_flagged || 0,
+          flag_reason: r.flag_reason || ''
+        };
+      });
+    } catch {}
+
+    const combined = [...attempts, ...liveAttempts];
+    const total = totalSelf + liveAttempts.length;
+
     res.json({
       success: true,
       data: {
         quiz: { id: quiz.id, title: quiz.title },
-        attempts,
+        attempts: combined,
         pagination: {
           page: parseInt(page),
           limit: parseInt(limit),

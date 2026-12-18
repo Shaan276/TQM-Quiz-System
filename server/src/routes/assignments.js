@@ -233,9 +233,10 @@ router.post('/', authenticateToken, requireRole(['TEACHER', 'CREATOR', 'ORG_ADMI
     // within their college, but only for quizzes matching their assigned subject(s)
     if (!isOrgAdmin) {
       const teacherSubjects = await dbAll(`
-        SELECT DISTINCT LOWER(TRIM(subject_name)) AS subject_name
-        FROM teacher_assignments
-        WHERE teacher_id = ? AND is_active = 1 AND subject_name IS NOT NULL AND TRIM(subject_name) != ''
+        SELECT DISTINCT LOWER(TRIM(sub.name)) AS subject_name
+        FROM teacher_assignments ta
+        JOIN subjects sub ON ta.subject_id = sub.id
+        WHERE ta.teacher_id = ? AND ta.is_active = 1 AND sub.name IS NOT NULL AND TRIM(sub.name) != ''
       `, [teacherId]);
 
       if (teacherSubjects.length > 0) {

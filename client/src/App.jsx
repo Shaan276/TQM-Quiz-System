@@ -73,6 +73,23 @@ export default function App() {
     const clean = (pathname || '').replace(/^\/|\/$/g, '').trim().toLowerCase();
     if (!clean || clean === 'landing') return 'landing';
 
+    // Handle /take-quiz/:quizId direct & QR links
+    if (clean.startsWith('take-quiz/')) {
+      const qId = clean.slice(10).trim();
+      if (qId) {
+        try {
+          sessionStorage.setItem('quiz_active_attempt_quiz_id', qId);
+          sessionStorage.removeItem('quiz_active_attempt_id');
+        } catch (e) {}
+      }
+      const activeUser = currentUser || user;
+      if (!activeUser && !localStorage.getItem('quiz_access_token')) {
+        try { sessionStorage.setItem('quiz_pending_take_id', qId); } catch (e) {}
+        return 'login';
+      }
+      return 'quiz-attempt';
+    }
+
     // Handle /join/:inviteCode assignment invitation links
     if (clean.startsWith('join/')) {
       const code = clean.slice(5).trim().toUpperCase();
@@ -122,9 +139,13 @@ export default function App() {
     const fromPath = resolvePathToRoute(path);
     if (fromPath) return fromPath;
 
-    // Check URL hash fallback (e.g. #creator-dashboard)
+    // Check URL hash fallback (e.g. #creator-dashboard or #take-quiz/quiz-id)
     const hash = (window.location.hash || '').replace('#', '').trim();
-    if (hash && VALID_ROUTES.includes(hash)) return hash;
+    if (hash) {
+      const fromHash = resolvePathToRoute(hash);
+      if (fromHash) return fromHash;
+      if (VALID_ROUTES.includes(hash)) return hash;
+    }
 
     // Check sessionStorage
     const saved = sessionStorage.getItem('quiz_active_route');
@@ -249,6 +270,21 @@ export default function App() {
     // Org Admin blocked from Student platform
     if (isOrgAdmin && !isSuperAdmin && ['learner-dashboard'].includes(activeRoute)) {
       setActiveRoute('admin-dashboard');
+    }
+
+    // Handle pending #take-quiz/:quizId redirect after login
+    if (user) {
+      try {
+        const pendingTakeId = sessionStorage.getItem('quiz_pending_take_id');
+        if (pendingTakeId) {
+          sessionStorage.removeItem('quiz_pending_take_id');
+          setActiveAttemptQuizId(pendingTakeId);
+          sessionStorage.setItem('quiz_active_attempt_quiz_id', pendingTakeId);
+          setActiveAttemptId(null);
+          sessionStorage.removeItem('quiz_active_attempt_id');
+          setActiveRoute('quiz-attempt');
+        }
+      } catch (e) {}
     }
   }, [user, activeRoute, setActiveRoute]);
 

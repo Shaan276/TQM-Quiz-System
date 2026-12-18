@@ -521,22 +521,47 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
     setBankLoading(true);
     try {
       // 1. Fetch quizzes (for whole quiz or quiz-based questions)
-      const qRes = await fetch('/api/v1/quizzes', {
+      const qRes = await fetch('/api/v1/quizzes?limit=25', {
         headers: { 'Authorization': `Bearer ${accessToken}` }
       });
       const qData = await qRes.json();
+      let otherQuizzes = [];
       if (qData.success) {
-        setBankQuizzes(qData.data.quizzes.filter(q => q.id !== quizId));
+        otherQuizzes = (qData.data.quizzes || []).filter(q => q.id !== quizId);
+        setBankQuizzes(otherQuizzes);
       }
 
-      // 2. Fetch individual bank questions
+      // 2. Fetch individual bank questions + questions from existing quizzes
       const bRes = await fetch('/api/v1/question-bank', {
         headers: { 'Authorization': `Bearer ${accessToken}` }
       });
       const bData = await bRes.json();
-      if (bData.success) {
-        setBankQuestions(bData.data.questions || []);
+      const bankList = bData.success ? (bData.data.questions || []) : [];
+
+      const quizQuestionLists = await Promise.all(
+        otherQuizzes.slice(0, 8).map(async (oq) => {
+          try {
+            const r = await fetch(`/api/v1/quizzes/${oq.id}`, {
+              headers: { 'Authorization': `Bearer ${accessToken}` }
+            });
+            const d = await r.json();
+            return d.success ? (d.data.questions || []).map(qq => ({ ...qq, quiz_title: oq.title })) : [];
+          } catch {
+            return [];
+          }
+        })
+      );
+      const merged = [...bankList];
+      const seenIds = new Set(merged.map(x => x.id));
+      for (const list of quizQuestionLists) {
+        for (const qq of list) {
+          if (!seenIds.has(qq.id)) {
+            seenIds.add(qq.id);
+            merged.push(qq);
+          }
+        }
       }
+      setBankQuestions(merged);
     } catch (err) {
       alert('Failed to load bank data');
     } finally {
@@ -784,73 +809,6 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
               />
             </div>
 
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold text-[#94A3B8] mb-1.5">
-                Quiz Type &amp; Delivery Mode
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {[
-                  {
-                    key: 'ASSESSMENT',
-                    title: 'Formal Assessment',
-                    desc: 'Assigned exam with strict rules, attempt limits & grading queue'
-                  },
-                  {
-                    key: 'TIMED_SELF_PACED',
-                    title: 'Timed Quiz (Self-Paced)',
-                    desc: 'Students advance at their own pace with question/quiz timers'
-                  },
-                  {
-                    key: 'TIMED_TEACHER_PACED',
-                    title: 'Timed Quiz (Teacher-Paced Live)',
-                    desc: 'Questions advance only when the teacher moves to the next question'
-                  }
-                ].map(m => {
-                  const active = (quiz.delivery_mode || 'ASSESSMENT') === m.key;
-                  return (
-                    <button
-                      key={m.key}
-                      type="button"
-                      onClick={async () => {
-                        const updated = { ...quiz, delivery_mode: m.key };
-                        setQuiz(updated);
-                        try {
-                          const savedModes = JSON.parse(localStorage.getItem('qubeix_quiz_delivery_modes') || '{}');
-                          savedModes[quizId] = m.key;
-                          localStorage.setItem('qubeix_quiz_delivery_modes', JSON.stringify(savedModes));
-                        } catch {}
-                        setSaveStatus('SAVING');
-                        try {
-                          const r = await fetch(`/api/v1/quizzes/${quizId}`, {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}` },
-                            body: JSON.stringify({ delivery_mode: m.key })
-                          });
-                          const d = await r.json();
-                          if (d.success) {
-                            setSaveStatus('SAVED');
-                            setLastSavedAt(new Date());
-                            setSaveError('');
-                          } else {
-                            triggerAutosave(updated, questions);
-                          }
-                        } catch {
-                          triggerAutosave(updated, questions);
-                        }
-                      }}
-                      className={`p-2.5 rounded-xl border text-left transition-all ${
-                        active
-                          ? 'bg-[#38BDF8]/15 border-[#38BDF8]/50 text-white'
-                          : 'bg-[#0B111D] border-[#1E2D4A] text-[#94A3B8] hover:border-[#38BDF8]/30'
-                      }`}
-                    >
-                      <span className="text-xs font-bold block">{m.title}</span>
-                      <span className="text-[10px] text-[#94A3B8] block mt-0.5 leading-snug">{m.desc}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </div>
         </div>
 

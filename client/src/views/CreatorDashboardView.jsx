@@ -36,7 +36,8 @@ import {
   Check,
   Share2,
   Download,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Settings
 } from 'lucide-react';
 
 export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onOpenPreview, onHostLive, initialTab }) {
@@ -274,6 +275,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
 
   // Start Test / Launch Mode Modal state
   const [launchModalQuiz, setLaunchModalQuiz] = useState(null);
+  const [showLaunchSettings, setShowLaunchSettings] = useState(false);
   const [launchSettings, setLaunchSettings] = useState({
     shuffleQuestions: false,
     shuffleOptions: false,
@@ -284,6 +286,21 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
     enforceFullscreen: true,
     timeLimitOverride: ''
   });
+
+  const openLaunchModal = (quiz) => {
+    setShowLaunchSettings(false);
+    setLaunchSettings({
+      shuffleQuestions: Boolean(quiz?.shuffle_questions),
+      shuffleOptions: Boolean(quiz?.shuffle_options),
+      leaderboardMode: 'LIVE',
+      anonymousLeaderboard: false,
+      tieBreaker: 'FASTEST_TIME',
+      showCorrectAnswers: true,
+      enforceFullscreen: true,
+      timeLimitOverride: ''
+    });
+    setLaunchModalQuiz(quiz);
+  };
 
   const isCreatorOrAdmin = ['CREATOR', 'TEACHER', 'ADMIN', 'SUPER_ADMIN'].includes((user?.role || '').toUpperCase());
 
@@ -1069,7 +1086,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                   {quiz.status === 'PUBLISHED' ? (
                     <>
                       <button
-                        onClick={() => setLaunchModalQuiz(quiz)}
+                        onClick={() => openLaunchModal(quiz)}
                         className="flex-1 btn-emerald-primary text-xs py-2 px-3 font-bold flex items-center justify-center gap-2 shadow-md shadow-[#10B981]/20 hover:scale-[1.01] transition-all"
                         title="Start test: Live Multiplayer, Self-Paced, or Official Assignment"
                       >
@@ -2069,8 +2086,8 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
 
       {/* Start / Launch Test Mode Modal */}
       {launchModalQuiz && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
-          <div className="dashboard-card max-w-2xl w-full p-6 sm:p-7 space-y-5 border-2 border-[#10B981]/40 bg-[#0B111D] shadow-2xl relative">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn overflow-y-auto">
+          <div className="dashboard-card max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-5 border-2 border-[#10B981]/40 bg-[#0B111D] shadow-2xl relative my-auto">
             
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#1B2A44]">
@@ -2086,12 +2103,26 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                   Select how you want your students to experience this assessment.
                 </p>
               </div>
-              <button
-                onClick={() => setLaunchModalQuiz(null)}
-                className="w-8 h-8 rounded-lg bg-[#132238] border border-[#1F304E] flex items-center justify-center text-[#94A3B8] hover:text-white transition-colors"
-              >
-                <X size={16} />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowLaunchSettings(prev => !prev)}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors ${
+                    showLaunchSettings
+                      ? 'bg-[#10B981]/20 border-[#10B981]/50 text-[#34D399]'
+                      : 'bg-[#132238] border-[#1F304E] text-[#CBD5E1] hover:text-white'
+                  }`}
+                >
+                  <Settings size={14} />
+                  <span>Settings</span>
+                </button>
+                <button
+                  onClick={() => setLaunchModalQuiz(null)}
+                  className="w-8 h-8 rounded-lg bg-[#132238] border border-[#1F304E] flex items-center justify-center text-[#94A3B8] hover:text-white transition-colors"
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
 
             {/* Launch Modes Grid */}
@@ -2182,8 +2213,9 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
 
             </div>
 
-            {/* Live Session & Examination Settings */}
-            <div className="p-4 rounded-xl bg-[#0B1220] border border-[#1F304E] space-y-3">
+            {/* Live Session & Examination Settings (toggled via Settings button) */}
+            {showLaunchSettings && (
+              <div className="p-4 rounded-xl bg-[#0B1220] border border-[#1F304E] space-y-3 animate-fadeIn">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#34D399]">
                   Session &amp; Assessment Settings
@@ -2293,6 +2325,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                 </div>
               </div>
             </div>
+            )}
 
             {/* Anti-cheat banner notice */}
             <div className="p-3 rounded-xl bg-[#0E1626] border border-[#1F304E] flex items-center gap-2.5 text-xs text-[#94A3B8]">

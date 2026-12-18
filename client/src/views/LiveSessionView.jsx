@@ -1149,7 +1149,62 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
           <div className="p-4 rounded-2xl bg-[#0B111D] border border-[#1F304E] max-w-sm mx-auto space-y-1">
             <span className="text-xs text-[#94A3B8]">Your Final Score</span>
             <p className="text-3xl font-black text-[#34D399] font-mono">{currentScore} pts</p>
+            {myRank > 0 && (
+              <p className="text-xs font-bold text-[#FBBF24]">Final Rank: #{myRank}</p>
+            )}
           </div>
+
+          {/* Final Leaderboard with Points & Flags */}
+          {sessionSettings?.leaderboardMode !== 'DISABLED' && (podiumData?.leaderboard?.length > 0 || leaderboard.length > 0) && (
+            <div className="max-w-xl mx-auto text-left space-y-2.5 pt-2">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#FBBF24] flex items-center justify-center gap-2">
+                <Trophy size={15} /> Final Leaderboard &amp; Integrity Status
+              </h4>
+              <div className="space-y-2">
+                {(podiumData?.leaderboard?.length > 0 ? podiumData.leaderboard : leaderboard).map((item, idx) => (
+                  <div
+                    key={item.userId || idx}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+                      item.rank === myRank
+                        ? 'bg-[#10B981]/15 border-[#10B981]/50 text-white'
+                        : 'bg-[#0B111D] border-[#1F304E] text-[#CBD5E1]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-6 h-6 rounded-lg flex items-center justify-center font-mono font-bold text-[11px] shrink-0 ${
+                        item.rank === 1 ? 'bg-[#F59E0B] text-black' : item.rank === 2 ? 'bg-[#94A3B8] text-black' : item.rank === 3 ? 'bg-[#D97706] text-white' : 'bg-[#1F304E] text-[#94A3B8]'
+                      }`}>
+                        #{item.rank || idx + 1}
+                      </span>
+                      <span className="truncate font-bold">{item.displayName}</span>
+                      {item.isGuest && (
+                        <span className="text-[9px] font-extrabold uppercase bg-[#38BDF8]/20 text-[#38BDF8] px-1.5 py-0.5 rounded shrink-0">
+                          GUEST
+                        </span>
+                      )}
+                      {item.isFlagged ? (
+                        <span className="text-[10px] font-extrabold text-[#FB7185] bg-[#F43F5E]/20 px-1.5 py-0.5 rounded border border-[#F43F5E]/40 shrink-0">
+                          🚩 Flagged
+                        </span>
+                      ) : item.warningCount > 0 ? (
+                        <span className="text-[10px] font-bold text-[#F59E0B] bg-[#F59E0B]/20 px-1.5 py-0.5 rounded border border-[#F59E0B]/40 shrink-0">
+                          ⚠️ {item.warningCount} Warning
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-[#34D399] bg-[#10B981]/15 px-1.5 py-0.5 rounded shrink-0">
+                          ✓ Clean
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0 font-mono">
+                      <span className="text-[11px] text-[#94A3B8]">{item.correctCount || 0} ✓</span>
+                      <span className="font-black text-[#34D399]">{item.score} pts</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <button
             onClick={onBack}
