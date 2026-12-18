@@ -240,8 +240,16 @@ function translateSqlToPostgres(sql, params = []) {
     }
   }
 
-  // DATETIME('now', '+N days/hours/minutes') and DATETIME('now')
-  out = out.replace(/DATETIME\s*\(\s*'now'\s*,\s*'([+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years))'\s*\)/gi, "(NOW() + INTERVAL '$1')");
+  // DATETIME('now', '+2 days', '+3 hours', ...) and DATETIME('now')
+  out = out.replace(/DATETIME\s*\(\s*'now'\s*((?:,\s*'[+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years)'\s*)+)\)/gi, (_m, mods) => {
+    const parts = [];
+    const re = /'([+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years))'/gi;
+    let mm;
+    while ((mm = re.exec(mods)) !== null) {
+      parts.push(`INTERVAL '${mm[1]}'`);
+    }
+    return parts.length ? `(NOW() + ${parts.join(' + ')})` : 'NOW()';
+  });
   out = out.replace(/DATETIME\s*\(\s*'now'\s*\)/gi, 'NOW()');
   out = out.replace(/DATE\s*\(\s*'now'\s*\)/gi, 'CURRENT_DATE');
 
