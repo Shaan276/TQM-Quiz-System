@@ -224,9 +224,22 @@ function translateSqlToPostgres(sql, params = []) {
     "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ?"
   );
 
+  // DATETIME('now', '+2 days', '+3 hours', ...) and DATETIME('now') MUST run before DATETIME -> TIMESTAMP
+  out = out.replace(/DATETIME\s*\(\s*'now'\s*((?:,\s*'[+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years)'\s*)+)\)/gi, (_m, mods) => {
+    const parts = [];
+    const re = /'([+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years))'/gi;
+    let mm;
+    while ((mm = re.exec(mods)) !== null) {
+      parts.push(`INTERVAL '${mm[1]}'`);
+    }
+    return parts.length ? `(NOW() + ${parts.join(' + ')})` : 'NOW()';
+  });
+  out = out.replace(/DATETIME\s*\(\s*'now'\s*\)/gi, 'NOW()');
+  out = out.replace(/DATE\s*\(\s*'now'\s*\)/gi, 'CURRENT_DATE');
+
   // DDL translations
   out = out.replace(/\bINTEGER\s+PRIMARY\s+KEY\s+AUTOINCREMENT\b/gi, 'SERIAL PRIMARY KEY');
-  out = out.replace(/\bDATETIME\b/gi, 'TIMESTAMP');
+  out = out.replace(/\bDATETIME\b(?!\s*\()/gi, 'TIMESTAMP');
   out = out.replace(/\bCOLLATE\s+NOCASE\b/gi, '');
   out = out.replace(/ALTER\s+TABLE\s+([a-zA-Z0-9_]+)\s+ADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS)/gi, 'ALTER TABLE $1 ADD COLUMN IF NOT EXISTS ');
   out = out.replace(/DROP\s+TABLE\s+(?!IF\s+EXISTS\s+)([a-zA-Z0-9_]+)\s*;?/gi, 'DROP TABLE IF EXISTS $1 CASCADE;');
@@ -239,19 +252,6 @@ function translateSqlToPostgres(sql, params = []) {
       out = out.replace(/;\s*$/, '') + ' ON CONFLICT DO NOTHING';
     }
   }
-
-  // DATETIME('now', '+2 days', '+3 hours', ...) and DATETIME('now')
-  out = out.replace(/DATETIME\s*\(\s*'now'\s*((?:,\s*'[+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years)'\s*)+)\)/gi, (_m, mods) => {
-    const parts = [];
-    const re = /'([+-]?\d+\s+(?:day|days|hour|hours|minute|minutes|second|seconds|month|months|year|years))'/gi;
-    let mm;
-    while ((mm = re.exec(mods)) !== null) {
-      parts.push(`INTERVAL '${mm[1]}'`);
-    }
-    return parts.length ? `(NOW() + ${parts.join(' + ')})` : 'NOW()';
-  });
-  out = out.replace(/DATETIME\s*\(\s*'now'\s*\)/gi, 'NOW()');
-  out = out.replace(/DATE\s*\(\s*'now'\s*\)/gi, 'CURRENT_DATE');
 
   // Convert ? placeholders outside single-quoted string literals to $1, $2, ...
   let idx = 0;
