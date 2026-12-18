@@ -33,6 +33,7 @@ import SuperAdminConsoleView from './views/SuperAdminConsoleView';
 import OrgAdminConsoleView from './views/OrgAdminConsoleView';
 import LiveHostView from './views/LiveHostView';
 import LiveSessionView from './views/LiveSessionView';
+import TeacherInsightsView from './views/TeacherInsightsView';
 
 export default function App() {
   const { user, accessToken, loading, logout, workspaces, switchWorkspace, setSession } = useAuth();
@@ -574,13 +575,7 @@ export default function App() {
           )}
 
           {activeRoute === 'teacher-insights' && (
-            <CreatorDashboardView
-              setActiveRoute={setActiveRoute}
-              onOpenStudio={handleOpenStudio}
-              onOpenPreview={handleOpenPreview}
-              onHostLive={handleHostLive}
-              initialTab="insights"
-            />
+            <TeacherInsightsView onNavigateToQuizStudio={handleOpenStudio} />
           )}
 
           {activeRoute === 'quiz-studio' && (

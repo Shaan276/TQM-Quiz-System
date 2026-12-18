@@ -38,7 +38,6 @@ import {
   Download,
   FileSpreadsheet
 } from 'lucide-react';
-import TeacherInsightsView from './TeacherInsightsView';
 
 export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onOpenPreview, onHostLive, initialTab }) {
   // Google Forms Style Share Link & CSV Export
@@ -829,18 +828,6 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         >
           <FolderKanban size={16} />
           My Authored Quizzes ({quizzes.length})
-        </button>
-
-        <button
-          onClick={() => setDashboardTab('insights')}
-          className={`pb-2 px-1 text-sm font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            dashboardTab === 'insights'
-              ? 'border-[#38BDF8] text-[#38BDF8]'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <BarChart3 size={16} />
-          Assessment Insights &amp; Analytics
         </button>
 
         <button
@@ -1945,11 +1932,6 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         </div>
       )}
 
-      {/* TAB 4: ADVANCED ASSESSMENT INSIGHTS (PHASE P8) */}
-      {dashboardTab === 'insights' && (
-        <TeacherInsightsView onNavigateToQuizStudio={(qId) => onOpenStudio(qId)} />
-      )}
-
             {/* Google Forms Style Share Modal with Direct Link, Live QR Code, and CSV Gradebook Export */}
       {shareModalQuiz && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
@@ -2911,7 +2893,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         {[
           { label: 'Studio', icon: Zap, onClick: () => setDashboardTab('quizzes'), active: dashboardTab === 'quizzes' },
           { label: 'Bank', icon: Database, onClick: () => setActiveRoute('question-bank'), active: false },
-          { label: 'Insights', icon: BarChart3, onClick: () => setDashboardTab('insights'), active: dashboardTab === 'insights' },
+          { label: 'Insights', icon: BarChart3, onClick: () => setActiveRoute('teacher-insights'), active: false },
           { label: 'Create', icon: Plus, onClick: handleCreateNewQuiz, active: false }
         ].map((item) => {
           const Icon = item.icon;
