@@ -227,7 +227,7 @@ router.get('/teacher', authenticateToken, requireRole('TEACHER', 'CREATOR', 'SUP
        FROM quizzes q
        LEFT JOIN quiz_attempts a ON q.id = a.quiz_id AND a.status = 'COMPLETED'
        WHERE q.creator_id = ?
-       GROUP BY q.id
+       GROUP BY q.id, q.title, q.category, q.passing_percentage
        ORDER BY attempts_count DESC
        LIMIT 10`,
       [userId]
@@ -241,7 +241,7 @@ router.get('/teacher', authenticateToken, requireRole('TEACHER', 'CREATOR', 'SUP
        FROM mistake_notebook m
        JOIN quizzes q ON m.quiz_id = q.id
        WHERE q.creator_id = ?
-       GROUP BY m.question_id
+       GROUP BY m.question_id, m.question_text, m.quiz_title
        ORDER BY failure_count DESC
        LIMIT 5`,
       [userId]
@@ -300,7 +300,7 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
       JOIN quizzes q ON qs.quiz_id = q.id
       LEFT JOIN session_participants sp ON qs.id = sp.session_id
       ${liveWhere}
-      GROUP BY qs.id
+      GROUP BY qs.id, q.title, q.category
       ORDER BY qs.created_at DESC
       LIMIT 50
     `, liveParams);
@@ -373,7 +373,7 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
       JOIN quizzes q ON a.quiz_id = q.id
       LEFT JOIN assignment_recipients ar ON a.id = ar.assignment_id
       ${assignWhere}
-      GROUP BY a.id
+      GROUP BY a.id, q.title, q.category
       ORDER BY a.created_at DESC
       LIMIT 50
     `, assignParams);

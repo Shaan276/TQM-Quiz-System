@@ -930,7 +930,18 @@ class LiveSessionManager {
 
     // Authoritatively evaluate with scoring engine
     const evalResult = evaluateQuestionAnswer(currentQ, rawAnswer);
-    const timeTakenMs = Math.max(0, now - (session.serverStartTime || now));
+    const totalTimeMs = Math.max(1000, (Number(currentQ.time_limit_sec) || 60) * 1000);
+    const effectiveStartTime = session.serverStartTime || (session.serverEndTime ? session.serverEndTime - totalTimeMs : now);
+    const timeTakenMs = Math.max(0, now - effectiveStartTime);
+
+    // Speed-based 100-point scoring for live quizzes (50 base + up to 50 speed bonus)
+    if (evalResult.isCorrect === 1) {
+      const clampedElapsed = Math.min(totalTimeMs, timeTakenMs);
+      const speedRatio = 1 - (clampedElapsed / totalTimeMs);
+      evalResult.earnedScore = Math.max(50, Math.min(100, Math.round(50 + 50 * speedRatio)));
+    } else {
+      evalResult.earnedScore = 0;
+    }
 
     // Persist in DB
     const answerId = generateUUID();

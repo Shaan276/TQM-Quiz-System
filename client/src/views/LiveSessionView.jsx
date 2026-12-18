@@ -43,6 +43,9 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
 
   // Fullscreen & Anti-Cheat State
   const [warningCount, setWarningCount] = useState(0);
+  const [fullscreenExitCount, setFullscreenExitCount] = useState(0);
+  const fullscreenExitCountRef = useRef(0);
+  const [fullscreenTerminated, setFullscreenTerminated] = useState(false);
   const [isFlagged, setIsFlagged] = useState(false);
   const [violationModal, setViolationModal] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
@@ -65,11 +68,11 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
 
   // Report tab switch or fullscreen exit violation
   const triggerLiveViolation = (violationType) => {
-    if (violationCooldownRef.current || status === 'COMPLETED' || status === 'JOIN' || !joined) return;
+    if (violationCooldownRef.current || status === 'COMPLETED' || status === 'TERMINATED' || status === 'JOIN' || !joined || fullscreenTerminated) return;
     violationCooldownRef.current = true;
     setTimeout(() => {
       violationCooldownRef.current = false;
-    }, 2000);
+    }, 1500);
 
     if (wsRef.current && wsRef.current.readyState === 1 && sessionMeta?.sessionId) {
       wsRef.current.send(JSON.stringify({
@@ -85,26 +88,45 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
 
   // Fullscreen & Visibility Event Listeners
   useEffect(() => {
-    if (['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+    if (joined && !fullscreenTerminated && ['LOBBY', 'STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
       enterFullscreen();
     }
 
     const handleFullscreenChange = () => {
       const inFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
       setIsFullscreen(inFullscreen);
-      if (!inFullscreen && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+      if (!inFullscreen && joined && !fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+        const nextCount = fullscreenExitCountRef.current + 1;
+        fullscreenExitCountRef.current = nextCount;
+        setFullscreenExitCount(nextCount);
         triggerLiveViolation('FULLSCREEN_EXIT');
+
+        if (nextCount >= 3) {
+          setFullscreenTerminated(true);
+          setViolationModal(null);
+          setStatus('TERMINATED');
+          if (wsRef.current && wsRef.current.readyState === 1) {
+            wsRef.current.close();
+          }
+        } else {
+          setViolationModal({
+            action: 'FULLSCREEN_WARNING',
+            count: nextCount,
+            isFlagged: false,
+            message: `Fullscreen exit ${nextCount} of 3 detected. Exiting fullscreen 3 times will instantly quit the quiz.`
+          });
+        }
       }
     };
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+      if (document.visibilityState === 'hidden' && !fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
         triggerLiveViolation('TAB_SWITCH');
       }
     };
 
     const handleWindowBlur = () => {
-      if (['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+      if (!fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
         triggerLiveViolation('WINDOW_BLUR');
       }
     };
@@ -120,7 +142,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [status, sessionMeta, joined]);
+  }, [status, sessionMeta, joined, fullscreenTerminated]);
 
   // Initialize or handle joining
   const handleConnectAndJoin = async (pinToUse) => {
@@ -305,17 +327,26 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
             const pData = await pRes.json();
             if (pData.success && pData.data) {
               const d = pData.data;
-              setStatus(d.status);
+              setStatus(prev => (prev === 'TERMINATED' ? 'TERMINATED' : d.status));
               if (d.currentQuestion) {
-                setQuestion({
-                  ...d.currentQuestion,
-                  questionIndex: d.currentQuestionIndex ?? 0,
-                  totalQuestions: d.totalQuestions ?? 0
+                setQuestion(prev => {
+                  const nextIdx = d.currentQuestionIndex ?? 0;
+                  if (prev && prev.id !== d.currentQuestion.id) {
+                    setSelectedAnswer(d.userAnswer || '');
+                    setMultiSelected([]);
+                  }
+                  return {
+                    ...d.currentQuestion,
+                    questionIndex: nextIdx,
+                    totalQuestions: d.totalQuestions ?? 0
+                  };
                 });
               }
               setRemainingSeconds(d.remainingSeconds || 0);
               setIsAnswerSubmitted(Boolean(d.alreadyAnswered));
-              setSelectedAnswer(d.userAnswer || '');
+              if (d.userAnswer) {
+                setSelectedAnswer(d.userAnswer);
+              }
               if (d.leaderboard) setLeaderboard(d.leaderboard);
               if (d.userScore !== undefined) setCurrentScore(d.userScore);
               if (d.userRank !== undefined) setMyRank(d.userRank);
@@ -482,16 +513,40 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
       </div>
 
       {/* Non-fullscreen banner alert */}
-      {joined && !isFullscreen && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status) && (
+      {joined && !fullscreenTerminated && !isFullscreen && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status) && (
         <div className="bg-[#F59E0B]/15 border border-[#F59E0B]/40 rounded-xl p-3 flex items-center justify-between gap-3 text-xs text-[#FBBF24] animate-fadeIn">
           <span className="flex items-center gap-2 font-medium">
-            <span>⚠️</span> You are not in Fullscreen Mode! Fullscreen is required for this live quiz.
+            <span>⚠️</span> You are not in Fullscreen Mode! Fullscreen is required (Exits: {fullscreenExitCount}/3 — 3rd exit quits quiz).
           </span>
           <button
             onClick={enterFullscreen}
             className="px-3 py-1 bg-[#F59E0B] text-black font-bold rounded-lg text-xs hover:bg-[#D97706] transition-all shadow-md shrink-0"
           >
             Re-enter Fullscreen
+          </button>
+        </div>
+      )}
+
+      {/* Terminated by 3x Fullscreen Exit */}
+      {joined && (fullscreenTerminated || status === 'TERMINATED') && (
+        <div className="dashboard-card p-8 md:p-12 text-center space-y-5 border-2 border-[#F43F5E]/50 bg-[#170E14] animate-fadeIn">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#F43F5E]/20 border border-[#F43F5E]/50 flex items-center justify-center text-3xl">
+            🚫
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-2xl font-black text-[#FB7185]">Quiz Terminated</h2>
+            <p className="text-xs text-[#CBD5E1] max-w-md mx-auto">
+              You exited fullscreen mode <strong>3 times</strong>. Per the live assessment proctoring rule, your quiz session has been immediately ended.
+            </p>
+            <p className="text-sm font-mono font-bold text-[#34D399] pt-1">
+              Recorded Score: {currentScore} pts
+            </p>
+          </div>
+          <button
+            onClick={onBack}
+            className="btn-emerald-primary px-6 py-2.5 text-xs font-bold"
+          >
+            Exit to Home
           </button>
         </div>
       )}
@@ -525,7 +580,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
             </p>
           </div>
 
-          <form onSubmit={(e) => { e.preventDefault(); handleConnectAndJoin(pin); }} className="max-w-md mx-auto space-y-4">
+          <form onSubmit={(e) => { e.preventDefault(); enterFullscreen(); handleConnectAndJoin(pin); }} className="max-w-md mx-auto space-y-4">
             {!accessToken && (
               <div className="text-left">
                 <label className="block text-[11px] font-bold uppercase text-[#94A3B8] mb-1">
@@ -645,7 +700,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                   'hover:border-[#F59E0B] hover:bg-[#F59E0B]/10',
                   'hover:border-[#10B981] hover:bg-[#10B981]/10'
                 ];
-                const isSelected = selectedAnswer === opt.id || selectedAnswer === opt.option_key;
+                const isSelected = selectedAnswer === opt.id || selectedAnswer === opt.option_key || selectedAnswer === opt.option_text;
 
                 return (
                   <button
@@ -655,19 +710,25 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                       setSelectedAnswer(opt.id);
                       handleSubmitAnswer(opt.id);
                     }}
-                    className={`p-4 rounded-2xl border text-left flex items-center justify-between transition-all ${
+                    className={`p-4 rounded-2xl border-2 text-left flex items-center justify-between transition-all ${
                       isSelected
-                        ? 'bg-[#10B981]/25 border-[#10B981] text-white shadow-lg shadow-[#10B981]/10'
+                        ? 'bg-[#10B981]/25 border-[#10B981] text-white shadow-lg shadow-[#10B981]/20 ring-2 ring-[#34D399]/30'
                         : `bg-[#121D32] border-[#1F304E] text-[#CBD5E1] ${colors[i % 4]}`
-                    } ${isAnswerSubmitted ? 'cursor-not-allowed opacity-80' : ''}`}
+                    } ${isAnswerSubmitted ? (isSelected ? 'cursor-default opacity-100' : 'cursor-not-allowed opacity-50') : ''}`}
                   >
                     <div className="flex items-center gap-3">
-                      <span className="w-7 h-7 rounded-lg bg-[#0B111D] flex items-center justify-center font-bold text-xs text-white">
+                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${
+                        isSelected ? 'bg-[#10B981] text-[#022C22]' : 'bg-[#0B111D] text-white'
+                      }`}>
                         {opt.option_key || String.fromCharCode(65 + i)}
                       </span>
                       <span className="text-sm font-semibold">{opt.option_text}</span>
                     </div>
-                    {isSelected && <Check size={18} className="text-[#34D399]" />}
+                    {isSelected && (
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#34D399] shrink-0">
+                        Selected <Check size={16} className="text-[#34D399]" />
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -916,12 +977,14 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
               <span className="text-3xl">{violationModal.action === 'FLAG' ? '🚩' : '⚠️'}</span>
               <div>
                 <h3 className={`text-base font-black ${violationModal.action === 'FLAG' ? 'text-[#FB7185]' : 'text-[#F59E0B]'}`}>
-                  {violationModal.action === 'FLAG' ? 'LIVE TEST FLAGGED!' : 'Warning: Live Quiz Window Exited!'}
+                  {violationModal.action === 'FLAG' ? 'LIVE TEST FLAGGED!' : 'Warning: Fullscreen Mode Exited!'}
                 </h3>
                 <p className="text-xs text-[#94A3B8]">
                   {violationModal.action === 'FLAG'
                     ? 'Multiple tab switches or fullscreen exits detected'
-                    : 'Fullscreen exit / Tab change detected (Warning 1 of 1)'}
+                    : violationModal.action === 'FULLSCREEN_WARNING'
+                      ? `Fullscreen Exit Warning ${violationModal.count} of 3 (3rd exit quits quiz)`
+                      : 'Fullscreen exit / Tab change detected'}
                 </p>
               </div>
             </div>
@@ -942,7 +1005,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                     Leaving full screen or switching browser tabs is strictly prohibited during live assessments.
                   </p>
                   <p className="text-[11px] text-[#F59E0B]">
-                    This is your ONLY warning. If you exit full screen or switch tabs again, your test will be permanently FLAGGED on the teacher's live console.
+                    Exiting fullscreen 3 times will automatically quit your quiz. Stay in fullscreen mode until the session ends.
                   </p>
                 </>
               )}

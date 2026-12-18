@@ -546,6 +546,7 @@ router.get('/:id/poll', authenticateToken, async (req, res, next) => {
       userId: p.userId,
       displayName: p.displayName,
       score: p.score,
+      correctCount: p.correctCount || 0,
       streak: p.streak,
       warningCount: p.warningCount,
       isFlagged: p.isFlagged,
