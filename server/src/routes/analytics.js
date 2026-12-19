@@ -190,7 +190,7 @@ router.get('/student', authenticateToken, async (req, res, next) => {
 // -------------------------------------------------------------
 // 2. GET /api/v1/analytics/teacher - Teacher assessment analytics
 // -------------------------------------------------------------
-router.get('/teacher', authenticateToken, requireRole('TEACHER', 'CREATOR', 'SUPER_ADMIN'), async (req, res, next) => {
+router.get('/teacher', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'SUPER_ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
 
@@ -273,7 +273,7 @@ router.get('/teacher', authenticateToken, requireRole('TEACHER', 'CREATOR', 'SUP
 // -------------------------------------------------------------
 // 2b. GET /api/v1/analytics/teacher/all-tests - Unified Live, Self-Paced & Assignment Assessment Data
 // -------------------------------------------------------------
-router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
     const role = normalizeRole(req.user.role);
@@ -480,7 +480,7 @@ router.get('/admin', authenticateToken, requireRole('SUPER_ADMIN', 'ADMIN'), asy
 // -------------------------------------------------------------
 // 4. GET /api/v1/analytics/teacher/insights/overview - Multi-level Teacher Overview
 // -------------------------------------------------------------
-router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
     const isSuperOrOrgAdmin = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
@@ -757,7 +757,7 @@ router.get('/teacher/insights/overview', authenticateToken, requireRole('TEACHER
 // -------------------------------------------------------------
 // 5. GET /api/v1/analytics/teacher/insights/questions - Question-Level Deep Dive
 // -------------------------------------------------------------
-router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
     const isSuperOrOrgAdmin = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
@@ -1069,7 +1069,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
 // -------------------------------------------------------------
 // 6. GET /api/v1/analytics/teacher/insights/students - Student Roster Performance
 // -------------------------------------------------------------
-router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
     const isSuperOrOrgAdmin = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
@@ -1245,7 +1245,7 @@ router.get('/teacher/insights/students', authenticateToken, requireRole('TEACHER
 // 6b. GET /api/v1/analytics/teacher/insights/students/:studentId/attempts
 // Returns quizzes a student appeared for + per-question marked answers
 // -------------------------------------------------------------
-router.get('/teacher/insights/students/:studentId/attempts', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/teacher/insights/students/:studentId/attempts', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const rawStudentId = decodeURIComponent(req.params.studentId || '');
     const teacherQuizzes = await getScopedQuizzesForActor(req, 'q.id, q.title');
@@ -1385,7 +1385,7 @@ router.get('/teacher/insights/students/:studentId/attempts', authenticateToken, 
 // -------------------------------------------------------------
 // 7. GET /api/v1/analytics/teacher/insights/matrix - Student x Question Matrix
 // -------------------------------------------------------------
-router.get('/teacher/insights/matrix', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/teacher/insights/matrix', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const { quizId } = req.query;
     if (!quizId) {
@@ -1519,7 +1519,7 @@ router.get('/teacher/insights/matrix', authenticateToken, requireRole('TEACHER',
 // -------------------------------------------------------------
 // 8. GET /api/v1/analytics/teacher/insights/sections - Section / Class / Dept Comparison
 // -------------------------------------------------------------
-router.get('/teacher/insights/sections', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/teacher/insights/sections', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const userId = req.user.id;
     const role = normalizeRole(req.user.role);

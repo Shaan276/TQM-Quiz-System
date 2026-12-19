@@ -742,7 +742,7 @@ router.get('/history/my', authenticateToken, async (req, res, next) => {
 // -------------------------------------------------------------
 // 2b. GET /api/v1/attempts/quiz/:quizId - Teacher attempt breakdown (STATIC ROUTE MUST PRECEDE /:id)
 // -------------------------------------------------------------
-router.get('/quiz/:quizId', authenticateToken, requireRole('TEACHER', 'CREATOR', 'SUPER_ADMIN'), async (req, res, next) => {
+router.get('/quiz/:quizId', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'SUPER_ADMIN'), async (req, res, next) => {
   try {
     const { quizId } = req.params;
     const { page = 1, limit = 20 } = req.query;
@@ -870,7 +870,7 @@ router.get('/quiz/:quizId', authenticateToken, requireRole('TEACHER', 'CREATOR',
 // -------------------------------------------------------------
 // 2c. GET /api/v1/attempts/pending-evaluations - Examiner Queue
 // -------------------------------------------------------------
-router.get('/pending-evaluations', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.get('/pending-evaluations', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const role = (req.user.role || '').toUpperCase();
     const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN';
@@ -1738,7 +1738,7 @@ router.post('/:id/flag', authenticateToken, async (req, res, next) => {
 // -------------------------------------------------------------
 // 8. PATCH /api/v1/attempts/:attemptId/answers/:answerId/evaluate - Manual Descriptive Evaluation
 // -------------------------------------------------------------
-router.patch('/:attemptId/answers/:answerId/evaluate', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
+router.patch('/:attemptId/answers/:answerId/evaluate', authenticateToken, requireRole('TEACHER', 'CREATOR', 'EVALUATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const { attemptId, answerId } = req.params;
     const { manualScore, feedback = '' } = req.body;

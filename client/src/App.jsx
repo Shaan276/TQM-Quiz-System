@@ -131,6 +131,7 @@ export default function App() {
       if (role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'ORG_ADMIN') return 'admin-dashboard';
       if (role === 'HOD') return 'hod-dashboard';
       if (role === 'SUPPORT') return 'support-dashboard';
+      if (role === 'EVALUATOR') return 'teacher-insights';
       if (role === 'TEACHER' || role === 'CREATOR') return 'creator-dashboard';
       return 'learner-dashboard';
     }
@@ -249,11 +250,17 @@ export default function App() {
     const isOrgAdmin = role === 'ORG_ADMIN';
     const isHod = role === 'HOD';
     const isSupport = role === 'SUPPORT';
+    const isEvaluator = role === 'EVALUATOR';
     const isTeacher = role === 'TEACHER' || role === 'CREATOR';
     const isStudent = role === 'STUDENT' || role === 'LEARNER';
 
     if (wsType === 'INDIVIDUAL' && ['admin-dashboard', 'hod-dashboard', 'support-dashboard', 'learner-dashboard'].includes(activeRoute)) {
       setActiveRoute('creator-dashboard');
+      return;
+    }
+
+    if (isEvaluator && ['creator-dashboard', 'quiz-studio', 'question-bank', 'admin-dashboard', 'learner-dashboard', 'support-dashboard', 'hod-dashboard'].includes(activeRoute)) {
+      setActiveRoute('teacher-insights');
       return;
     }
 

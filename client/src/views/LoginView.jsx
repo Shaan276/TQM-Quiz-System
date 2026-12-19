@@ -102,6 +102,22 @@ const ROLE_CONFIGS = {
     description: 'Technical and account helpdesk for registration, login, PIN joining, submission recovery, and ticket escalations.',
     features: ['Ticket Inbox & Escalations', 'User & Institution Lookup', 'Technical Issue Tracking', 'Knowledge Base & History'],
     restricted: ['Modify Assessment Marks', 'View Confidential Quiz Keys']
+  },
+  EVALUATOR: {
+    key: 'EVALUATOR',
+    title: 'Evaluator / Examiner',
+    badge: 'Grading & Insights',
+    email: 'evaluator@qubeix.com',
+    password: 'Password123!',
+    icon: CheckCircle2,
+    color: '#EC4899',
+    bgColor: 'bg-[#EC4899]/15',
+    borderColor: 'border-[#EC4899]',
+    textColor: 'text-[#F472B6]',
+    primaryRoute: 'teacher-insights',
+    description: 'Evaluate descriptive & short-answer submissions, resolve answer-key challenges, and inspect question-level analytics.',
+    features: ['Descriptive Grading Queue', 'Answer-Key Challenge Resolution', '7-Tab Question & Class Insights', 'Student Clarification Replies'],
+    restricted: ['Delete Quizzes', 'Platform Infrastructure Settings']
   }
 };
 
@@ -145,7 +161,7 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
     { group: 'Qubeix Default', name: 'Teacher 1 (Prof. Sarah)', role: 'TEACHER', email: 'teacher1@qubeix.com', idLabel: 'TCH-DEFAULT-1', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
     { group: 'Qubeix Default', name: 'Master Super Admin', role: 'SUPER_ADMIN', email: 'admin@qubeix.com', idLabel: 'SA-MASTER-01', mode: 'PLATFORM_ADMIN', route: 'sa-dashboard' },
     { group: 'Qubeix Default', name: 'Apex Org Admin', role: 'ORG_ADMIN', email: 'orgadmin@qubeix.com', idLabel: 'OA-APEX-01', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
-    { group: 'Qubeix Default', name: 'HOD / Coordinator', role: 'HOD', email: 'hod@qubeix.com', idLabel: 'HOD-APEX-01', mode: 'INSTITUTIONAL', route: 'hod-dashboard' },
+    { group: 'Qubeix Default', name: 'Dr. Meera Joshi (Evaluator)', role: 'EVALUATOR', email: 'evaluator@qubeix.com', idLabel: 'EVAL-APEX-01', mode: 'INSTITUTIONAL', route: 'teacher-insights' },
     { group: 'Qubeix Default', name: 'Support Agent', role: 'SUPPORT', email: 'support@qubeix.com', idLabel: 'SUP-01', mode: 'INSTITUTIONAL', route: 'support-dashboard' },
     // Amrapali University
     { group: 'Amrapali University', name: 'Dr. Rakesh Joshi', role: 'ORG_ADMIN', email: 'orgadmin@amrapali.ac.in', idLabel: 'usr-amrapali-admin', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
@@ -243,6 +259,8 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
             setActiveRoute('hod-dashboard');
           } else if (userRole === 'SUPPORT') {
             setActiveRoute('support-dashboard');
+          } else if (userRole === 'EVALUATOR') {
+            setActiveRoute('teacher-insights');
           } else if (userRole === 'TEACHER' || userRole === 'CREATOR') {
             setActiveRoute('creator-dashboard');
           } else {

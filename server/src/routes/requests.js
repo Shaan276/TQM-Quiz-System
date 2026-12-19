@@ -42,7 +42,7 @@ async function canTeacherAccessRequest(reqUser, requestRow, includeHodDept = tru
   if (role === 'ORG_ADMIN') {
     return !reqUser.organizationId || !requestRow.organization_id || reqUser.organizationId === requestRow.organization_id;
   }
-  if (role === 'TEACHER' || role === 'CREATOR' || role === 'HOD') {
+  if (role === 'TEACHER' || role === 'CREATOR' || role === 'HOD' || role === 'EVALUATOR') {
     if (reqUser.organizationId && requestRow.organization_id && reqUser.organizationId !== requestRow.organization_id) {
       return false;
     }

@@ -108,6 +108,15 @@ async function seedDemoAccounts(customDb = null) {
       permissions: []
     },
     {
+      id: 'qubeix-evaluator-uuid',
+      email: 'evaluator@qubeix.com',
+      name: 'Dr. Meera Joshi (Evaluator)',
+      role: 'EVALUATOR',
+      account_type: 'INSTITUTIONAL',
+      organization_id: 'demo-org-uuid',
+      permissions: ['evaluation:grade', 'challenge:resolve', 'analytics:teacher_view', 'requests:resolve']
+    },
+    {
       id: 'qubeix-individual-uuid',
       email: 'individual@qubeix.com',
       name: 'Maya Lin (Individual)',

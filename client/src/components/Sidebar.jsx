@@ -44,6 +44,7 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
   const isSuperAdmin = !isIndividual && (role === 'SUPER_ADMIN' || role === 'ADMIN');
   const isOrgAdmin = !isIndividual && role === 'ORG_ADMIN';
   const isSupport = !isIndividual && role === 'SUPPORT';
+  const isEvaluator = !isIndividual && role === 'EVALUATOR';
   const isTeacher = !isIndividual && (role === 'TEACHER' || role === 'CREATOR' || role === 'HOD');
   const isHodTeacher = isTeacher && Boolean(user?.isHOD || role === 'HOD');
   const isStudent = !isIndividual && (role === 'STUDENT' || role === 'LEARNER');
@@ -229,6 +230,20 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                     )}
                   </div>
                 </>
+              )}
+
+              {/* 3B. EVALUATOR (INSTITUTIONAL) */}
+              {isEvaluator && (
+                <div className="space-y-1">
+                  {groupHeader('insights', 'Evaluation & Insights', 'text-[#38BDF8]')}
+                  {openGroups.insights && (
+                    <div className="space-y-1">
+                      {navBtn('teacher-insights', 'Grading & Insights', BarChart3, 'cyan')}
+                      {navBtn('questions-requests', 'Student Requests', MessageSquare, 'cyan')}
+                      {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'purple')}
+                    </div>
+                  )}
+                </div>
               )}
 
               {/* 4. SUPPORT */}

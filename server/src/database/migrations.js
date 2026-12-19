@@ -1077,7 +1077,7 @@ const MIGRATIONS = [
           email TEXT NOT NULL,
           password_hash TEXT NOT NULL,
           name TEXT NOT NULL,
-          role TEXT NOT NULL DEFAULT 'STUDENT' CHECK (role IN ('STUDENT', 'TEACHER', 'HOD', 'ORG_ADMIN', 'SUPPORT', 'SUPER_ADMIN', 'LEARNER', 'CREATOR', 'ADMIN')),
+          role TEXT NOT NULL DEFAULT 'STUDENT' CHECK (role IN ('STUDENT', 'TEACHER', 'EVALUATOR', 'HOD', 'ORG_ADMIN', 'SUPPORT', 'SUPER_ADMIN', 'LEARNER', 'CREATOR', 'ADMIN')),
           account_type TEXT NOT NULL DEFAULT 'INSTITUTIONAL' CHECK (account_type IN ('INDIVIDUAL', 'INSTITUTIONAL')),
           organization_id TEXT NULL,
           is_verified INTEGER NOT NULL DEFAULT 0,
@@ -1131,7 +1131,7 @@ const MIGRATIONS = [
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-          role TEXT NOT NULL CHECK (role IN ('STUDENT', 'TEACHER', 'HOD', 'ORG_ADMIN', 'SUPPORT')),
+          role TEXT NOT NULL CHECK (role IN ('STUDENT', 'TEACHER', 'EVALUATOR', 'HOD', 'ORG_ADMIN', 'SUPPORT')),
           department_id TEXT NULL,
           faculty_school TEXT NULL,
           designation TEXT NULL,
@@ -1722,6 +1722,35 @@ const MIGRATIONS = [
       if (!annCols.includes('target_class_id')) await dbRun('ALTER TABLE announcements ADD COLUMN target_class_id TEXT NULL;', [], db);
       if (!annCols.includes('target_section_id')) await dbRun('ALTER TABLE announcements ADD COLUMN target_section_id TEXT NULL;', [], db);
       if (!annCols.includes('target_user_ids')) await dbRun('ALTER TABLE announcements ADD COLUMN target_user_ids TEXT NULL;', [], db);
+    }
+  },
+  {
+    version: 26,
+    name: '026_evaluator_role',
+    up: async (db) => {
+      // Ensure existing databases allow EVALUATOR in users.role CHECK constraint
+      const tbl = await dbAll(`SELECT sql FROM sqlite_master WHERE type='table' AND name='users'`, [], db);
+      const createSql = tbl?.[0]?.sql || '';
+      if (createSql && !createSql.includes('EVALUATOR')) {
+        const cols = (await dbAll('PRAGMA table_info(users);', [], db)).map(c => c.name);
+        const colList = cols.join(', ');
+        const rebuiltSql = createSql
+          .replace(/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?["`]?users["`]?/i, 'CREATE TABLE users_v26')
+          .replace(/'TEACHER',\s*'HOD'/i, "'TEACHER', 'EVALUATOR', 'HOD'");
+        if (rebuiltSql.includes('EVALUATOR')) {
+          await dbRun('PRAGMA foreign_keys = OFF;', [], db);
+          await dbRun(rebuiltSql, [], db);
+          await dbRun(`INSERT INTO users_v26 (${colList}) SELECT ${colList} FROM users;`, [], db);
+          await dbRun('DROP TABLE users;', [], db);
+          await dbRun('ALTER TABLE users_v26 RENAME TO users;', [], db);
+          await dbRun('PRAGMA foreign_keys = ON;', [], db);
+          await dbRun("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_scope ON users(LOWER(email), account_type, COALESCE(organization_id, ''));", [], db);
+          await dbRun('CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);', [], db);
+          await dbRun('CREATE INDEX IF NOT EXISTS idx_users_org ON users(organization_id);', [], db);
+          await dbRun('CREATE INDEX IF NOT EXISTS idx_users_approval ON users(role, approval_status);', [], db);
+          await dbRun('CREATE INDEX IF NOT EXISTS idx_users_account_type ON users(account_type);', [], db);
+        }
+      }
     }
   }
 ];

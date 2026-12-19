@@ -20,6 +20,12 @@ const ROLE_DEFAULT_PERMISSIONS = {
     'challenge:resolve',
     'analytics:teacher_view'
   ],
+  EVALUATOR: [
+    'evaluation:grade',
+    'challenge:resolve',
+    'analytics:teacher_view',
+    'requests:resolve'
+  ],
   HOD: [
     'analytics:org_view',
     'analytics:dept_view',
