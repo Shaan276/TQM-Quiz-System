@@ -167,7 +167,6 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                     {groupHeader('insights', 'Records & Planning', 'text-[#38BDF8]')}
                     {openGroups.insights && (
                       <div className="space-y-1">
-                        {navBtn('saved-questions', 'Saved Questions', Bookmark, 'cyan')}
                         {navBtn('attempt-history', 'Past Attempts & Scores', History, 'cyan')}
                         {navBtn('teacher-insights', 'Performance Analytics', BarChart3, 'cyan')}
                         {navBtn('assessment-calendar', 'Assessment Calendar', Calendar, 'cyan')}
@@ -196,7 +195,6 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                     {openGroups.insights && (
                       <div className="space-y-1">
                         {navBtn('mistake-notebook', 'Mistake Notebook', BookMarked, 'cyan')}
-                        {navBtn('saved-questions', 'Saved Questions', Bookmark, 'cyan')}
                         {navBtn('attempt-history', 'Past Attempts & Analytics', History, 'cyan')}
                         {navBtn('questions-requests', 'Questions & Requests', MessageSquare, 'cyan')}
                       </div>

@@ -88,6 +88,80 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
   // Assessment Hub Filter ('ALL' | 'UPCOMING' | 'ACTIVE' | 'COMPLETED' | 'MISSED' | 'AWAITING_RESULTS')
   const [assessmentFilter, setAssessmentFilter] = useState('ALL');
 
+  // Top-right popup toast (e.g. Max attempts reached)
+  const [toast, setToast] = useState(null); // { type: 'warning'|'error'|'info', message: string }
+  const showToast = (message, type = 'warning') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast(prev => (prev && prev.message === message ? null : prev));
+    }, 4500);
+  };
+
+  useEffect(() => {
+    const msg = sessionStorage.getItem('qubeix_dashboard_toast');
+    if (msg) {
+      sessionStorage.removeItem('qubeix_dashboard_toast');
+      showToast(msg, 'warning');
+    }
+  }, []);
+
+  // Deduplicate assignedTests by quiz_id so counts match All Assessments cleanly
+  const uniqueAssignedTests = React.useMemo(() => {
+    const map = new Map();
+    for (const item of assignedTests) {
+      const key = item.quiz_id || item.assignment_id || item.recipient_id;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, item);
+      } else {
+        // Prefer an active/in-progress/unsubmitted assignment over an older submitted/overdue one
+        const existingDone = existing.recipient_status === 'SUBMITTED' || existing.recipient_status === 'LATE';
+        const itemDone = item.recipient_status === 'SUBMITTED' || item.recipient_status === 'LATE';
+        if (existingDone && !itemDone) map.set(key, item);
+      }
+    }
+    return Array.from(map.values());
+  }, [assignedTests]);
+
+  // Safe launch handler: shows top-right toast instead of full-page error when max attempts reached
+  const handleSafeStartAttempt = (quizId, assignmentMeta = null) => {
+    const matchedQuiz = quizzes.find(q => q.id === quizId);
+    const matchedAssign = assignmentMeta || uniqueAssignedTests.find(a => a.quiz_id === quizId);
+    const maxAtt = Number(matchedAssign?.max_attempts || matchedQuiz?.max_attempts || 0);
+    const usedAtt = Number(matchedAssign?.attempts_used ?? matchedQuiz?.user_attempt_count ?? 0);
+
+    if (maxAtt > 0 && usedAtt >= maxAtt && !matchedAssign?.in_progress_attempt_id) {
+      showToast(`Maximum attempts reached (${usedAtt}/${maxAtt}) for this assessment.`, 'warning');
+      return;
+    }
+    if (matchedAssign && matchedAssign.isOverdue && !matchedAssign.allow_late && matchedAssign.recipient_status !== 'SUBMITTED' && matchedAssign.recipient_status !== 'LATE') {
+      showToast('This assessment is overdue and no longer accepts submissions.', 'warning');
+      return;
+    }
+    if (onStartAttempt) onStartAttempt(quizId);
+  };
+
+  // Sort All Assessments: unattempted FIRST, attempted BELOW
+  const sortedQuizzes = React.useMemo(() => {
+    return [...quizzes].sort((a, b) => {
+      const aAttempted = (a.user_attempt_count || 0) > 0 ? 1 : 0;
+      const bAttempted = (b.user_attempt_count || 0) > 0 ? 1 : 0;
+      if (aAttempted !== bAttempted) return aAttempted - bAttempted;
+      return 0;
+    });
+  }, [quizzes]);
+
+  // Priority Active Banner: only show an UNATTEMPTED, non-overdue assessment at the top
+  const priorityQuiz = React.useMemo(() => {
+    return sortedQuizzes.find((q) => {
+      const attempted = (q.user_attempt_count || 0) > 0;
+      if (attempted) return false;
+      const asgn = uniqueAssignedTests.find(a => a.quiz_id === q.id);
+      if (asgn && asgn.isOverdue && !asgn.allow_late) return false;
+      return true;
+    }) || null;
+  }, [sortedQuizzes, uniqueAssignedTests]);
+
   const loadCollegeStructure = async (collegeId) => {
     if (!collegeId) return;
     try {
@@ -322,6 +396,27 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
 
   return (
     <div className="w-full max-w-[1440px] mx-auto space-y-6 pb-24 md:pb-16">
+      {/* Top-Right Toast Popup */}
+      {toast && (
+        <div
+          role="alert"
+          className="fixed top-5 right-5 z-[100] max-w-sm bg-[#0E172A] border border-[#F59E0B]/60 text-white px-4 py-3 rounded-xl shadow-2xl flex items-start gap-3 animate-fadeIn"
+        >
+          <AlertCircle size={18} className="text-[#FBBF24] shrink-0 mt-0.5" />
+          <div className="text-xs leading-relaxed flex-1">
+            <p className="font-bold text-[#FBBF24]">Cannot Start Attempt</p>
+            <p className="text-[#E2E8F0] mt-0.5">{toast.message}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-[#94A3B8] hover:text-white p-0.5 shrink-0"
+            aria-label="Dismiss notification"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
       
       {inviteBanner && (
         <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
@@ -401,22 +496,22 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
         </div>
       </div>
 
-      {/* Priority Active Assessment Banner matching all.html Student Dashboard */}
-      {quizzes.length > 0 && (
+      {/* Priority Active Assessment Banner — only shows an unattempted, non-overdue assessment */}
+      {priorityQuiz && (
         <section className="bg-[#0B1628] border border-[#34D399]/40 rounded-md p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded bg-[#064E3B] text-[#A7F3D0] text-xs font-bold">Active Now</span>
-              <span className="font-mono text-xs text-[#FBBF24]">{quizzes[0].time_limit_sec ? `${Math.round(quizzes[0].time_limit_sec / 60)}m Window` : 'Open Window'}</span>
+              <span className="font-mono text-xs text-[#FBBF24]">{priorityQuiz.time_limit_sec ? `${Math.round(priorityQuiz.time_limit_sec / 60)}m Window` : 'Open Window'}</span>
             </div>
-            <h2 className="text-lg font-semibold text-[#F1F5F9]">{quizzes[0].title}</h2>
+            <h2 className="text-lg font-semibold text-[#F1F5F9]">{priorityQuiz.title}</h2>
             <p className="text-xs text-[#CBD5E1]">
-              {quizzes[0].question_count || 0} Questions · {quizzes[0].total_marks || quizzes[0].question_count || 0} Marks · {quizzes[0].creator_name || 'Faculty'}
+              {priorityQuiz.question_count || 0} Questions · {priorityQuiz.total_marks || priorityQuiz.question_count || 0} Marks · {priorityQuiz.creator_name || 'Faculty'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onStartAttempt && onStartAttempt(quizzes[0].id)}
+            onClick={() => handleSafeStartAttempt(priorityQuiz.id)}
             className="px-5 py-2.5 rounded bg-[#34D399] text-[#022C22] font-bold text-xs hover:bg-[#10B981] shrink-0"
           >
             Start Assessment
@@ -545,7 +640,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
             <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
               <span className="text-[11px] text-[#94A3B8] block">Assigned</span>
               <span className="text-sm font-bold text-white font-mono mt-0.5 block">
-                {assignedTests.length}
+                {uniqueAssignedTests.length}
               </span>
             </div>
             <div className="p-3 rounded-xl bg-[#111A2E] border border-[#1C2C4A] text-center">
@@ -685,7 +780,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
           }`}
         >
           <Calendar size={16} />
-          Assigned Assessments ({assignedTests.length})
+          Assigned Assessments ({uniqueAssignedTests.length})
         </button>
       </div>
 
@@ -787,14 +882,36 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {quizzes.map((quiz) => {
+              {sortedQuizzes.map((quiz) => {
                 const timeLimitMins = quiz.time_limit_sec > 0 ? Math.round(quiz.time_limit_sec / 60) : 0;
+                const matchedAsgn = uniqueAssignedTests.find(a => a.quiz_id === quiz.id);
+                const attemptCount = Math.max(Number(quiz.user_attempt_count || 0), Number(matchedAsgn?.attempts_used || 0));
+                const maxAttempts = Number(matchedAsgn?.max_attempts || quiz.max_attempts || 0);
+                const isAttempted = attemptCount > 0;
+                const isOverdueClosed = Boolean(matchedAsgn && matchedAsgn.isOverdue && !matchedAsgn.allow_late && !isAttempted);
+
                 return (
                   <div
                     key={quiz.id}
-                    className="dashboard-card p-6 space-y-5 flex flex-col justify-between hover:border-[#34D399] transition-all relative group shadow-sm hover:shadow-lg hover:shadow-[#10B981]/5"
+                    className={`dashboard-card p-6 space-y-5 flex flex-col justify-between transition-all relative group shadow-sm hover:shadow-lg ${
+                      isOverdueClosed
+                        ? 'border-[#F43F5E]/40 overflow-hidden'
+                        : isAttempted
+                        ? 'border-[#10B981]/35 hover:border-[#34D399]/60'
+                        : 'hover:border-[#34D399] hover:shadow-[#10B981]/5'
+                    }`}
                   >
-                    <div className="space-y-3.5">
+                    {isOverdueClosed && (
+                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#07101D]/45 pointer-events-auto">
+                        <span className="px-3 py-1 rounded-full bg-[#7F1D1D]/90 border border-[#F87171]/60 text-[#FECACA] text-xs font-bold shadow-lg">
+                          Overdue · Closed
+                        </span>
+                        <p className="text-[11px] text-[#CBD5E1] mt-1.5 font-medium">
+                          Submission window has ended
+                        </p>
+                      </div>
+                    )}
+                    <div className={`space-y-3.5 ${isOverdueClosed ? 'blur-[1.8px] opacity-55 select-none pointer-events-none' : ''}`}>
                       <div className="flex items-start justify-between gap-2">
                         <span 
                           className="inline-block px-3 py-1 rounded-lg bg-[#10B981]/15 text-[#34D399] font-mono text-xs font-bold truncate max-w-[55%]"
@@ -803,9 +920,11 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                           {quiz.category}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30">
-                            Assessment
-                          </span>
+                          {isAttempted && (
+                            <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#10B981]/20 text-[#34D399] border border-[#10B981]/40">
+                              Attempted
+                            </span>
+                          )}
                           <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase border ${
                             quiz.difficulty === 'HARD' ? 'bg-[#F43F5E]/15 text-[#FB7185] border-[#F43F5E]/30' :
                             quiz.difficulty === 'EASY' ? 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/30' :
@@ -848,17 +967,23 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                       </div>
                     </div>
 
-                    <div className="pt-2">
-                      {quiz.max_attempts > 0 && (quiz.user_attempt_count || 0) >= quiz.max_attempts ? (
-                        <button
-                          disabled
-                          className="w-full btn-secondary opacity-60 text-xs py-2.5 font-bold justify-center cursor-not-allowed bg-slate-800 text-slate-400 border-slate-700"
-                        >
-                          Attempted ({quiz.user_attempt_count}/{quiz.max_attempts})
-                        </button>
+                    <div className={`pt-2 ${isOverdueClosed ? 'blur-[1.5px] opacity-45 pointer-events-none' : ''}`}>
+                      {isAttempted ? (
+                        <div className="flex items-center gap-2">
+                          <span className="flex-1 text-center px-3 py-2.5 rounded-xl text-xs font-bold bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30">
+                            ✓ Attempted{maxAttempts > 0 ? ` (${attemptCount}/${maxAttempts})` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleSafeStartAttempt(quiz.id, matchedAsgn)}
+                            className="flex-1 btn-secondary text-xs py-2.5 font-bold justify-center border-[#38BDF8]/40 text-[#38BDF8] hover:bg-[#38BDF8]/10"
+                          >
+                            Attempt Again
+                          </button>
+                        </div>
                       ) : (
                         <button
-                          onClick={() => onStartAttempt(quiz.id)}
+                          onClick={() => handleSafeStartAttempt(quiz.id, matchedAsgn)}
                           className="w-full btn-emerald-primary text-xs py-2.5 font-bold gap-2 justify-center shadow-lg shadow-[#10B981]/20"
                         >
                           <Play size={14} className="fill-current" />
@@ -1137,7 +1262,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
             <div>
               <h2 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
                 <Calendar size={16} className="text-[#F59E0B]" />
-                Assessment Hub ({assignedTests.length})
+                Assessment Hub ({uniqueAssignedTests.length})
               </h2>
               <p className="text-xs text-[#94A3B8] mt-0.5">
                 Official course evaluations and assigned cohort assessments from your instructors.
@@ -1175,20 +1300,31 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
               Loading your assigned assessments...
             </div>
           ) : (() => {
-            const filteredAssignments = assignedTests.filter((item) => {
-              const isSubmitted = item.recipient_status === 'SUBMITTED' || item.recipient_status === 'LATE';
-              const isMissed = item.isOverdue && !isSubmitted;
-              const isUpcoming = item.isUpcoming && !isSubmitted;
-              const isAwaiting = isSubmitted && !item.resultsReleased;
-              const isActive = !isSubmitted && !isMissed && !isUpcoming;
+            const filteredAssignments = uniqueAssignedTests
+              .filter((item) => {
+                const isSubmitted = item.recipient_status === 'SUBMITTED' || item.recipient_status === 'LATE';
+                const isMissed = item.isOverdue && !isSubmitted;
+                const isUpcoming = item.isUpcoming && !isSubmitted;
+                const isAwaiting = isSubmitted && !item.resultsReleased;
+                const isActive = !isSubmitted && !isMissed && !isUpcoming;
 
-              if (assessmentFilter === 'UPCOMING') return isUpcoming;
-              if (assessmentFilter === 'ACTIVE') return isActive;
-              if (assessmentFilter === 'COMPLETED') return isSubmitted;
-              if (assessmentFilter === 'MISSED') return isMissed;
-              if (assessmentFilter === 'AWAITING_RESULTS') return isAwaiting;
-              return true;
-            });
+                if (assessmentFilter === 'UPCOMING') return isUpcoming;
+                if (assessmentFilter === 'ACTIVE') return isActive;
+                if (assessmentFilter === 'COMPLETED') return isSubmitted;
+                if (assessmentFilter === 'MISSED') return isMissed;
+                if (assessmentFilter === 'AWAITING_RESULTS') return isAwaiting;
+                return true;
+              })
+              .sort((a, b) => {
+                const rank = (x) => {
+                  const sub = x.recipient_status === 'SUBMITTED' || x.recipient_status === 'LATE';
+                  const over = x.isOverdue && !sub && !x.allow_late;
+                  if (!sub && !over) return 0; // Active / unattempted FIRST
+                  if (sub) return 1;           // Attempted below
+                  return 2;                    // Overdue & closed last
+                };
+                return rank(a) - rank(b);
+              });
 
             if (filteredAssignments.length === 0) {
               return (
@@ -1208,17 +1344,28 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                 const timeLimitMins = item.time_limit_sec > 0 ? Math.round(item.time_limit_sec / 60) : 0;
                 const isSubmitted = item.recipient_status === 'SUBMITTED' || item.recipient_status === 'LATE';
                 const isOverdue = item.isOverdue && !isSubmitted;
+                const isOverdueClosed = isOverdue && !item.allow_late;
 
                 return (
                   <div
                     key={item.recipient_id}
-                    className={`dashboard-card p-6 space-y-5 flex flex-col justify-between transition-all relative group shadow-sm hover:shadow-lg ${
+                    className={`dashboard-card p-6 space-y-5 flex flex-col justify-between transition-all relative group shadow-sm hover:shadow-lg overflow-hidden ${
                       isOverdue ? 'border-[#F43F5E]/60 hover:border-[#F43F5E] hover:shadow-[#F43F5E]/5' :
                       isSubmitted ? 'border-[#10B981]/60 hover:border-[#34D399] hover:shadow-[#10B981]/5' :
                       'border-[#F59E0B]/50 hover:border-[#F59E0B] hover:shadow-[#F59E0B]/5'
                     }`}
                   >
-                    <div className="space-y-3.5">
+                    {isOverdueClosed && (
+                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#07101D]/45 pointer-events-auto">
+                        <span className="px-3 py-1 rounded-full bg-[#7F1D1D]/95 border border-[#F87171]/60 text-[#FECACA] text-xs font-bold shadow-lg">
+                          Overdue · Closed
+                        </span>
+                        <p className="text-[11px] text-[#CBD5E1] mt-1.5 font-medium">
+                          Cannot attempt after deadline
+                        </p>
+                      </div>
+                    )}
+                    <div className={`space-y-3.5 ${isOverdueClosed ? 'blur-[1.8px] opacity-55 select-none pointer-events-none' : ''}`}>
                       <div className="flex items-start justify-between gap-2">
                         <span 
                           className="inline-block px-3 py-1 rounded-lg bg-[#F59E0B]/15 text-[#F59E0B] font-mono text-xs font-bold truncate max-w-[55%]"
@@ -1278,18 +1425,27 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                       </div>
                     </div>
 
-                    <div className="pt-2">
+                    <div className={`pt-2 ${isOverdueClosed ? 'blur-[1.5px] opacity-45 pointer-events-none' : ''}`}>
                       {isSubmitted ? (
-                        <button
-                          onClick={() => setActiveRoute('attempt-history')}
-                          className="w-full btn-secondary text-xs py-2.5 font-bold gap-2 justify-center border-[#10B981]/50 text-[#34D399]"
-                        >
-                          <History size={14} />
-                          Scorecard
-                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setActiveRoute('attempt-history')}
+                            className="flex-1 btn-secondary text-xs py-2.5 font-bold gap-1.5 justify-center border-[#10B981]/50 text-[#34D399]"
+                          >
+                            <History size={13} />
+                            Attempted
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSafeStartAttempt(item.quiz_id, item)}
+                            className="flex-1 btn-secondary text-xs py-2.5 font-bold justify-center border-[#38BDF8]/40 text-[#38BDF8] hover:bg-[#38BDF8]/10"
+                          >
+                            Attempt Again
+                          </button>
+                        </div>
                       ) : (
                         <button
-                          onClick={() => onStartAttempt(item.quiz_id)}
+                          onClick={() => handleSafeStartAttempt(item.quiz_id, item)}
                           className="w-full btn-emerald-primary text-xs py-2.5 font-bold gap-2 justify-center bg-[#F59E0B] hover:bg-[#D97706] text-black border-none shadow-lg shadow-[#F59E0B]/20"
                         >
                           <Play size={14} className="fill-current text-black" />

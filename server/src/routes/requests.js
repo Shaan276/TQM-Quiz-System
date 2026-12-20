@@ -65,7 +65,14 @@ router.get('/meta', authenticateToken, async (req, res, next) => {
   try {
     const userId = req.user.id;
     const wsScope = (req.user.workspaceType || 'INSTITUTIONAL').toUpperCase();
-    const orgId = req.user.organizationId || null;
+    let orgId = req.user.organizationId || null;
+    if (!orgId && wsScope !== 'INDIVIDUAL') {
+      const enr = await dbGet(
+        `SELECT organization_id FROM student_enrollments WHERE user_id = ? AND status = 'ACTIVE' ORDER BY created_at DESC LIMIT 1`,
+        [userId]
+      );
+      if (enr?.organization_id) orgId = enr.organization_id;
+    }
     const { quizId } = req.query;
 
     // Eligible published assessments for this workspace/org
@@ -86,10 +93,15 @@ router.get('/meta', authenticateToken, async (req, res, next) => {
          LEFT JOIN assignments a ON a.quiz_id = q.id AND a.status = 'PUBLISHED'
          LEFT JOIN assignment_recipients ar ON ar.assignment_id = a.id AND ar.student_id = ?
          WHERE q.status = 'PUBLISHED'
-           AND UPPER(COALESCE(q.workspace_scope, 'INSTITUTIONAL')) = 'INSTITUTIONAL'
-           AND (q.organization_id IS NULL OR q.organization_id = ?)
-           AND (ar.id IS NOT NULL OR q.organization_id = ? OR q.creator_id = ?)
-         ORDER BY q.updated_at DESC LIMIT 60`,
+           AND (
+             ar.id IS NOT NULL
+             OR (
+               UPPER(COALESCE(q.workspace_scope, 'INSTITUTIONAL')) = 'INSTITUTIONAL'
+               AND (? != '' AND q.organization_id = ?)
+             )
+             OR q.creator_id = ?
+           )
+         ORDER BY q.updated_at DESC LIMIT 100`,
         [userId, orgId || '', orgId || '', userId]
       );
     }

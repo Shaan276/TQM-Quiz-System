@@ -220,6 +220,14 @@ export default function QuestionsRequestsView() {
     [meta.questions, formState.questionId]
   );
 
+  const dropdownSubjects = useMemo(() => {
+    const set = new Set([
+      ...(meta.subjects || []).filter(Boolean),
+      ...(meta.assessments || []).map(a => a.subject).filter(Boolean)
+    ]);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [meta.subjects, meta.assessments]);
+
   const availableTopicsForSubject = useMemo(() => {
     return meta.topics
       .filter(t => !formState.subject || (t.subject || '').toLowerCase() === formState.subject.toLowerCase())
@@ -621,17 +629,15 @@ export default function QuestionsRequestsView() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-[#94A3B8] mb-1">Subject *</label>
-                    <input
-                      list="qubeix-subjects"
+                    <select
                       value={formState.subject}
-                      onChange={(e) => setFormState(p => ({ ...p, subject: e.target.value }))}
-                      placeholder="e.g. Quality Management"
+                      onChange={(e) => setFormState(p => ({ ...p, subject: e.target.value, topic: '' }))}
                       className="input-field text-xs w-full py-2"
                       required
-                    />
-                    <datalist id="qubeix-subjects">
-                      {meta.subjects.map(s => <option key={s} value={s} />)}
-                    </datalist>
+                    >
+                      <option value="">Select Subject...</option>
+                      {dropdownSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#94A3B8] mb-1">Topic *</label>

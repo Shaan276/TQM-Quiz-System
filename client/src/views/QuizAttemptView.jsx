@@ -535,6 +535,12 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
   }
 
   if (error) {
+    const isMaxAttempts = /maximum allowed attempts|max.*attempt/i.test(String(error));
+    if (isMaxAttempts && typeof onExit === 'function') {
+      sessionStorage.setItem('qubeix_dashboard_toast', String(error));
+      setTimeout(() => onExit(), 0);
+      return null;
+    }
     return (
       <div className="max-w-xl mx-auto dashboard-card p-8 text-center space-y-4">
         <AlertTriangle size={36} className="text-[#F43F5E] mx-auto" />

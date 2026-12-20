@@ -69,7 +69,7 @@ export default function App() {
     'landing', 'register', 'login', 'platform-admin-login', 'forgot-password', 'reset-password',
     'verify-email', 'profile', 'creator-dashboard', 'quiz-studio',
     'question-bank', 'teacher-insights', 'learner-dashboard', 'quiz-attempt', 'quiz-result',
-    'mistake-notebook', 'attempt-history', 'saved-questions', 'assessment-calendar',
+    'mistake-notebook', 'attempt-history', 'assessment-calendar',
     'questions-requests', 'notifications', 'announcements', 'hod-dashboard', 'support-dashboard',
     'admin-dashboard', 'oa-dashboard', 'oa-institution', 'oa-users', 'oa-academics',
     'oa-assessments', 'oa-calendar', 'oa-analytics', 'oa-announcements', 'oa-settings',
@@ -723,7 +723,6 @@ export default function App() {
             />
           )}
 
-          {activeRoute === 'saved-questions' && <SavedQuestionsView />}
           {activeRoute === 'assessment-calendar' && <AssessmentCalendarView onStartAttempt={handleStartAttempt} />}
           {activeRoute === 'questions-requests' && <QuestionsRequestsView setActiveRoute={setActiveRoute} />}
           {(activeRoute === 'notifications' || activeRoute === 'announcements') && <NotificationsView setActiveRoute={setActiveRoute} />}
