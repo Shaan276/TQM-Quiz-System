@@ -5,15 +5,50 @@ const { authenticateToken, requireRole, normalizeRole } = require('../middleware
 const router = express.Router();
 
 // GET /api/v1/monitoring/hod-overview - HOD Department Monitoring & Oversight (Read-only analytics)
-router.get('/hod-overview', authenticateToken, requireRole(['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
+router.get('/hod-overview', authenticateToken, async (req, res, next) => {
   try {
-    const caller = await dbGet(`SELECT organization_id, department_id FROM users WHERE id = ?`, [req.user.id]);
-    const orgId = req.user.organizationId || caller?.organization_id;
-    const deptId = caller?.department_id || null;
+    const role = normalizeRole(req.user.role);
+    const caller = await dbGet(`SELECT organization_id, department_id, is_hod, hod_department_id FROM users WHERE id = ?`, [req.user.id]);
+    const isAuthorized =
+      ['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role) ||
+      Boolean(req.user.isHOD || caller?.is_hod);
 
-    if (!orgId && normalizeRole(req.user.role) !== 'SUPER_ADMIN') {
+    if (!isAuthorized) {
+      return res.status(403).json({ success: false, error: { message: 'HOD or Administrator privileges required.' } });
+    }
+
+    const orgId = req.user.organizationId || caller?.organization_id || null;
+    const deptId = req.user.hodDepartmentId || caller?.hod_department_id || caller?.department_id || null;
+
+    if (!orgId && role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, error: { message: 'No organization bound to this HOD account' } });
     }
+
+    // Build clean conditional WHERE clauses (avoids Postgres "? IS NULL" untyped param error)
+    const tWhere = ["u.role IN ('TEACHER', 'CREATOR')"];
+    const tParams = [];
+    if (orgId) { tWhere.push('u.organization_id = ?'); tParams.push(orgId); }
+    if (deptId && role !== 'ORG_ADMIN' && role !== 'SUPER_ADMIN') {
+      tWhere.push('(u.department_id = ? OR u.department_id IS NULL)');
+      tParams.push(deptId);
+    }
+
+    const sWhere = ['s.is_archived = 0'];
+    const sParams = [];
+    if (orgId) { sWhere.push('c.organization_id = ?'); sParams.push(orgId); }
+
+    const aWhere = [];
+    const aParams = [];
+    if (orgId) { aWhere.push('a.organization_id = ?'); aParams.push(orgId); }
+    const aWhereSQL = aWhere.length ? `WHERE ${aWhere.join(' AND ')}` : '';
+
+    const pWhere = ["se.status = 'ACTIVE'"];
+    const pParams = [];
+    if (orgId) { pWhere.push('se.organization_id = ?'); pParams.push(orgId); }
+
+    const evWhere = ["aa.evaluation_status = 'PENDING_REVIEW'"];
+    const evParams = [];
+    if (orgId) { evWhere.push('q.organization_id = ?'); evParams.push(orgId); }
 
     const [teachers, sections, assessments, sectionPerf, pendingEvaluations] = await Promise.all([
       dbAll(
@@ -21,12 +56,12 @@ router.get('/hod-overview', authenticateToken, requireRole(['HOD', 'ORG_ADMIN', 
                 COUNT(DISTINCT q.id) as quiz_count,
                 COUNT(DISTINCT a.id) as assignment_count
          FROM users u
-         LEFT JOIN quizzes q ON q.creator_id = u.id AND q.workspace_scope = 'INSTITUTIONAL'
+         LEFT JOIN quizzes q ON q.creator_id = u.id AND COALESCE(q.workspace_scope, 'INSTITUTIONAL') = 'INSTITUTIONAL'
          LEFT JOIN assignments a ON a.teacher_id = u.id
-         WHERE u.role IN ('TEACHER', 'CREATOR') AND (? IS NULL OR u.organization_id = ?) AND (? IS NULL OR u.department_id = ? OR u.department_id IS NULL)
-         GROUP BY u.id
+         WHERE ${tWhere.join(' AND ')}
+         GROUP BY u.id, u.name, u.email, u.designation
          ORDER BY quiz_count DESC`,
-        [orgId, orgId, deptId, deptId]
+        tParams
       ),
       dbAll(
         `SELECT s.id, s.name as section_name, s.semester, c.name as class_name, d.name as department_name,
@@ -35,13 +70,13 @@ router.get('/hod-overview', authenticateToken, requireRole(['HOD', 'ORG_ADMIN', 
          JOIN classes c ON s.class_id = c.id
          JOIN departments d ON c.department_id = d.id
          LEFT JOIN student_enrollments se ON se.section_id = s.id AND se.status = 'ACTIVE'
-         WHERE (? IS NULL OR c.organization_id = ?) AND s.is_archived = 0
-         GROUP BY s.id
+         WHERE ${sWhere.join(' AND ')}
+         GROUP BY s.id, s.name, s.semester, c.name, d.name
          ORDER BY d.name, c.name, s.name`,
-        [orgId, orgId]
+        sParams
       ),
       dbAll(
-        `SELECT a.id, a.title, a.due_date, a.status, q.title as quiz_title, q.category as subject,
+        `SELECT a.id, a.title, a.due_date, a.status, a.created_at, q.title as quiz_title, q.category as subject,
                 u.name as teacher_name,
                 COUNT(ar.id) as total_recipients,
                 SUM(CASE WHEN ar.status IN ('SUBMITTED', 'LATE') THEN 1 ELSE 0 END) as submitted_count
@@ -49,31 +84,31 @@ router.get('/hod-overview', authenticateToken, requireRole(['HOD', 'ORG_ADMIN', 
          JOIN quizzes q ON a.quiz_id = q.id
          JOIN users u ON a.teacher_id = u.id
          LEFT JOIN assignment_recipients ar ON ar.assignment_id = a.id
-         WHERE (? IS NULL OR a.organization_id = ?)
-         GROUP BY a.id, q.title, u.name
+         ${aWhereSQL}
+         GROUP BY a.id, a.title, a.due_date, a.status, a.created_at, q.title, q.category, u.name
          ORDER BY a.created_at DESC
          LIMIT 25`,
-        [orgId, orgId]
+        aParams
       ),
       dbAll(
-        `SELECT s.name as section_name, c.name as class_name,
+        `SELECT s.id as section_id, s.name as section_name, c.name as class_name,
                 COUNT(qa.id) as attempts,
                 ROUND(CAST(AVG(qa.score_percentage) AS numeric), 1) as avg_percentage
          FROM student_enrollments se
          JOIN sections s ON se.section_id = s.id
          JOIN classes c ON se.class_id = c.id
          LEFT JOIN quiz_attempts qa ON qa.user_id = se.user_id AND qa.status = 'COMPLETED' AND COALESCE(qa.workspace_scope, 'INSTITUTIONAL') = 'INSTITUTIONAL'
-         WHERE (? IS NULL OR se.organization_id = ?) AND se.status = 'ACTIVE'
+         WHERE ${pWhere.join(' AND ')}
          GROUP BY s.id, s.name, c.name`,
-        [orgId, orgId]
+        pParams
       ),
       dbGet(
         `SELECT COUNT(*) as pending_count
          FROM attempt_answers aa
          JOIN quiz_attempts qa ON aa.attempt_id = qa.id
          JOIN quizzes q ON qa.quiz_id = q.id
-         WHERE aa.evaluation_status = 'PENDING_REVIEW' AND (? IS NULL OR q.organization_id = ?)`,
-        [orgId, orgId]
+         WHERE ${evWhere.join(' AND ')}`,
+        evParams
       )
     ]);
 
