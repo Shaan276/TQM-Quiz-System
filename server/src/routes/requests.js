@@ -79,15 +79,15 @@ router.get('/meta', authenticateToken, async (req, res, next) => {
     let assessments = [];
     if (wsScope === 'INDIVIDUAL') {
       assessments = await dbAll(
-        `SELECT q.id, q.title, q.category as subject, q.creator_id, u.name as teacher_name
+        `SELECT q.id, q.title, q.category as subject, q.creator_id, u.name as teacher_name, q.updated_at
          FROM quizzes q
          JOIN users u ON q.creator_id = u.id
          WHERE q.status = 'PUBLISHED' AND UPPER(COALESCE(q.workspace_scope, 'INSTITUTIONAL')) = 'INDIVIDUAL'
          ORDER BY q.updated_at DESC LIMIT 50`
       );
-    } else {
+    } else if (orgId) {
       assessments = await dbAll(
-        `SELECT DISTINCT q.id, q.title, q.category as subject, q.creator_id, u.name as teacher_name
+        `SELECT DISTINCT q.id, q.title, q.category as subject, q.creator_id, u.name as teacher_name, q.updated_at
          FROM quizzes q
          JOIN users u ON q.creator_id = u.id
          LEFT JOIN assignments a ON a.quiz_id = q.id AND a.status = 'PUBLISHED'
@@ -97,12 +97,24 @@ router.get('/meta', authenticateToken, async (req, res, next) => {
              ar.id IS NOT NULL
              OR (
                UPPER(COALESCE(q.workspace_scope, 'INSTITUTIONAL')) = 'INSTITUTIONAL'
-               AND (? != '' AND q.organization_id = ?)
+               AND q.organization_id = ?
              )
              OR q.creator_id = ?
            )
          ORDER BY q.updated_at DESC LIMIT 100`,
-        [userId, orgId || '', orgId || '', userId]
+        [userId, orgId, userId]
+      );
+    } else {
+      assessments = await dbAll(
+        `SELECT DISTINCT q.id, q.title, q.category as subject, q.creator_id, u.name as teacher_name, q.updated_at
+         FROM quizzes q
+         JOIN users u ON q.creator_id = u.id
+         LEFT JOIN assignments a ON a.quiz_id = q.id AND a.status = 'PUBLISHED'
+         LEFT JOIN assignment_recipients ar ON ar.assignment_id = a.id AND ar.student_id = ?
+         WHERE q.status = 'PUBLISHED'
+           AND (ar.id IS NOT NULL OR q.creator_id = ?)
+         ORDER BY q.updated_at DESC LIMIT 100`,
+        [userId, userId]
       );
     }
 
