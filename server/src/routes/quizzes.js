@@ -130,12 +130,15 @@ router.get('/discover', authenticateToken, async (req, res, next) => {
       ? await dbGet(`SELECT id FROM student_enrollments WHERE user_id = ? AND status = 'ACTIVE'`, [req.user.id])
       : null;
     if (workspaceType === 'INSTITUTIONAL' && isStudent && (userOrgId || hasEnrollment)) {
+      whereClauses.push(`COALESCE(q.delivery_mode, 'ASSESSMENT') = 'ASSESSMENT'`);
       whereClauses.push(`q.id IN (
         SELECT a.quiz_id FROM assignments a 
         JOIN assignment_recipients ar ON a.id = ar.assignment_id 
         WHERE ar.student_id = ? AND a.status = 'PUBLISHED'
       )`);
       params.push(req.user.id);
+    } else if (isStudent) {
+      whereClauses.push(`COALESCE(q.delivery_mode, 'ASSESSMENT') = 'ASSESSMENT'`);
     }
 
     if (search.trim()) {

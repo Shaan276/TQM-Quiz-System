@@ -394,6 +394,7 @@ router.get('/my-assigned', authenticateToken, async (req, res, next) => {
       JOIN users u ON a.teacher_id = u.id
       LEFT JOIN quiz_attempts qa ON ar.attempt_id = qa.id
       WHERE ar.student_id = ? AND a.status = 'PUBLISHED'
+        AND COALESCE(q.delivery_mode, 'ASSESSMENT') = 'ASSESSMENT'
       ORDER BY a.created_at DESC
     `, [studentId]);
 
