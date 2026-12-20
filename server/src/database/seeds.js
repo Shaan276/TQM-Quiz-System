@@ -1569,6 +1569,102 @@ async function seedDemoAccounts(customDb = null) {
     }
     console.log('[Seeds] Seeded Manual Descriptive Grading Lab with 3 submitted attempts awaiting teacher review.');
   }
+
+  // 13. Seed realistic Support Tickets across statuses & categories
+  const supportSeedMarker = await dbGet(`SELECT id FROM support_tickets WHERE id = 'tkt-seed-006'`, [], db);
+  if (!supportSeedMarker) {
+    const supportAgent = await dbGet(`SELECT id FROM users WHERE LOWER(email) = 'support@qubeix.com' LIMIT 1`, [], db);
+    const supportAgentId = supportAgent?.id || null;
+    const seedTickets = [
+      {
+        id: 'tkt-seed-001',
+        requesterId: 'usr-amrapali-student',
+        orgId: 'org-amrapali-haldwani',
+        category: 'PIN_JOIN',
+        priority: 'HIGH',
+        status: 'OPEN',
+        assignedTo: null,
+        escalated: 0,
+        subject: 'Unable to join live quiz room with PIN after refresh',
+        description: 'I refreshed my browser during the DBMS live session and now my PIN entry says the lobby is closed. Can support check if late join can be enabled?',
+        notes: ''
+      },
+      {
+        id: 'tkt-seed-002',
+        requesterId: 'usr-mass-amru-s1',
+        orgId: 'org-amrapali-haldwani',
+        category: 'LOGIN',
+        priority: 'MEDIUM',
+        status: 'IN_PROGRESS',
+        assignedTo: supportAgentId,
+        escalated: 0,
+        subject: 'Verification link expired for college email login',
+        description: 'My institutional verification link expired before I could click it. Please advise how to request a fresh verification token.',
+        notes: 'Checked account metadata — student is enrolled in B.Tech CSE Sec A. Sent reset/verification instructions.'
+      },
+      {
+        id: 'tkt-seed-003',
+        requesterId: 'usr-mass-amru-s2',
+        orgId: 'org-amrapali-haldwani',
+        category: 'SUBMISSION',
+        priority: 'URGENT',
+        status: 'ESCALATED',
+        assignedTo: supportAgentId,
+        escalated: 1,
+        subject: 'Accidental fullscreen exit auto-submitted assessment',
+        description: 'A Windows battery popup pulled focus away from Chrome during my TQM assessment and triggered the 3-exit auto-submit rule. Requesting review.',
+        notes: 'Escalated to course instructor & Org Admin — Support cannot alter exam submissions or marks.'
+      },
+      {
+        id: 'tkt-seed-004',
+        requesterId: 'usr-amrapali-teacher',
+        orgId: 'org-amrapali-haldwani',
+        category: 'BUG',
+        priority: 'HIGH',
+        status: 'IN_PROGRESS',
+        assignedTo: supportAgentId,
+        escalated: 0,
+        subject: 'Slow cold-start load when opening Analytics after idle',
+        description: 'After leaving the dashboard idle for ~5 minutes, the first refresh takes several seconds before metrics appear.',
+        notes: 'Engineering deployed Postgres fast-path check and keep-alive pooling. Monitoring latency.'
+      },
+      {
+        id: 'tkt-seed-005',
+        requesterId: 'usr-mass-amru-s3',
+        orgId: 'org-amrapali-haldwani',
+        category: 'ACCOUNT_LINK',
+        priority: 'LOW',
+        status: 'RESOLVED',
+        assignedTo: supportAgentId,
+        escalated: 0,
+        subject: 'How to keep Individual quizzes separate from College login?',
+        description: 'I created an Individual account for self-study and want to make sure it does not mix with my Amrapali University grades.',
+        notes: 'Confirmed workspace isolation via Individual vs Institutional tabs. User acknowledged and closed.'
+      },
+      {
+        id: 'tkt-seed-006',
+        requesterId: 'usr-mass-amru-s4',
+        orgId: 'org-amrapali-haldwani',
+        category: 'REGISTRATION',
+        priority: 'MEDIUM',
+        status: 'OPEN',
+        assignedTo: null,
+        escalated: 0,
+        subject: 'Section enrollment showing pending approval for 2 days',
+        description: 'I submitted my enrollment request for B.Tech CSE Section A with roll number AMRU-2026-104 and it is still awaiting approval.',
+        notes: ''
+      }
+    ];
+    for (const tk of seedTickets) {
+      await dbRun(
+        `INSERT OR IGNORE INTO support_tickets (id, requester_id, organization_id, workspace_scope, category, priority, status, assigned_to, escalated_to_admin, subject, description, resolution_notes)
+         VALUES (?, ?, ?, 'INSTITUTIONAL', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [tk.id, tk.requesterId, tk.orgId, tk.category, tk.priority, tk.status, tk.assignedTo, tk.escalated, tk.subject, tk.description, tk.notes],
+        db
+      );
+    }
+    console.log('[Seeds] Seeded 6 realistic support tickets across OPEN, IN_PROGRESS, ESCALATED, and RESOLVED.');
+  }
 }
 
 module.exports = {
