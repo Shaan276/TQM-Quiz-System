@@ -248,7 +248,7 @@ export default function App() {
     const role = (user.role || '').toUpperCase();
     const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN';
     const isOrgAdmin = role === 'ORG_ADMIN';
-    const isHod = role === 'HOD';
+    const isHod = role === 'HOD' || Boolean(user?.isHOD);
     const isSupport = role === 'SUPPORT';
     const isEvaluator = role === 'EVALUATOR';
     const isTeacher = role === 'TEACHER' || role === 'CREATOR';
@@ -264,7 +264,7 @@ export default function App() {
       return;
     }
 
-    if (isHod && ['creator-dashboard', 'quiz-studio', 'question-bank', 'admin-dashboard', 'learner-dashboard', 'support-dashboard'].includes(activeRoute)) {
+    if (isHod && !isTeacher && ['creator-dashboard', 'quiz-studio', 'question-bank', 'admin-dashboard', 'learner-dashboard', 'support-dashboard'].includes(activeRoute)) {
       setActiveRoute('hod-dashboard');
       return;
     }
@@ -280,7 +280,7 @@ export default function App() {
     }
 
     // Teacher blocked from Admin Console and Student platform
-    if (isTeacher && !isSuperAdmin && !isOrgAdmin && ['admin-dashboard', 'learner-dashboard', 'hod-dashboard', 'support-dashboard'].includes(activeRoute)) {
+    if (isTeacher && !isSuperAdmin && !isOrgAdmin && !isHod && ['admin-dashboard', 'learner-dashboard', 'hod-dashboard', 'support-dashboard'].includes(activeRoute)) {
       setActiveRoute('creator-dashboard');
     }
 

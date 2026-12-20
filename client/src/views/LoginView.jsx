@@ -166,7 +166,8 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
     // Amrapali University
     { group: 'Amrapali University', name: 'Dr. Rakesh Joshi', role: 'ORG_ADMIN', email: 'orgadmin@amrapali.ac.in', idLabel: 'usr-amrapali-admin', mode: 'INSTITUTIONAL', route: 'admin-dashboard' },
     { group: 'Amrapali University', name: 'Prof. Neha Bisht', role: 'TEACHER', email: 'teacher@amrapali.ac.in', idLabel: 'usr-amrapali-teacher', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
-    { group: 'Amrapali University', name: 'Dr. Hemant Joshi', role: 'TEACHER', email: 'hod.cse@amrapali.ac.in', idLabel: 'EMP-AMRU-101', mode: 'INSTITUTIONAL', route: 'creator-dashboard' },
+    { group: 'Amrapali University', name: 'Dr. Kavita Rawat (Evaluator)', role: 'EVALUATOR', email: 'evaluator@amrapali.ac.in', idLabel: 'usr-amrapali-evaluator', mode: 'INSTITUTIONAL', route: 'teacher-insights' },
+    { group: 'Amrapali University', name: 'Dr. Hemant Joshi (HOD — CSE)', role: 'TEACHER', email: 'hod.cse@amrapali.ac.in', idLabel: 'EMP-AMRU-101', mode: 'INSTITUTIONAL', route: 'hod-dashboard' },
     { group: 'Amrapali University', name: 'Aarav Pant', role: 'STUDENT', email: 'student@amrapali.ac.in', idLabel: 'AMRU-2026-014', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
     { group: 'Amrapali University', name: 'Kunal Bisht', role: 'STUDENT', email: 'kunal.bisht@amrapali.ac.in', idLabel: 'AMRU-2026-101', mode: 'INSTITUTIONAL', route: 'learner-dashboard' },
     // IIT Delhi

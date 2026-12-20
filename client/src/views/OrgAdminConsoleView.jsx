@@ -1309,70 +1309,130 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
               </div>
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-2 text-xs">
-              <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D]">
-                <h3 className="font-bold text-white">Department Participation</h3>
-                {(() => {
-                  const list = (analyticsData.deptStats || []).filter(d => analyticsDeptFilter === 'ALL' || d.name === analyticsDeptFilter);
-                  const maxVal = Math.max(1, ...list.map(x => Number(x.students || 0)));
-                  return list.length === 0 ? (
-                    <p className="text-[#64748B]">No department data recorded yet.</p>
-                  ) : list.map(d => (
-                    <div key={d.id} className="space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-[#E2E8F0]">{d.name}</span>
-                        <span className="font-bold text-[#34D399] font-mono">{d.students} Students</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#07101D] overflow-hidden">
-                        <div className="h-full rounded-full bg-[#34D399]" style={{ width: `${Math.round((Number(d.students || 0) / maxVal) * 100)}%` }} />
-                      </div>
-                    </div>
-                  ));
-                })()}
-              </div>
-              <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D]">
-                <h3 className="font-bold text-white">Teacher Workload (Quizzes Authored)</h3>
-                {(() => {
-                  const list = analyticsData.teacherActivity || [];
-                  const maxVal = Math.max(1, ...list.map(x => Number(x.quizzes_created || 0)));
-                  return list.length === 0 ? (
-                    <p className="text-[#64748B]">No teacher activity recorded yet.</p>
-                  ) : list.map(t => (
-                    <div key={t.id} className="space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-[#E2E8F0]">{t.name}</span>
-                        <span className="font-bold text-[#38BDF8] font-mono">{t.quizzes_created} Quizzes</span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#07101D] overflow-hidden">
-                        <div className="h-full rounded-full bg-[#38BDF8]" style={{ width: `${Math.round((Number(t.quizzes_created || 0) / maxVal) * 100)}%` }} />
-                      </div>
-                    </div>
-                  ));
-                })()}
-              </div>
-            </div>
+            {(subTab === 'overview' || subTab === 'departments' || subTab === 'teachers') && (
+              <div className={`grid gap-4 text-xs ${subTab === 'overview' ? 'lg:grid-cols-2' : 'grid-cols-1'}`}>
+                {(subTab === 'overview' || subTab === 'departments') && (
+                  <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D]">
+                    <h3 className="font-bold text-white">Department Participation</h3>
+                    {(() => {
+                      const list = (analyticsData.deptStats || []).filter(d => analyticsDeptFilter === 'ALL' || d.name === analyticsDeptFilter);
+                      const maxVal = Math.max(1, ...list.map(x => Number(x.students || 0)));
+                      return list.length === 0 ? (
+                        <p className="text-[#64748B]">No department data recorded yet.</p>
+                      ) : list.map(d => (
+                        <div key={d.id} className="space-y-1">
+                          <div className="flex justify-between">
+                            <span className="text-[#E2E8F0] font-semibold">{d.name}</span>
+                            <span className="font-bold text-[#34D399] font-mono">{d.students} Students</span>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-[#07101D] overflow-hidden">
+                            <div className="h-full rounded-full bg-[#34D399]" style={{ width: `${Math.round((Number(d.students || 0) / maxVal) * 100)}%` }} />
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                )}
 
-            <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D] text-xs">
-              <h3 className="font-bold text-white">Subject Performance Breakdown</h3>
-              {(analyticsData.subjectPerf || []).length === 0 ? (
-                <p className="text-[#64748B]">No subject attempts recorded yet.</p>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {(analyticsData.subjectPerf || []).map((s, idx) => (
-                    <div key={s.subject || idx} className="rounded-lg bg-[#0B1628] border border-[#1E304D] p-3 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-white truncate">{s.subject || 'General'}</span>
-                        <span className="font-mono font-bold text-[#34D399]">{s.avg_pct != null ? `${s.avg_pct}%` : '—'}</span>
+                {(subTab === 'overview' || subTab === 'teachers') && (
+                  <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D]">
+                    <h3 className="font-bold text-white">Teacher Workload (Quizzes Authored)</h3>
+                    {(() => {
+                      const list = analyticsData.teacherActivity || [];
+                      const maxVal = Math.max(1, ...list.map(x => Number(x.quizzes_created || 0)));
+                      return list.length === 0 ? (
+                        <p className="text-[#64748B]">No teacher activity recorded yet.</p>
+                      ) : list.map(t => (
+                        <div key={t.id} className="space-y-1">
+                          <div className="flex justify-between">
+                            <span className="text-[#E2E8F0] font-semibold">{t.name}</span>
+                            <span className="font-bold text-[#38BDF8] font-mono">{t.quizzes_created} Quizzes</span>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-[#07101D] overflow-hidden">
+                            <div className="h-full rounded-full bg-[#38BDF8]" style={{ width: `${Math.round((Number(t.quizzes_created || 0) / maxVal) * 100)}%` }} />
+                          </div>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(subTab === 'overview' || subTab === 'assessments') && (
+              <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D] text-xs">
+                <h3 className="font-bold text-white">Subject &amp; Assessment Performance Breakdown</h3>
+                {(analyticsData.subjectPerf || []).length === 0 ? (
+                  <p className="text-[#64748B]">No subject attempts recorded yet.</p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {(analyticsData.subjectPerf || []).map((s, idx) => (
+                      <div key={s.subject || idx} className="rounded-lg bg-[#0B1628] border border-[#1E304D] p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-white truncate">{s.subject || 'General'}</span>
+                          <span className="font-mono font-bold text-[#34D399]">{s.avg_pct != null ? `${s.avg_pct}%` : '—'}</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[#07101D] overflow-hidden">
+                          <div className="h-full rounded-full bg-[#10B981]" style={{ width: `${Math.min(100, Number(s.avg_pct || 0))}%` }} />
+                        </div>
+                        <p className="text-[11px] text-[#94A3B8] font-mono">{s.quiz_count} quizzes · {s.attempt_count} attempts</p>
                       </div>
-                      <div className="h-1.5 rounded-full bg-[#07101D] overflow-hidden">
-                        <div className="h-full rounded-full bg-[#10B981]" style={{ width: `${Math.min(100, Number(s.avg_pct || 0))}%` }} />
-                      </div>
-                      <p className="text-[11px] text-[#94A3B8] font-mono">{s.quiz_count} quizzes · {s.attempt_count} attempts</p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {subTab === 'students' && (
+              <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D] text-xs">
+                <h3 className="font-bold text-white">Student Participation Summary by Department</h3>
+                {(analyticsData.deptStats || []).length === 0 ? (
+                  <p className="text-[#64748B]">No student enrollment data available.</p>
+                ) : (
+                  <table className="w-full text-left">
+                    <thead className="text-[10px] uppercase text-[#94A3B8] font-mono border-b border-[#1E304D]">
+                      <tr><th className="py-2">Department</th><th className="py-2">Active Students</th><th className="py-2">Status</th></tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#1E304D]">
+                      {(analyticsData.deptStats || []).filter(d => analyticsDeptFilter === 'ALL' || d.name === analyticsDeptFilter).map(d => (
+                        <tr key={d.id}>
+                          <td className="py-2.5 font-semibold text-white">{d.name}</td>
+                          <td className="py-2.5 font-mono font-bold text-[#34D399]">{d.students}</td>
+                          <td className="py-2.5"><span className="px-2 py-0.5 rounded bg-[#10B981]/15 text-[#34D399] text-[10px] font-bold">Active</span></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+
+            {subTab === 'reports' && (
+              <div className="rounded-lg bg-[#101E34] p-5 space-y-3 border border-[#1E304D] text-xs">
+                <h3 className="font-bold text-white text-sm">Downloadable Institutional Reports</h3>
+                <p className="text-[#94A3B8]">Export real-time department, teacher, and subject performance snapshots as CSV spreadsheets for academic reviews.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg bg-[#0B1628] border border-[#1E304D] p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-white">Subject &amp; Department Analytics CSV</p>
+                      <p className="text-[11px] text-[#94A3B8]">Includes quiz counts, attempt volume, and average scores.</p>
                     </div>
-                  ))}
+                    <button type="button" onClick={handleExportAnalyticsCsv} className="shrink-0 rounded-lg bg-[#34D399] px-3 py-1.5 text-xs font-bold text-[#022C22]">
+                      Export CSV
+                    </button>
+                  </div>
+                  <div className="rounded-lg bg-[#0B1628] border border-[#1E304D] p-4 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-white">Department Participation Snapshot</p>
+                      <p className="text-[11px] text-[#94A3B8]">{(analyticsData.deptStats || []).length} department(s) · {(analyticsData.teacherActivity || []).length} active teacher(s).</p>
+                    </div>
+                    <button type="button" onClick={handleExportAnalyticsCsv} className="shrink-0 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-3 py-1.5 text-xs font-bold text-[#38BDF8]">
+                      Download
+                    </button>
+                  </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}

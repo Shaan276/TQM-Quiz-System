@@ -1665,6 +1665,23 @@ async function seedDemoAccounts(customDb = null) {
     }
     console.log('[Seeds] Seeded 6 realistic support tickets across OPEN, IN_PROGRESS, ESCALATED, and RESOLVED.');
   }
+
+  // 14. Seed Evaluator for Amrapali University & grant Dr. Hemant Joshi HOD privileges
+  const amruEvalMarker = await dbGet(`SELECT id FROM users WHERE id = 'usr-amrapali-evaluator'`, [], db);
+  if (!amruEvalMarker) {
+    await dbRun(
+      `INSERT OR IGNORE INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, organization_id, department_id, account_status)
+       VALUES ('usr-amrapali-evaluator', 'evaluator@amrapali.ac.in', ?, 'Dr. Kavita Rawat (Evaluator)', 'EVALUATOR', 'INSTITUTIONAL', 1, 'APPROVED', 'org-amrapali-haldwani', 'dept-amrapali-cs', 'ACTIVE')`,
+      [passwordHash],
+      db
+    );
+    await dbRun(
+      `UPDATE users SET is_hod = 1, hod_department_id = 'dept-amrapali-cs' WHERE id = 'usr-mass-amru-hod' OR LOWER(email) = 'hod.cse@amrapali.ac.in'`,
+      [],
+      db
+    );
+    console.log('[Seeds] Seeded Amrapali University Evaluator (evaluator@amrapali.ac.in) and granted Dr. Hemant Joshi HOD privileges.');
+  }
 }
 
 module.exports = {

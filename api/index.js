@@ -8,7 +8,7 @@ let initPromise = null;
 
 // Bump whenever a new migration or mandatory seed block is added
 const EXPECTED_SCHEMA_VERSION = 27;
-const EXPECTED_SEED_SENTINEL_ID = 'tkt-seed-006';
+const EXPECTED_SEED_SENTINEL_ID = 'usr-amrapali-evaluator';
 
 async function getInitializedApp() {
   if (appInstance) return appInstance;
@@ -29,7 +29,7 @@ async function getInitializedApp() {
           const verRow = await dbGet(`SELECT MAX(version) AS max_ver FROM schema_migrations`, [], db);
           if (Number(verRow?.max_ver || 0) >= EXPECTED_SCHEMA_VERSION) {
             needsMigrations = false;
-            const seedRow = await dbGet(`SELECT id FROM support_tickets WHERE id = ?`, [EXPECTED_SEED_SENTINEL_ID], db);
+            const seedRow = await dbGet(`SELECT id FROM users WHERE id = ?`, [EXPECTED_SEED_SENTINEL_ID], db);
             if (seedRow?.id) needsSeeds = false;
           }
         } catch {
