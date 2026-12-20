@@ -20,7 +20,8 @@ import {
   BarChart3,
   Crown,
   Eye,
-  EyeOff
+  EyeOff,
+  Loader2
 } from 'lucide-react';
 
 export default function LiveHostView({ sessionId, onBack }) {
@@ -43,6 +44,7 @@ export default function LiveHostView({ sessionId, onBack }) {
   const [violationToast, setViolationToast] = useState(null);
   const [announcementText, setAnnouncementText] = useState('');
   const [announcementFeedback, setAnnouncementFeedback] = useState('');
+  const [isSendingAnnouncement, setIsSendingAnnouncement] = useState(false);
   const [showAlertsPanel, setShowAlertsPanel] = useState(false);
 
   const wsRef = useRef(null);
@@ -312,11 +314,16 @@ export default function LiveHostView({ sessionId, onBack }) {
   const handleForceSubmitStudent = (targetUserId) => sendHostAction('force_submit_student', { targetUserId });
   const handleSendAnnouncement = async (e) => {
     e?.preventDefault();
-    if (!announcementText.trim()) return;
-    await sendHostAction('send_announcement', { message: announcementText.trim() });
-    setAnnouncementFeedback('Announcement sent to all students!');
-    setAnnouncementText('');
-    setTimeout(() => setAnnouncementFeedback(''), 3000);
+    if (!announcementText.trim() || isSendingAnnouncement) return;
+    setIsSendingAnnouncement(true);
+    try {
+      await sendHostAction('send_announcement', { message: announcementText.trim() });
+      setAnnouncementFeedback('Announcement sent to all students!');
+      setAnnouncementText('');
+      setTimeout(() => setAnnouncementFeedback(''), 3000);
+    } finally {
+      setIsSendingAnnouncement(false);
+    }
   };
   const handleShowLeaderboard = () => sendHostAction('show_leaderboard');
   const handleNextQuestion = () => sendHostAction('next_question');
@@ -587,8 +594,19 @@ export default function LiveHostView({ sessionId, onBack }) {
               placeholder="Send a live announcement to all students (e.g. 5 minutes remaining)..."
               className="flex-1 min-w-[220px] py-2 px-3 rounded-xl bg-[#0B111D] border border-[#2D436B] text-xs text-white outline-none focus:border-[#34D399]"
             />
-            <button type="submit" className="btn-emerald-primary text-xs py-2 px-4 font-bold">
-              Send Announcement
+            <button
+              type="submit"
+              disabled={isSendingAnnouncement || !announcementText.trim()}
+              className="btn-emerald-primary text-xs py-2 px-4 font-bold disabled:opacity-60 flex items-center gap-1.5"
+            >
+              {isSendingAnnouncement ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Sending...</span>
+                </>
+              ) : (
+                <span>Send Announcement</span>
+              )}
             </button>
             {announcementFeedback && (
               <span className="text-[11px] font-bold text-[#34D399]">{announcementFeedback}</span>

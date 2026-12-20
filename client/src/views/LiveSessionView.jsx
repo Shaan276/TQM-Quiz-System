@@ -14,7 +14,8 @@ import {
   HelpCircle,
   CheckCircle2,
   Hourglass,
-  Radio
+  Radio,
+  Loader2
 } from 'lucide-react';
 
 export default function LiveSessionView({ initialPin = '', onBack }) {
@@ -54,6 +55,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
   const [selfPacedIdx, setSelfPacedIdx] = useState(0);
   const [myAnswersMap, setMyAnswersMap] = useState({});
   const [isSelfPacedSubmitted, setIsSelfPacedSubmitted] = useState(false);
+  const [isSubmittingSelfPaced, setIsSubmittingSelfPaced] = useState(false);
   const [announcement, setAnnouncement] = useState(null);
   const selfPacedIdxRef = useRef(0);
 
@@ -83,9 +85,20 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
     } catch (e) {}
   };
 
+  // Helper to exit fullscreen safely
+  const exitFullscreen = () => {
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+        document.webkitExitFullscreen();
+      }
+    } catch (e) {}
+  };
+
   // Report tab switch or fullscreen exit violation
   const triggerLiveViolation = (violationType) => {
-    if (violationCooldownRef.current || status === 'COMPLETED' || status === 'TERMINATED' || status === 'JOIN' || !joined || fullscreenTerminated) return;
+    if (violationCooldownRef.current || isSelfPacedSubmitted || status === 'COMPLETED' || status === 'TERMINATED' || status === 'JOIN' || !joined || fullscreenTerminated) return;
     violationCooldownRef.current = true;
     setTimeout(() => {
       violationCooldownRef.current = false;
@@ -105,14 +118,16 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
 
   // Fullscreen & Visibility Event Listeners
   useEffect(() => {
-    if (joined && !fullscreenTerminated && ['LOBBY', 'STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+    if (isSelfPacedSubmitted || status === 'COMPLETED' || status === 'SESSION_ENDED' || status === 'TERMINATED') {
+      exitFullscreen();
+    } else if (joined && !fullscreenTerminated && ['LOBBY', 'STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
       enterFullscreen();
     }
 
     const handleFullscreenChange = () => {
       const inFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
       setIsFullscreen(inFullscreen);
-      if (!inFullscreen && joined && !fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+      if (!inFullscreen && joined && !isSelfPacedSubmitted && !fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
         const nextCount = fullscreenExitCountRef.current + 1;
         fullscreenExitCountRef.current = nextCount;
         setFullscreenExitCount(nextCount);
@@ -137,13 +152,13 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
     };
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden' && !fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+      if (document.visibilityState === 'hidden' && !isSelfPacedSubmitted && !fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
         triggerLiveViolation('TAB_SWITCH');
       }
     };
 
     const handleWindowBlur = () => {
-      if (!fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
+      if (!isSelfPacedSubmitted && !fullscreenTerminated && ['STARTING', 'QUESTION_ACTIVE', 'QUESTION_ENDED', 'LEADERBOARD'].includes(status)) {
         triggerLiveViolation('WINDOW_BLUR');
       }
     };
@@ -159,7 +174,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [status, sessionMeta, joined, fullscreenTerminated]);
+  }, [status, sessionMeta, joined, fullscreenTerminated, isSelfPacedSubmitted]);
 
   // Initialize or handle joining
   const handleConnectAndJoin = async (pinToUse) => {
@@ -802,17 +817,32 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                 </button>
                 <button
                   type="button"
+                  disabled={isSubmittingSelfPaced}
                   onClick={async () => {
-                    const activeToken = accessToken || guestToken || localStorage.getItem('quiz_access_token');
-                    await fetch(`/api/v1/live-sessions/${sessionMeta?.sessionId}/finish`, {
-                      method: 'POST',
-                      headers: { Authorization: `Bearer ${activeToken}` }
-                    }).catch(() => {});
-                    setIsSelfPacedSubmitted(true);
+                    if (isSubmittingSelfPaced) return;
+                    setIsSubmittingSelfPaced(true);
+                    try {
+                      const activeToken = accessToken || guestToken || localStorage.getItem('quiz_access_token');
+                      await fetch(`/api/v1/live-sessions/${sessionMeta?.sessionId}/finish`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${activeToken}` }
+                      }).catch(() => {});
+                      exitFullscreen();
+                      setIsSelfPacedSubmitted(true);
+                    } finally {
+                      setIsSubmittingSelfPaced(false);
+                    }
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#10B981] text-[#022C22] text-xs font-extrabold hover:bg-[#34D399]"
+                  className="px-3 py-1.5 rounded-lg bg-[#10B981] text-[#022C22] text-xs font-extrabold hover:bg-[#34D399] disabled:opacity-60 flex items-center gap-1.5"
                 >
-                  Finish &amp; Submit Exam
+                  {isSubmittingSelfPaced ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>Submitting...</span>
+                    </>
+                  ) : (
+                    <span>Finish &amp; Submit Exam</span>
+                  )}
                 </button>
               </div>
             </div>
