@@ -34,11 +34,18 @@ async function getScopedQuizzesForActor(req, columns = 'q.id, q.title') {
   if (role === 'SUPER_ADMIN') {
     return dbAll(`SELECT ${columns} FROM quizzes q WHERE q.status != 'ARCHIVED' ORDER BY q.title ASC`);
   }
-  if (role === 'ORG_ADMIN') {
-    const orgId = await resolveAdminOrgId(req);
+  if (role === 'ORG_ADMIN' || role === 'EVALUATOR') {
+    const user = req.user.organizationId
+      ? { organization_id: req.user.organizationId }
+      : await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+    if (!user?.organization_id) {
+      const err = new Error('Account is not bound to an organization.');
+      err.status = 403;
+      throw err;
+    }
     return dbAll(
       `SELECT ${columns} FROM quizzes q JOIN users u ON q.creator_id = u.id WHERE u.organization_id = ? AND q.status != 'ARCHIVED' ORDER BY q.title ASC`,
-      [orgId]
+      [user.organization_id]
     );
   }
   return dbAll(

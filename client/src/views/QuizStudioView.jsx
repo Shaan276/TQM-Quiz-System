@@ -1685,6 +1685,34 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
                   />
                 </label>
 
+                {(() => {
+                  const isObjectiveOnly = questions.length > 0 && questions.every((q) =>
+                    ['MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE'].includes((q.question_type || 'MCQ_SINGLE').toUpperCase())
+                  );
+                  return (
+                    <label className="flex items-start justify-between gap-3 cursor-pointer pt-2 border-t border-[#1F304E]">
+                      <div>
+                        <span className="font-bold text-white block">Send to Evaluator for Final Checking</span>
+                        <span className="text-[10px] text-[#94A3B8] block">
+                          {isObjectiveOnly
+                            ? 'Objective-only quiz (MCQs / True-False): Auto-graded — Evaluator is only needed for student rechecking & answer challenges.'
+                            : 'Enable if your college uses a separate Evaluator for final checking. Leave OFF if you grade & publish directly.'}
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(quiz.require_evaluator_review)}
+                        onChange={(e) => {
+                          const updated = { ...quiz, require_evaluator_review: e.target.checked ? 1 : 0 };
+                          setQuiz(updated);
+                          triggerAutosave(updated, questions);
+                        }}
+                        className="rounded bg-[#0B111D] text-[#EC4899] w-4 h-4 mt-0.5 cursor-pointer shrink-0"
+                      />
+                    </label>
+                  );
+                })()}
+
                 <div className="space-y-3 pt-3 border-t border-[#1F304E]">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-[#38BDF8]">Schedule, Scoring &amp; Result Visibility</p>
 

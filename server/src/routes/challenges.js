@@ -155,6 +155,7 @@ router.get('/teacher', authenticateToken, requirePermission('challenge:resolve')
     const role = normalizeRole(req.user.role);
     const isSuperAdmin = role === 'SUPER_ADMIN';
     const isOrgAdmin = role === 'ORG_ADMIN';
+    const isEvaluator = role === 'EVALUATOR';
 
     let sql = `
       SELECT 
@@ -174,10 +175,10 @@ router.get('/teacher', authenticateToken, requirePermission('challenge:resolve')
     `;
 
     const params = [];
-    if (isOrgAdmin) {
+    if (isOrgAdmin || isEvaluator) {
       const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [userId]);
       if (!caller?.organization_id) {
-        return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Organization Admin account is not bound to an organization.' } });
+        return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Account is not bound to an organization.' } });
       }
       sql += ` WHERE cu.organization_id = ?`;
       params.push(caller.organization_id);
@@ -225,7 +226,7 @@ router.post('/:id/resolve', authenticateToken, requirePermission('challenge:reso
 
     const role = normalizeRole(req.user.role);
     let canResolve = role === 'SUPER_ADMIN' || (quiz && quiz.creator_id === req.user.id);
-    if (!canResolve && role === 'ORG_ADMIN' && quiz) {
+    if (!canResolve && (role === 'ORG_ADMIN' || role === 'EVALUATOR') && quiz) {
       const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
       canResolve = !!(caller?.organization_id && caller.organization_id === quiz.creator_org_id);
     }

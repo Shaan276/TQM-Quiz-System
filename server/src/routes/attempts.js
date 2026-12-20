@@ -886,6 +886,13 @@ router.get('/pending-evaluations', authenticateToken, requireRole('TEACHER', 'CR
       }
       whereClause += ` AND cu.organization_id = ?`;
       params.push(caller.organization_id);
+    } else if (role === 'EVALUATOR') {
+      const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
+      if (!caller?.organization_id) {
+        return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Evaluator account is not bound to an organization.' } });
+      }
+      whereClause += ` AND cu.organization_id = ? AND COALESCE(q.require_evaluator_review, 0) = 1`;
+      params.push(caller.organization_id);
     } else if (!isSuperAdmin) {
       whereClause += ` AND q.creator_id = ?`;
       params.push(req.user.id);
@@ -1751,9 +1758,11 @@ router.patch('/:attemptId/answers/:answerId/evaluate', authenticateToken, requir
     const quiz = await dbGet(`SELECT q.*, u.organization_id as creator_org_id FROM quizzes q LEFT JOIN users u ON q.creator_id = u.id WHERE q.id = ?`, [attempt.quiz_id]);
     const role = (req.user.role || '').toUpperCase();
     let authorized = ['SUPER_ADMIN', 'ADMIN'].includes(role) || (quiz && quiz.creator_id === req.user.id);
-    if (!authorized && role === 'ORG_ADMIN' && quiz) {
+    if (!authorized && (role === 'ORG_ADMIN' || role === 'EVALUATOR') && quiz) {
       const caller = await dbGet(`SELECT organization_id FROM users WHERE id = ?`, [req.user.id]);
-      authorized = !!(caller?.organization_id && caller.organization_id === quiz.creator_org_id);
+      if (caller?.organization_id && caller.organization_id === quiz.creator_org_id) {
+        authorized = role === 'ORG_ADMIN' || Boolean(quiz.require_evaluator_review);
+      }
     }
     if (!authorized) {
       return res.status(403).json({ success: false, error: { code: 'ERR_FORBIDDEN', message: 'Not authorized to evaluate this attempt' } });

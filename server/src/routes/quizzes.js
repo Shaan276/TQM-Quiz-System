@@ -366,6 +366,8 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
       score_policy = 'BEST',
       resultVisibility = 'IMMEDIATE',
       result_visibility = 'IMMEDIATE',
+      requireEvaluatorReview,
+      require_evaluator_review = false,
       questionPoolRules = null,
       question_pool_rules = null,
       questions = null
@@ -418,8 +420,8 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
         status, visibility, time_limit_sec, passing_percentage, show_explanations,
         shuffle_questions, shuffle_options, negative_marking, negative_marks_ratio,
         allow_flagging, allow_backtrack, show_correct_answers, max_attempts,
-        start_at, end_at, late_due_date, attempt_cooldown_sec, score_policy, result_visibility, question_pool_rules, delivery_mode
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        start_at, end_at, late_due_date, attempt_cooldown_sec, score_policy, result_visibility, require_evaluator_review, question_pool_rules, delivery_mode
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         quizId,
         userId,
@@ -448,6 +450,7 @@ router.post('/', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req,
         effectiveCooldown,
         effectiveScorePolicy,
         effectiveResultVis,
+        (requireEvaluatorReview || require_evaluator_review) ? 1 : 0,
         effectivePoolJson,
         effectiveDeliveryMode
       ]
@@ -717,6 +720,8 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
       score_policy,
       resultVisibility,
       result_visibility,
+      requireEvaluatorReview,
+      require_evaluator_review,
       questionPoolRules,
       question_pool_rules,
       questions = []
@@ -768,6 +773,9 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
     const updatedResultVis = rawResultVis !== undefined && ['IMMEDIATE', 'AFTER_DEADLINE', 'MANUAL_PUBLISH'].includes(String(rawResultVis).toUpperCase())
       ? String(rawResultVis).toUpperCase()
       : (existing.result_visibility || 'IMMEDIATE');
+    const updatedRequireEval = (requireEvaluatorReview !== undefined || require_evaluator_review !== undefined)
+      ? ((requireEvaluatorReview ?? require_evaluator_review) ? 1 : 0)
+      : (existing.require_evaluator_review ? 1 : 0);
     const rawPool = questionPoolRules !== undefined ? questionPoolRules : question_pool_rules;
     const updatedPoolJson = rawPool !== undefined
       ? (rawPool ? (typeof rawPool === 'string' ? rawPool : JSON.stringify(rawPool)) : null)
@@ -787,7 +795,7 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
         negative_marks_ratio = ?, show_explanations = ?, max_attempts = ?,
         allow_flagging = ?, allow_backtrack = ?, show_correct_answers = ?,
         start_at = ?, end_at = ?, late_due_date = ?, attempt_cooldown_sec = ?,
-        score_policy = ?, result_visibility = ?, question_pool_rules = ?, delivery_mode = ?,
+        score_policy = ?, result_visibility = ?, require_evaluator_review = ?, question_pool_rules = ?, delivery_mode = ?,
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
       [
@@ -796,7 +804,7 @@ router.put('/:id', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (re
         updatedNeg, updatedNegRatio, updatedExp, updatedAttempts,
         updatedFlag, updatedBacktrack, updatedShowAnswers,
         updatedStartAt, updatedEndAt, updatedLateDue, updatedCooldown,
-        updatedScorePolicy, updatedResultVis, updatedPoolJson, updatedDeliveryMode, id
+        updatedScorePolicy, updatedResultVis, updatedRequireEval, updatedPoolJson, updatedDeliveryMode, id
       ]
     );
 

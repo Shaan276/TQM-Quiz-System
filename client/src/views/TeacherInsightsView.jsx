@@ -30,9 +30,10 @@ import {
 export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
   const { accessToken, user } = useAuth();
   const isHodUser = Boolean(user?.isHOD || (user?.role || '').toUpperCase() === 'HOD');
+  const isEvaluatorUser = (user?.role || '').toUpperCase() === 'EVALUATOR';
 
-  // Active view sub-tab: 'overview' | 'questions' | 'students' | 'sections'
-  const [activeTab, setActiveTab] = useState('overview');
+  // Active view sub-tab
+  const [activeTab, setActiveTab] = useState(isEvaluatorUser ? 'grading' : 'overview');
 
   // Loading and error states
   const [loading, setLoading] = useState(true);
@@ -413,17 +414,19 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
 
       {/* Navigation Sub-Tabs */}
       <div className="flex items-center gap-2 border-b border-[#1B2A44] pb-2 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('overview')}
-          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'overview'
-              ? 'border-[#38BDF8] text-[#38BDF8]'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <BarChart3 size={15} />
-          Overview &amp; KPIs
-        </button>
+        {!isEvaluatorUser && (
+          <button
+            onClick={() => setActiveTab('overview')}
+            className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+              activeTab === 'overview'
+                ? 'border-[#38BDF8] text-[#38BDF8]'
+                : 'border-transparent text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            <BarChart3 size={15} />
+            Overview &amp; KPIs
+          </button>
+        )}
 
         <button
           onClick={() => setActiveTab('questions')}
@@ -437,41 +440,47 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
           Question-Level Analysis &amp; Distractors
         </button>
 
-        <button
-          onClick={() => setActiveTab('focus')}
-          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'focus'
-              ? 'border-[#F43F5E] text-[#FB7185]'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <Target size={15} />
-          Questions to Focus (&lt;50%)
-        </button>
+        {!isEvaluatorUser && (
+          <button
+            onClick={() => setActiveTab('focus')}
+            className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+              activeTab === 'focus'
+                ? 'border-[#F43F5E] text-[#FB7185]'
+                : 'border-transparent text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            <Target size={15} />
+            Questions to Focus (&lt;50%)
+          </button>
+        )}
 
-        <button
-          onClick={() => setActiveTab('students')}
-          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'students'
-              ? 'border-[#A78BFA] text-[#C4B5FD]'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <Users size={15} />
-          Student Performance Roster
-        </button>
+        {!isEvaluatorUser && (
+          <button
+            onClick={() => setActiveTab('students')}
+            className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+              activeTab === 'students'
+                ? 'border-[#A78BFA] text-[#C4B5FD]'
+                : 'border-transparent text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            <Users size={15} />
+            Student Performance Roster
+          </button>
+        )}
 
-        <button
-          onClick={() => setActiveTab('sections')}
-          className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            activeTab === 'sections'
-              ? 'border-[#F59E0B] text-[#FBBF24]'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <Layers size={15} />
-          Section &amp; Assignment Comparisons
-        </button>
+        {!isEvaluatorUser && (
+          <button
+            onClick={() => setActiveTab('sections')}
+            className={`pb-2 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+              activeTab === 'sections'
+                ? 'border-[#F59E0B] text-[#FBBF24]'
+                : 'border-transparent text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            <Layers size={15} />
+            Section &amp; Assignment Comparisons
+          </button>
+        )}
 
         <button
           onClick={() => setActiveTab('matrix')}
@@ -494,7 +503,7 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
           }`}
         >
           <CheckCircle2 size={15} />
-          Descriptive Grading Queue
+          {isEvaluatorUser ? 'Final Checking Queue' : 'Descriptive Grading Queue'}
         </button>
 
         <button
@@ -506,7 +515,7 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
           }`}
         >
           <ShieldAlert size={15} />
-          Reports &amp; Clarification Signals
+          {isEvaluatorUser ? 'Rechecking & Answer Challenges' : 'Reports & Clarification Signals'}
         </button>
       </div>
 

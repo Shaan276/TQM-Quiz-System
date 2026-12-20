@@ -1778,6 +1778,30 @@ const MIGRATIONS = [
         }
       }
     }
+  },
+  {
+    version: 27,
+    name: '027_evaluator_review_setting',
+    up: async (db) => {
+      let hasCol = false;
+      try {
+        const cols = (await dbAll('PRAGMA table_info(quizzes);', [], db)).map(c => c.name);
+        if (cols.length > 0) {
+          hasCol = cols.includes('require_evaluator_review');
+        } else {
+          const pgCol = await dbAll(`SELECT column_name FROM information_schema.columns WHERE table_name = 'quizzes' AND column_name = 'require_evaluator_review'`, [], db);
+          hasCol = pgCol.length > 0;
+        }
+      } catch {
+        try {
+          const pgCol = await dbAll(`SELECT column_name FROM information_schema.columns WHERE table_name = 'quizzes' AND column_name = 'require_evaluator_review'`, [], db);
+          hasCol = pgCol.length > 0;
+        } catch {}
+      }
+      if (!hasCol) {
+        await dbRun(`ALTER TABLE quizzes ADD COLUMN require_evaluator_review INTEGER NOT NULL DEFAULT 0;`, [], db);
+      }
+    }
   }
 ];
 
