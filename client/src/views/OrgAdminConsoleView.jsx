@@ -73,6 +73,64 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
   const [userSearch, setUserSearch] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState('ALL');
   const [inviteForm, setInviteForm] = useState({ email: '', fullName: '', studentCode: '', departmentId: '', classId: '', sectionId: '' });
+  const [bulkRows, setBulkRows] = useState([]);
+  const [bulkDeptId, setBulkDeptId] = useState('');
+  const [bulkUploading, setBulkUploading] = useState(false);
+  const [bulkResult, setBulkResult] = useState(null);
+
+  const handleDownloadCsvTemplate = () => {
+    const sample = 'fullName,email,studentCode\nRiya Sharma,riya.sharma@college.edu,STU-2026-001\nArjun Verma,arjun.verma@college.edu,STU-2026-002\n';
+    const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'qubeix_student_enrollment_template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBulkCsvFile = (file) => {
+    if (!file) return;
+    setBulkResult(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '').replace(/^\uFEFF/, '');
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length === 0) {
+        setBulkRows([]);
+        return;
+      }
+      const hasHeader = /email|name/i.test(lines[0]);
+      const dataLines = hasHeader ? lines.slice(1) : lines;
+      const parsed = dataLines.map((line) => {
+        const cols = line.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+        return { fullName: cols[0] || '', email: cols[1] || '', studentCode: cols[2] || '' };
+      }).filter(r => r.fullName || r.email);
+      setBulkRows(parsed);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleBulkUploadSubmit = async () => {
+    if (bulkRows.length === 0) return;
+    setBulkUploading(true);
+    setBulkResult(null);
+    try {
+      const data = await apiCall('/api/v1/org-admin/students/bulk-invite', {
+        method: 'POST',
+        body: JSON.stringify({ students: bulkRows, departmentId: bulkDeptId || null })
+      });
+      setBulkResult(data);
+      if (data?.invitedCount > 0) {
+        setBulkRows([]);
+        if (typeof refreshUsers === 'function') refreshUsers();
+      }
+    } catch (err) {
+      setBulkResult({ error: err?.message || 'Bulk upload failed.' });
+    } finally {
+      setBulkUploading(false);
+    }
+  };
   const [onboardForm, setOnboardForm] = useState({ targetRole: 'TEACHER', email: '', fullName: '', departmentId: '', designation: '' });
 
   // Assessments + 7-tab detail
@@ -728,23 +786,103 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
           />
 
           {subTab === 'invitations' && (
-            <div className="grid gap-5 lg:grid-cols-2">
-              <form onSubmit={handleInviteStudent} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3">
-                <h3 className="text-sm font-bold text-white">Invite Student</h3>
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <input placeholder="Full Name *" value={inviteForm.fullName} onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
-                  <input type="email" placeholder="Student Email *" value={inviteForm.email} onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
-                  <input placeholder="Enrollment / Student ID" value={inviteForm.studentCode} onChange={(e) => setInviteForm({ ...inviteForm, studentCode: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" />
-                  <select value={inviteForm.departmentId} onChange={(e) => setInviteForm({ ...inviteForm, departmentId: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white">
-                    <option value="">Department (Optional)</option>
-                    {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </select>
+            <div className="space-y-5">
+              <div className="grid gap-5 lg:grid-cols-2">
+                <form onSubmit={handleInviteStudent} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-white">Invite Student</h3>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <input placeholder="Full Name *" value={inviteForm.fullName} onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                    <input type="email" placeholder="Student Email *" value={inviteForm.email} onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" required />
+                    <input placeholder="Enrollment / Student ID" value={inviteForm.studentCode} onChange={(e) => setInviteForm({ ...inviteForm, studentCode: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white" />
+                    <select value={inviteForm.departmentId} onChange={(e) => setInviteForm({ ...inviteForm, departmentId: e.target.value })} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white">
+                      <option value="">Department (Optional)</option>
+                      {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </div>
+                  <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Send Invitation</button>
+                </form>
+
+                {/* Bulk CSV Mass Upload Card */}
+                <div className="rounded-xl border border-[#38BDF8]/40 bg-[#0B1628] p-5 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-white">Mass Upload Students (CSV)</h3>
+                      <p className="text-[11px] text-[#94A3B8]">Upload up to 500 students at once using columns: <code className="text-[#38BDF8]">fullName,email,studentCode</code></p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDownloadCsvTemplate}
+                      className="rounded-lg border border-[#1E304D] bg-[#101E34] px-3 py-1.5 text-[11px] font-bold text-[#38BDF8] hover:bg-[#1E304D]"
+                    >
+                      Download Template
+                    </button>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      onChange={(e) => handleBulkCsvFile(e.target.files?.[0])}
+                      className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-1.5 text-[11px] text-[#CBD5E1] file:mr-2 file:rounded file:border-0 file:bg-[#38BDF8]/20 file:px-2 file:py-1 file:text-[11px] file:font-bold file:text-[#38BDF8]"
+                    />
+                    <select value={bulkDeptId} onChange={(e) => setBulkDeptId(e.target.value)} className="rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-xs text-white">
+                      <option value="">Assign Department (Optional)</option>
+                      {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </div>
+
+                  {bulkRows.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="max-h-36 overflow-y-auto rounded-lg border border-[#1E304D] bg-[#07101D]">
+                        <table className="w-full text-left text-[11px]">
+                          <thead className="bg-[#101E34] text-[#94A3B8]">
+                            <tr><th className="p-2">Name</th><th className="p-2">Email</th><th className="p-2">Student ID</th></tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#1E304D]">
+                            {bulkRows.slice(0, 10).map((r, i) => (
+                              <tr key={i}><td className="p-2 text-white">{r.fullName}</td><td className="p-2 text-[#CBD5E1]">{r.email}</td><td className="p-2 font-mono text-[#34D399]">{r.studentCode || '—'}</td></tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[#94A3B8]">{bulkRows.length} row(s) ready{bulkRows.length > 10 ? ' (showing first 10)' : ''}</span>
+                        <button
+                          type="button"
+                          disabled={bulkUploading}
+                          onClick={handleBulkUploadSubmit}
+                          className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22] disabled:opacity-50"
+                        >
+                          {bulkUploading ? 'Uploading...' : `Upload & Invite All (${bulkRows.length})`}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {bulkResult && (
+                    <div className={`rounded-lg border p-2.5 text-[11px] ${bulkResult.error ? 'border-[#F43F5E]/40 bg-[#F43F5E]/10 text-[#FB7185]' : 'border-[#10B981]/40 bg-[#10B981]/10 text-[#34D399]'}`}>
+                      {bulkResult.error ? (
+                        <p>{bulkResult.error}</p>
+                      ) : (
+                        <>
+                          <p className="font-bold">Invited: {bulkResult.invitedCount} · Skipped: {bulkResult.skippedCount}</p>
+                          {(bulkResult.errors || []).length > 0 && (
+                            <ul className="mt-1 list-disc pl-4 text-[#FBBF24]">
+                              {bulkResult.errors.slice(0, 5).map((e, i) => <li key={i}>{e}</li>)}
+                            </ul>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <button type="submit" className="rounded-lg bg-[#34D399] px-4 py-2 text-xs font-bold text-[#022C22]">Send Invitation</button>
-              </form>
+              </div>
+
               <div className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-2 text-xs">
-                <h3 className="text-sm font-bold text-white">Student Invitations</h3>
-                {(usersData.invitations || []).map(inv => (
+                <h3 className="text-sm font-bold text-white">Student Invitations ({(usersData.invitations || []).length})</h3>
+                {(usersData.invitations || []).length === 0 ? (
+                  <p className="text-[#64748B]">No invitations sent yet. Use single invite or CSV mass upload above.</p>
+                ) : (usersData.invitations || []).map(inv => (
                   <div key={inv.id} className="flex items-center justify-between rounded-lg bg-[#101E34] px-3 py-2">
                     <div><p className="font-bold text-white">{inv.name} ({inv.email})</p><p className="text-[#94A3B8]">Status: {inv.status}</p></div>
                     {inv.status === 'PENDING' && <button type="button" onClick={() => handleInvitationStatus(inv.id, 'CANCELLED')} className="text-[#F87171]">Cancel</button>}

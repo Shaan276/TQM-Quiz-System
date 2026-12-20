@@ -1134,11 +1134,20 @@ router.patch('/support/agents/:id/status', requireSaPerm('sa:support:manage'), a
 router.get('/infrastructure', requireSaPerm('sa:infra:view'), async (req, res, next) => {
   try {
     const t0 = performance.now();
-    const [backups, maintRow, dbTables] = await Promise.all([
+    const [backups, maintRow] = await Promise.all([
       dbAll(`SELECT * FROM backup_records ORDER BY created_at DESC LIMIT 20`),
-      dbGet(`SELECT setting_value FROM platform_settings WHERE setting_key = 'maintenance_mode'`),
-      dbAll(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC`)
+      dbGet(`SELECT setting_value FROM platform_settings WHERE setting_key = 'maintenance_mode'`)
     ]);
+    let dbTables = [];
+    try {
+      dbTables = await dbAll(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name ASC`);
+    } catch {
+      try {
+        dbTables = await dbAll(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name ASC`);
+      } catch {
+        dbTables = [];
+      }
+    }
     const dbLatencyMs = Math.round((performance.now() - t0) * 100) / 100;
     let maintenance = { enabled: false, message: '' };
     try { if (maintRow?.setting_value) maintenance = JSON.parse(maintRow.setting_value); } catch {}
@@ -1168,12 +1177,23 @@ router.post('/infrastructure/backups', requireSaPerm('sa:infra:manage'), async (
     const id = generateUUID();
     const name = `qubeix-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`;
     const checksum = crypto.createHash('sha256').update(`${id}:${name}`).digest('hex').slice(0, 16);
-    const sizeRow = await dbGet(`SELECT (page_count * page_size) as bytes FROM pragma_page_count(), pragma_page_size()`).catch(() => ({ bytes: 0 }));
+    let sizeBytes = 0;
+    try {
+      const sizeRow = await dbGet(`SELECT (page_count * page_size) as bytes FROM pragma_page_count(), pragma_page_size()`);
+      sizeBytes = Number(sizeRow?.bytes || 0);
+    } catch {
+      try {
+        const pgSize = await dbGet(`SELECT pg_database_size(current_database()) as bytes`);
+        sizeBytes = Number(pgSize?.bytes || 0);
+      } catch {
+        sizeBytes = 0;
+      }
+    }
 
     await dbRun(
       `INSERT INTO backup_records (id, backup_name, environment, status, size_bytes, checksum, created_by, notes)
        VALUES (?, ?, ?, 'COMPLETED', ?, ?, ?, ?)`,
-      [id, name, process.env.NODE_ENV || 'production', sizeRow?.bytes || 0, checksum, req.user.id, notes]
+      [id, name, process.env.NODE_ENV || 'production', sizeBytes, checksum, req.user.id, notes]
     );
     await logAudit({
       userId: req.user.id,

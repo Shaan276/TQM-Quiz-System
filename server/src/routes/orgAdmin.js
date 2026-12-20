@@ -418,6 +418,90 @@ router.post('/students/invite', requireOrgPerm('org:students:invite'), async (re
   }
 });
 
+// POST /api/v1/org-admin/students/bulk-invite - Mass upload student invitations via CSV payload
+router.post('/students/bulk-invite', requireOrgPerm('org:students:invite'), async (req, res, next) => {
+  try {
+    const { students = [], departmentId = null, classId = null, sectionId = null } = req.body || {};
+    if (!Array.isArray(students) || students.length === 0) {
+      return res.status(400).json({ success: false, error: { message: 'Please provide at least one student row.' } });
+    }
+    if (students.length > 500) {
+      return res.status(400).json({ success: false, error: { message: 'Maximum 500 students per bulk upload.' } });
+    }
+
+    let invitedCount = 0;
+    let skippedCount = 0;
+    const errors = [];
+    const seenEmails = new Set();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    for (let i = 0; i < students.length; i++) {
+      const row = students[i] || {};
+      const name = String(row.name || row.fullName || '').trim();
+      const email = String(row.email || '').trim().toLowerCase();
+      const rollNumber = String(row.rollNumber || row.studentCode || '').trim() || null;
+      const rowDept = row.departmentId || departmentId || null;
+
+      if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        skippedCount++;
+        errors.push(`Row ${i + 1}: Invalid name or email (${email || 'empty'}).`);
+        continue;
+      }
+      if (seenEmails.has(email)) {
+        skippedCount++;
+        errors.push(`Row ${i + 1}: Duplicate email in CSV (${email}).`);
+        continue;
+      }
+      seenEmails.add(email);
+
+      const existingMember = await dbGet(
+        `SELECT id, organization_id FROM users WHERE LOWER(email) = ? AND account_type = 'INSTITUTIONAL'`,
+        [email]
+      );
+      if (existingMember) {
+        skippedCount++;
+        errors.push(`Row ${i + 1}: ${email} already has an institutional account.`);
+        continue;
+      }
+
+      const existingInv = await dbGet(
+        `SELECT id FROM student_invitations WHERE LOWER(email) = ? AND organization_id = ? AND status = 'PENDING'`,
+        [email, req.orgId]
+      );
+      if (existingInv) {
+        skippedCount++;
+        errors.push(`Row ${i + 1}: Pending invitation already exists for ${email}.`);
+        continue;
+      }
+
+      const id = generateUUID();
+      const token = crypto.randomBytes(16).toString('hex');
+      await dbRun(
+        `INSERT INTO student_invitations (id, organization_id, email, name, department_id, class_id, section_id, roll_number, invite_token, status, invited_by, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+        [id, req.orgId, email, name, rowDept, row.classId || classId || null, row.sectionId || sectionId || null, rollNumber, token, req.user.id, expiresAt]
+      );
+      invitedCount++;
+    }
+
+    await logOrgAudit({
+      userId: req.user.id,
+      action: 'STUDENTS_BULK_INVITED',
+      targetEntity: 'STUDENT_INVITATION',
+      targetId: req.orgId,
+      organizationId: req.orgId,
+      details: `Bulk invited ${invitedCount} students (${skippedCount} skipped)`
+    });
+
+    res.status(201).json({
+      success: true,
+      data: { invitedCount, skippedCount, errors: errors.slice(0, 20) }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.patch('/students/invitations/:id', requireOrgPerm('org:students:invite'), async (req, res, next) => {
   try {
     const { status } = req.body || {};
