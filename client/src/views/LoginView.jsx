@@ -448,30 +448,6 @@ export default function LoginView({ setActiveRoute, initialMode = 'INDIVIDUAL' }
         </button>
       </div>
 
-      {/* Dedicated Platform Admin Login Switch (Separated from Individual & School/College) */}
-      <div className="text-center">
-        <button
-          type="button"
-          onClick={() => {
-            setLoginMode('PLATFORM_ADMIN');
-            if (isDevLoginsEnabled) {
-              setEmail(ROLE_CONFIGS.SUPER_ADMIN.email);
-              setPassword(ROLE_CONFIGS.SUPER_ADMIN.password);
-            }
-            setErrorMsg('');
-            setApprovalNotice(null);
-          }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold border transition-all ${
-            loginMode === 'PLATFORM_ADMIN'
-              ? 'bg-[#F59E0B]/20 text-[#FBBF24] border-[#F59E0B]/40'
-              : 'bg-[#0D1524] text-[#94A3B8] border-[#1E2D4A] hover:text-[#FBBF24]'
-          }`}
-        >
-          <ShieldCheck size={13} />
-          <span>Platform Admin Portal</span>
-        </button>
-      </div>
-
       {/* Global Error Banner */}
       {errorMsg && (
         <div className="dashboard-card p-4 border-l-4 border-l-[#F43F5E] flex items-center gap-3 text-xs text-[#F43F5E] max-w-2xl mx-auto animate-in fade-in">
