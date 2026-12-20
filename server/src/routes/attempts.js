@@ -458,11 +458,17 @@ router.post('/start', authenticateToken, async (req, res, next) => {
       }
     }
 
-    // 3. Check max attempts & cooldown: count ALL started attempts (COMPLETED, EXPIRED, ABANDONED, etc.)
+    // 3. Check max attempts & cooldown: count attempts where student interacted (or completed/expired/submitted)
     const effectiveQuizMax = (quiz.max_attempts !== null && quiz.max_attempts !== undefined) ? quiz.max_attempts : 1;
     if (effectiveQuizMax > 0) {
       const attemptsCountRow = await dbGet(
-        `SELECT COUNT(*) as count FROM quiz_attempts WHERE quiz_id = ? AND user_id = ?`,
+        `SELECT COUNT(*) as count FROM quiz_attempts qa
+         WHERE qa.quiz_id = ? AND qa.user_id = ?
+           AND (
+             qa.status != 'IN_PROGRESS'
+             OR EXISTS (SELECT 1 FROM attempt_answers aa WHERE aa.attempt_id = qa.id)
+             OR (qa.flagged_question_ids IS NOT NULL AND qa.flagged_question_ids NOT IN ('', '[]'))
+           )`,
         [quizId, userId]
       );
       if (attemptsCountRow && attemptsCountRow.count >= effectiveQuizMax) {

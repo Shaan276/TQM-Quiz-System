@@ -23,7 +23,23 @@ import {
 } from 'lucide-react';
 
 export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, onComplete, onExit }) {
-  const { accessToken } = useAuth();
+  const { accessToken, refreshSession } = useAuth();
+
+  const authFetch = async (url, options = {}) => {
+    const tokenToUse = accessToken || localStorage.getItem('quiz_access_token');
+    const makeOpts = (tok) => ({
+      ...options,
+      headers: { ...(options.headers || {}), Authorization: `Bearer ${tok}` }
+    });
+    let res = await fetch(url, makeOpts(tokenToUse));
+    if (res.status === 401 && typeof refreshSession === 'function') {
+      const freshToken = await refreshSession();
+      if (freshToken) {
+        res = await fetch(url, makeOpts(freshToken));
+      }
+    }
+    return res;
+  };
   const [attemptId, setAttemptId] = useState(initialAttemptId);
   const [attempt, setAttempt] = useState(null);
   const [quiz, setQuiz] = useState(null);
@@ -217,7 +233,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
 
         if (attemptId) {
           endpoint = `/api/v1/attempts/${attemptId}`;
-          const res = await fetch(endpoint, options);
+          const res = await authFetch(endpoint, options);
           const data = await res.json();
           if (!data.success) throw new Error(data.error?.message || 'Failed to load attempt');
           
@@ -245,7 +261,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
           options.headers['Content-Type'] = 'application/json';
           options.body = JSON.stringify({ quizId });
 
-          const res = await fetch(endpoint, options);
+          const res = await authFetch(endpoint, options);
           const data = await res.json();
           if (!data.success) throw new Error(data.error?.message || 'Failed to start quiz attempt');
 
@@ -369,6 +385,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
       }
       if (key === 'enter' && currentIndex < questions.length - 1) {
         e.preventDefault();
+        if (activeQ?.id) persistAnswerToServer(activeQ.id, answers[activeQ.id] ?? '');
         setCurrentIndex(prev => prev + 1);
         playChime(480, 0.06);
       } else if (key === 'f' && quiz?.allow_flagging !== 0) {
@@ -385,10 +402,9 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
     if (!attemptId) return;
     setSaveStatus('saving');
     try {
-      const res = await fetch(`/api/v1/attempts/${attemptId}/answers`, {
+      const res = await authFetch(`/api/v1/attempts/${attemptId}/answers`, {
         method: 'PUT',
         headers: {
-          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -443,10 +459,9 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
 
     if (attemptId) {
       try {
-        await fetch(`/api/v1/attempts/${attemptId}/flag`, {
+        await authFetch(`/api/v1/attempts/${attemptId}/flag`, {
           method: 'PUT',
           headers: {
-            'Authorization': `Bearer ${accessToken}`,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({ questionId: qId, flagged: !isCurrentlyFlagged })
@@ -471,10 +486,9 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
         answer: ans
       }));
 
-      const res = await fetch(`/api/v1/attempts/${attemptId}/submit`, {
+      const res = await authFetch(`/api/v1/attempts/${attemptId}/submit`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${accessToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
@@ -994,7 +1008,10 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
 
               {currentIndex < totalQuestions - 1 ? (
                 <button
-                  onClick={() => setCurrentIndex(prev => Math.min(totalQuestions - 1, prev + 1))}
+                  onClick={() => {
+                  if (currentQ?.id) persistAnswerToServer(currentQ.id, answers[currentQ.id] ?? '');
+                  setCurrentIndex(prev => Math.min(totalQuestions - 1, prev + 1));
+                }}
                   className="btn-emerald-primary text-xs py-2.5 px-5 gap-2 font-bold"
                 >
                   Next Question

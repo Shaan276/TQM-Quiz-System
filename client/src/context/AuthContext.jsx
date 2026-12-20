@@ -54,26 +54,27 @@ export function AuthProvider({ children }) {
   }, [accessToken]);
 
   const refreshSession = async () => {
-    if (!refreshToken) {
+    const currentRefresh = refreshToken || localStorage.getItem('quiz_refresh_token');
+    if (!currentRefresh) {
       logout();
-      return false;
+      return null;
     }
     try {
       const res = await fetch('/api/v1/auth/refresh', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken })
+        body: JSON.stringify({ refreshToken: currentRefresh })
       });
       const data = await res.json();
-      if (data.success) {
+      if (data.success && data.data?.accessToken) {
         setSession(data.data.accessToken, data.data.refreshToken);
-        return true;
+        return data.data.accessToken;
       }
       logout();
-      return false;
+      return null;
     } catch {
       logout();
-      return false;
+      return null;
     }
   };
 
@@ -140,6 +141,7 @@ export function AuthProvider({ children }) {
         refreshToken,
         loading,
         setSession,
+        refreshSession,
         logout,
         setUser
       }}
