@@ -1728,7 +1728,33 @@ const MIGRATIONS = [
     version: 26,
     name: '026_evaluator_role',
     up: async (db) => {
-      // Ensure existing databases allow EVALUATOR in users.role CHECK constraint
+      // Detect PostgreSQL vs SQLite cleanly (customDb in tests is SQLite)
+      let isSqlite = false;
+      try {
+        await dbAll(`SELECT name FROM sqlite_master LIMIT 1`, [], db);
+        isSqlite = true;
+      } catch {
+        isSqlite = false;
+      }
+
+      if (!isSqlite) {
+        // PostgreSQL: drop any existing role CHECK constraint (including users_v19_role_check) and re-add with EVALUATOR
+        const cons = await dbAll(`
+          SELECT c.conname, t.relname
+          FROM pg_constraint c
+          JOIN pg_class t ON c.conrelid = t.oid
+          WHERE c.contype = 'c' AND t.relname IN ('users', 'institutional_memberships')
+            AND pg_get_constraintdef(c.oid) LIKE '%role%'
+        `, [], db);
+        for (const row of cons) {
+          await dbRun(`ALTER TABLE ${row.relname} DROP CONSTRAINT IF EXISTS "${row.conname}";`, [], db);
+        }
+        await dbRun(`ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('STUDENT', 'TEACHER', 'EVALUATOR', 'HOD', 'ORG_ADMIN', 'SUPPORT', 'SUPER_ADMIN', 'LEARNER', 'CREATOR', 'ADMIN'));`, [], db);
+        await dbRun(`ALTER TABLE institutional_memberships ADD CONSTRAINT institutional_memberships_role_check CHECK (role IN ('STUDENT', 'TEACHER', 'EVALUATOR', 'HOD', 'ORG_ADMIN', 'SUPPORT'));`, [], db);
+        return;
+      }
+
+      // SQLite: rebuild users table if EVALUATOR is not yet in CHECK constraint
       const tbl = await dbAll(`SELECT sql FROM sqlite_master WHERE type='table' AND name='users'`, [], db);
       const createSql = tbl?.[0]?.sql || '';
       if (createSql && !createSql.includes('EVALUATOR')) {
