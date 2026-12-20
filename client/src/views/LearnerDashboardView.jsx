@@ -673,31 +673,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
           }`}
         >
           <Layers size={16} />
-          All Quizzes ({quizzes.length})
-        </button>
-
-        <button
-          onClick={() => setLearnerTab('self-paced')}
-          className={`pb-2 px-1 text-sm font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            learnerTab === 'self-paced'
-              ? 'border-[#10B981] text-[#34D399]'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <BookOpen size={16} />
-          Self-Paced ({quizzes.length})
-        </button>
-
-        <button
-          onClick={() => setLearnerTab('live-battles')}
-          className={`pb-2 px-1 text-sm font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
-            learnerTab === 'live-battles'
-              ? 'border-[#10B981] text-[#34D399]'
-              : 'border-transparent text-[#94A3B8] hover:text-white'
-          }`}
-        >
-          <Radio size={16} className={liveHistory.length > 0 ? 'text-[#34D399]' : ''} />
-          Live Battles (Hosted) ({liveHistory.length})
+          All Assessments ({quizzes.length})
         </button>
 
         <button
@@ -709,12 +685,12 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
           }`}
         >
           <Calendar size={16} />
-          Assessments &amp; Assignments ({assignedTests.length})
+          Assigned Assessments ({assignedTests.length})
         </button>
       </div>
 
       {/* Discovery Filters Toolbar (Modern, Full-Width - Fix for img2) */}
-      {['all', 'self-paced', 'assessments'].includes(learnerTab) && (
+      {['all', 'assessments'].includes(learnerTab) && (
         <div className="dashboard-card p-4 sm:p-5 border border-[#1E2D4A] bg-[#0E172A] shadow-md rounded-2xl animate-fadeIn space-y-3">
           <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3.5">
             {/* Search Input Box */}
@@ -828,7 +804,7 @@ export default function LearnerDashboardView({ onStartAttempt, onJoinLive, setAc
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/30">
-                            Self-Paced
+                            Assessment
                           </span>
                           <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold uppercase border ${
                             quiz.difficulty === 'HARD' ? 'bg-[#F43F5E]/15 text-[#FB7185] border-[#F43F5E]/30' :
