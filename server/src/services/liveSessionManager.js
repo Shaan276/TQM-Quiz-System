@@ -384,6 +384,7 @@ class LiveSessionManager {
 
     const sessionSettings = {
       selfPaced: Boolean(options.selfPaced),
+      allowLateJoin: Boolean(options.allowLateJoin),
       shuffleQuestions: Boolean(options.shuffleQuestions ?? quiz.shuffle_questions),
       shuffleOptions: Boolean(options.shuffleOptions ?? quiz.shuffle_options),
       timeLimitOverride: options.timeLimitOverride ? Number(options.timeLimitOverride) : null,
@@ -614,6 +615,9 @@ class LiveSessionManager {
     let participant = session.participants.get(user.id);
 
     if (!participant) {
+      if (session.status !== 'LOBBY' && !session.settings?.allowLateJoin) {
+        throw createLiveError('Quiz has already started. Joining after start is disabled by the teacher.', 403);
+      }
       // Create new participant in DB and in memory
       const participantId = generateUUID();
       await dbRun(

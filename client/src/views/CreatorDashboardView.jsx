@@ -284,6 +284,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
     tieBreaker: 'FASTEST_TIME',
     showCorrectAnswers: true,
     enforceFullscreen: true,
+    allowLateJoin: false,
     timeLimitOverride: ''
   });
 
@@ -297,6 +298,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
       tieBreaker: 'FASTEST_TIME',
       showCorrectAnswers: true,
       enforceFullscreen: true,
+      allowLateJoin: false,
       timeLimitOverride: ''
     });
     setLaunchModalQuiz(quiz);
@@ -611,6 +613,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
             tieBreaker: opts.tieBreaker || 'FASTEST_TIME',
             showCorrectAnswers: opts.showCorrectAnswers !== false,
             enforceFullscreen: opts.enforceFullscreen !== false,
+            allowLateJoin: Boolean(opts.allowLateJoin),
             timeLimitOverride: opts.timeLimitOverride ? Number(opts.timeLimitOverride) : null
           }
         })
@@ -2288,6 +2291,15 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                       className="rounded border-[#2D436B] bg-[#0B111D] text-[#10B981]"
                     />
                     <span>Anonymous Student Names on Leaderboard</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer text-[#CBD5E1]">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(launchSettings.allowLateJoin)}
+                      onChange={(e) => setLaunchSettings(prev => ({ ...prev, allowLateJoin: e.target.checked }))}
+                      className="rounded border-[#2D436B] bg-[#0B111D] text-[#38BDF8]"
+                    />
+                    <span>Allow Students to Join After Quiz Starts</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer text-[#CBD5E1]">
                     <input

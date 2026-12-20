@@ -852,7 +852,24 @@ export default function LiveHostView({ sessionId, onBack }) {
       {/* ------------------------------------------------------------- */}
       {/* 3. QUESTION ACTIVE OR PAUSED PHASE */}
       {/* ------------------------------------------------------------- */}
-      {(status === 'QUESTION_ACTIVE' || status === 'PAUSED') && currentQuestion && (
+      {session?.settings?.selfPaced && (status === 'QUESTION_ACTIVE' || status === 'PAUSED') && (
+        <div className="dashboard-card p-6 border border-[#38BDF8]/30 bg-[#0A1322] flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="text-sm font-black text-[#38BDF8]">Student-Paced Session Active</h3>
+            <p className="text-xs text-[#94A3B8]">
+              Students switch questions on their own pace ({totalQuestions} questions). Teacher question-skip controls are disabled in Student-Paced mode.
+            </p>
+          </div>
+          <button
+            onClick={handleEndSession}
+            className="px-4 py-2 rounded-xl bg-[#F43F5E]/15 border border-[#F43F5E]/40 text-[#FB7185] text-xs font-bold hover:bg-[#F43F5E]/25"
+          >
+            End Session for All
+          </button>
+        </div>
+      )}
+
+      {!session?.settings?.selfPaced && (status === 'QUESTION_ACTIVE' || status === 'PAUSED') && currentQuestion && (
         <div className="space-y-6 animate-fadeIn">
           
           {/* Question Status Banner */}

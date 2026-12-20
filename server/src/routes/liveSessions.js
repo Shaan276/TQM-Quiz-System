@@ -154,6 +154,12 @@ router.post('/guest-join', async (req, res, next) => {
         error: { code: 'ERR_GUEST_DISABLED', message: 'This live session requires an authenticated student account.' }
       });
     }
+    if (effectiveStatus !== 'LOBBY' && !sessSettings.allowLateJoin) {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_LATE_JOIN_DISABLED', message: 'Quiz has already started. Joining after start is disabled by the teacher.' }
+      });
+    }
 
     const targetSessionId = session ? session.id : dbSession.id;
     const cleanName = displayName.slice(0, 60);
@@ -478,6 +484,12 @@ router.post('/:id/join-http', authenticateToken, async (req, res, next) => {
     }
     const existing = session.participants.get(req.user.id);
     if (!existing) {
+      if (session.status !== 'LOBBY' && !session.settings?.allowLateJoin) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'ERR_LATE_JOIN_DISABLED', message: 'Quiz has already started. Joining after start is disabled by the teacher.' }
+        });
+      }
       const spId = `sp-${id}-${req.user.id}`;
       session.participants.set(req.user.id, {
         id: spId,
