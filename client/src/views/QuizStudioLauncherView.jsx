@@ -10,6 +10,7 @@ export default function QuizStudioLauncherView({ onOpenStudio, onBack }) {
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     title: '',
+    description: '',
     category: 'TQM (Total Quality Management)',
     difficulty: 'MEDIUM',
     timeLimitMin: 15,
@@ -37,6 +38,10 @@ export default function QuizStudioLauncherView({ onOpenStudio, onBack }) {
       setError('Please enter a quiz title.');
       return;
     }
+    if (!form.description.trim()) {
+      setError('Please enter a short quiz description.');
+      return;
+    }
     setCreating(true);
     setError('');
     try {
@@ -48,6 +53,7 @@ export default function QuizStudioLauncherView({ onOpenStudio, onBack }) {
         },
         body: JSON.stringify({
           title: form.title.trim(),
+          description: form.description.trim(),
           category: form.category.trim() || 'General',
           difficulty: form.difficulty,
           timeLimitSec: (Number(form.timeLimitMin) || 0) * 60,
@@ -112,6 +118,18 @@ export default function QuizStudioLauncherView({ onOpenStudio, onBack }) {
               onChange={(e) => setForm(p => ({ ...p, title: e.target.value }))}
               placeholder="e.g. TQM Unit 2 Statistical Process Control"
               className="input-field text-xs w-full py-2.5"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-[#94A3B8] mb-1">Description</label>
+            <textarea
+              rows={2}
+              value={form.description}
+              onChange={(e) => setForm(p => ({ ...p, description: e.target.value }))}
+              placeholder="Briefly describe the topics and instructions for this assessment..."
+              className="input-field text-xs w-full py-2"
               required
             />
           </div>

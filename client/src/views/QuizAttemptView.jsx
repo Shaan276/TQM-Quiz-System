@@ -220,6 +220,18 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
     };
   }, [attemptId, submitting, showSubmitModal]);
 
+  // Warn student before refreshing or closing tab during an active attempt
+  useEffect(() => {
+    if (!attemptId || submitting || loading || error) return;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = 'Your quiz attempt is in progress. Are you sure you want to leave?';
+      return e.returnValue;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [attemptId, submitting, loading, error]);
+
   // Initialize or resume attempt
   useEffect(() => {
     async function initAttempt() {

@@ -174,11 +174,63 @@ export default function QuizResultView({ attemptId, onRetake, onReviewMistakes, 
 
           <button
             type="button"
-            onClick={() => window.print()}
-            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-[#FBBF24] border-[#F59E0B]/30 print:hidden"
+            onClick={() => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 1200;
+              canvas.height = 800;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#07101D';
+              ctx.fillRect(0, 0, 1200, 800);
+              ctx.strokeStyle = '#34D399';
+              ctx.lineWidth = 10;
+              ctx.strokeRect(40, 40, 1120, 720);
+              ctx.strokeStyle = '#1E304D';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(60, 60, 1080, 680);
+
+              ctx.fillStyle = '#34D399';
+              ctx.font = 'bold 28px Arial';
+              ctx.textAlign = 'center';
+              ctx.fillText('QUBEIX — ASSESSMENT OS', 600, 150);
+
+              ctx.fillStyle = '#F1F5F9';
+              ctx.font = 'bold 52px Arial';
+              ctx.fillText('Certificate of Completion', 600, 240);
+
+              ctx.fillStyle = '#94A3B8';
+              ctx.font = '24px Arial';
+              ctx.fillText('This certifies that', 600, 320);
+
+              ctx.fillStyle = '#38BDF8';
+              ctx.font = 'bold 42px Arial';
+              ctx.fillText(attempt.studentName || attempt.userName || 'Student', 600, 385);
+
+              ctx.fillStyle = '#94A3B8';
+              ctx.font = '24px Arial';
+              ctx.fillText('has completed the assessment', 600, 445);
+
+              ctx.fillStyle = '#F1F5F9';
+              ctx.font = 'bold 30px Arial';
+              ctx.fillText(quiz.title || 'Assessment', 600, 505);
+
+              ctx.fillStyle = '#34D399';
+              ctx.font = 'bold 34px Arial';
+              const pct = attempt.scorePercentage ?? attempt.score_percentage ?? 0;
+              ctx.fillText(`Score: ${pct}%`, 600, 585);
+
+              ctx.fillStyle = '#64748B';
+              ctx.font = '18px Arial';
+              ctx.fillText(`Issued on ${new Date().toLocaleDateString()}`, 600, 675);
+
+              const a = document.createElement('a');
+              a.download = `QUBEIX_Certificate_${String(quiz.title || 'Quiz').replace(/[^a-zA-Z0-9]+/g, '_')}.png`;
+              a.href = canvas.toDataURL('image/png');
+              a.click();
+            }}
+            className="btn-secondary text-xs py-2 px-3 gap-1.5 text-[#FBBF24] border-[#F59E0B]/30"
           >
             <Award size={14} />
-            Print / PDF Certificate
+            Download Certificate
           </button>
 
           <button

@@ -176,6 +176,18 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
     };
   }, [status, sessionMeta, joined, fullscreenTerminated, isSelfPacedSubmitted]);
 
+  // Warn participant before refreshing or leaving during an active live quiz
+  useEffect(() => {
+    if (!joined || isSelfPacedSubmitted || ['COMPLETED', 'SESSION_ENDED', 'TERMINATED', 'JOIN'].includes(status)) return;
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = 'Your live quiz session is in progress. Are you sure you want to leave?';
+      return e.returnValue;
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [joined, status, isSelfPacedSubmitted]);
+
   // Initialize or handle joining
   const handleConnectAndJoin = async (pinToUse) => {
     if (isJoiningRef.current) return;

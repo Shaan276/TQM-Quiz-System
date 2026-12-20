@@ -190,6 +190,18 @@ router.get('/teacher', authenticateToken, requirePermission('challenge:resolve')
 
     const challenges = await dbAll(sql, params);
 
+    // Attach question options so teachers/evaluators can pick only from valid options
+    for (const c of challenges) {
+      if (['MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE'].includes(String(c.question_type || '').toUpperCase())) {
+        c.options = await dbAll(
+          `SELECT option_key, option_text, is_correct FROM question_options WHERE question_id = ? ORDER BY sort_order ASC`,
+          [c.question_id]
+        );
+      } else {
+        c.options = [];
+      }
+    }
+
     return res.json({
       success: true,
       data: { challenges }
@@ -265,14 +277,21 @@ router.post('/:id/resolve', authenticateToken, requirePermission('challenge:reso
     }
 
     // ACTION IS 'ACCEPT' -> UPDATE ANSWER KEY & REGRADE FOR ALL STUDENTS
-    const cleanNewAnswer = newCorrectAnswer !== null && newCorrectAnswer !== undefined && String(newCorrectAnswer).trim() !== ''
+    const isAwardAllFlag = String(newCorrectAnswer || '').trim() === '__AWARD_ALL__';
+    const cleanNewAnswer = !isAwardAllFlag && newCorrectAnswer !== null && newCorrectAnswer !== undefined && String(newCorrectAnswer).trim() !== ''
       ? String(newCorrectAnswer).trim()
       : challenge.student_answer;
 
-    // 1. If new answer key provided, update expected_answer in question_answers
-    if (question && cleanNewAnswer) {
+    // 1. If new answer key provided, update expected_answer in question_answers or question_options
+    if (question && cleanNewAnswer && !isAwardAllFlag) {
       if (['FILL_BLANK', 'SHORT_ANSWER', 'NUMERICAL'].includes(question.question_type)) {
         await dbRun(`UPDATE question_answers SET expected_answer = ? WHERE question_id = ?`, [cleanNewAnswer, question.id]);
+      } else if (['MCQ_SINGLE', 'TRUE_FALSE'].includes(question.question_type)) {
+        await dbRun(`UPDATE question_options SET is_correct = 0 WHERE question_id = ?`, [question.id]);
+        await dbRun(
+          `UPDATE question_options SET is_correct = 1 WHERE question_id = ? AND (option_key = ? OR option_text = ?)`,
+          [question.id, cleanNewAnswer, cleanNewAnswer]
+        );
       }
     }
 

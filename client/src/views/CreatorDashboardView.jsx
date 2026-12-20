@@ -97,6 +97,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
   const [status, setStatus] = useState('');
   const [difficulty, setDifficulty] = useState('');
   const [sort, setSort] = useState('updated_desc');
+  const [selectedResultQuizId, setSelectedResultQuizId] = useState('');
 
   // Deletion modal state
   const [quizToDelete, setQuizToDelete] = useState(null);
@@ -348,14 +349,9 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         setTeacherAnalytics(tData.data);
       }
 
-      // 3. Fetch quizzes with query params
+      // 3. Fetch all teacher quizzes once for instant client-side filtering
       const params = new URLSearchParams();
-      params.append('limit', '50');
-      if (search.trim()) params.append('search', search.trim());
-      if (category) params.append('category', category);
-      if (status) params.append('status', status);
-      if (difficulty) params.append('difficulty', difficulty);
-      if (sort) params.append('sort', sort);
+      params.append('limit', '200');
 
       const qRes = await fetch(`/api/v1/quizzes?${params.toString()}`, {
         headers: { 'Authorization': `Bearer ${accessToken}` }
@@ -404,7 +400,66 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
 
   useEffect(() => {
     fetchMetricsAndQuizzes();
-  }, [accessToken, isCreatorOrAdmin, search, category, status, difficulty, sort]);
+  }, [accessToken, isCreatorOrAdmin]);
+
+  // Dynamic unique subject list from all loaded quizzes (never shrinks while filtering)
+  const availableSubjects = Array.from(
+    new Set(quizzes.map(q => (q.category || '').trim()).filter(Boolean))
+  ).sort((a, b) => a.localeCompare(b));
+
+  // Instant client-side filtering & sorting
+  const filteredQuizzes = React.useMemo(() => {
+    const qLower = search.trim().toLowerCase();
+    const list = quizzes.filter((q) => {
+      if (category && (q.category || '').trim() !== category) return false;
+      if (status && q.status !== status) return false;
+      if (difficulty && q.difficulty !== difficulty) return false;
+      if (qLower) {
+        const hay = `${q.title || ''} ${q.description || ''} ${q.category || ''}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+    const sorted = [...list];
+    if (sort === 'title_asc') {
+      sorted.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+    } else if (sort === 'title_desc') {
+      sorted.sort((a, b) => (b.title || '').localeCompare(a.title || ''));
+    } else if (sort === 'created_desc') {
+      sorted.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    } else {
+      sorted.sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0));
+    }
+    return sorted;
+  }, [quizzes, search, category, status, difficulty, sort]);
+
+  // Quiz selector options & filtered results for "Assessment Results & Attempts"
+  const resultQuizOptions = React.useMemo(() => {
+    const map = new Map();
+    quizzes.forEach(q => {
+      if (q.id) map.set(q.id, { id: q.id, title: q.title, category: q.category || 'General' });
+    });
+    (allTestsData?.liveBattles || []).forEach(b => {
+      if (b.quiz_id && !map.has(b.quiz_id)) map.set(b.quiz_id, { id: b.quiz_id, title: b.quiz_title, category: b.quiz_category || 'General' });
+    });
+    (allTestsData?.selfPacedAttempts || []).forEach(a => {
+      if (a.quiz_id && !map.has(a.quiz_id)) map.set(a.quiz_id, { id: a.quiz_id, title: a.quiz_title, category: a.quiz_category || 'General' });
+    });
+    (allTestsData?.scheduledAssignments || []).forEach(a => {
+      if (a.quiz_id && !map.has(a.quiz_id)) map.set(a.quiz_id, { id: a.quiz_id, title: a.quiz_title, category: 'Assignment' });
+    });
+    return Array.from(map.values()).sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+  }, [quizzes, allTestsData]);
+
+  const filteredLiveBattles = selectedResultQuizId
+    ? (allTestsData?.liveBattles || []).filter(b => b.quiz_id === selectedResultQuizId)
+    : [];
+  const filteredSelfPacedAttempts = selectedResultQuizId
+    ? (allTestsData?.selfPacedAttempts || []).filter(a => a.quiz_id === selectedResultQuizId)
+    : [];
+  const filteredScheduledAssignments = selectedResultQuizId
+    ? (allTestsData?.scheduledAssignments || []).filter(a => a.quiz_id === selectedResultQuizId)
+    : [];
 
   // Phase P6: Open Scoped Assignment Modal
   const handleOpenAssignModal = async (quiz) => {
@@ -552,28 +607,9 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
     }
   };
 
-  // Create new quiz action
-  const handleCreateNewQuiz = async () => {
-    try {
-      const res = await fetch('/api/v1/quizzes', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${accessToken}`
-        },
-        body: JSON.stringify({
-          title: 'TQM Quiz',
-          category: 'TQM (Total Quality Management)',
-          difficulty: 'MEDIUM'
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        onOpenStudio(data.data.quiz.id);
-      }
-    } catch (err) {
-      alert('Failed to initialize new quiz');
-    }
+  // Create new quiz action — open Quiz Studio Launcher so teacher enters Title & Description first
+  const handleCreateNewQuiz = () => {
+    onOpenStudio(null);
   };
 
   // Duplicate quiz action
@@ -798,7 +834,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
               <span className="font-mono text-xs text-[#34D399]">{quizzes.filter(q => q.status === 'PUBLISHED').length} Published</span>
             </div>
             <div className="divide-y divide-[#1E304D]">
-              {quizzes.slice(0, 3).map((q) => (
+              {quizzes.slice(0, 5).map((q) => (
                 <div key={q.id} className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#F1F5F9] truncate">{q.title}</p>
@@ -863,7 +899,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
           }`}
         >
           <Award size={16} className="text-[#38BDF8]" />
-          All Tests &amp; Student Data ({ (allTestsData?.liveBattles?.length || 0) + (allTestsData?.selfPacedAttempts?.length || 0) + (allTestsData?.scheduledAssignments?.length || 0) })
+          Assessment Results &amp; Attempts ({ (allTestsData?.liveBattles?.length || 0) + (allTestsData?.selfPacedAttempts?.length || 0) + (allTestsData?.scheduledAssignments?.length || 0) })
         </button>
 
         <button
@@ -942,15 +978,12 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="input-field text-xs md:w-44"
+            className="input-field text-xs md:w-52"
           >
-            <option value="">All Subjects</option>
-            <option value="TQM (Total Quality Management)">TQM</option>
-            <option value="Computer Science">Computer Science</option>
-            <option value="Science">Science</option>
-            <option value="Mathematics">Mathematics</option>
-            <option value="Engineering & Tech">Engineering & Tech</option>
-            <option value="General Knowledge">General Knowledge</option>
+            <option value="">All Subjects ({availableSubjects.length})</option>
+            {availableSubjects.map((subj) => (
+              <option key={subj} value={subj}>{subj}</option>
+            ))}
           </select>
 
           {/* Status Filter */}
@@ -997,7 +1030,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
           <div className="inline-block w-4 h-4 border-2 border-[#10B981] border-t-transparent rounded-full animate-spin mb-2" />
           <p>Loading your quizzes...</p>
         </div>
-      ) : quizzes.length === 0 ? (
+      ) : filteredQuizzes.length === 0 ? (
         <div className="dashboard-card p-12 text-center space-y-4 border-dashed border-[#1F304E]">
           <div className="w-14 h-14 rounded-2xl bg-[#121D32] border border-[#1F304E] flex items-center justify-center text-[#64748B] mx-auto">
             <BookOpen size={26} />
@@ -1005,7 +1038,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
           <div>
             <h3 className="text-base font-bold text-white">No quizzes found</h3>
             <p className="text-xs text-[#94A3B8] mt-1 max-w-sm mx-auto">
-              {search || category || status ? 'No quizzes match your filter criteria.' : 'You have not created any quizzes yet. Click below to author your first assessment.'}
+              {search || category || status || difficulty ? 'No quizzes match your filter criteria.' : 'You have not created any quizzes yet. Click below to author your first assessment.'}
             </p>
           </div>
           <button
@@ -1018,7 +1051,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {quizzes.map((quiz) => (
+          {filteredQuizzes.map((quiz) => (
             <div
               key={quiz.id}
               className="dashboard-card p-6 space-y-5 flex flex-col justify-between hover:border-[#34D399] transition-all group shadow-sm hover:shadow-lg hover:shadow-[#10B981]/5"
@@ -1556,17 +1589,37 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                              New Correct Answer / Key (Optional):
+                              New Correct Answer / Resolution:
                             </label>
-                            <input
-                              type="text"
-                              placeholder={c.student_answer || 'Keep student answer or type new correct key...'}
-                              value={newCorrectAnswerMap[c.id] || ''}
-                              onChange={(e) =>
-                                setNewCorrectAnswerMap(prev => ({ ...prev, [c.id]: e.target.value }))
-                              }
-                              className="input-field text-xs font-mono"
-                            />
+                            {['MCQ_SINGLE', 'TRUE_FALSE'].includes((c.question_type || '').toUpperCase()) && Array.isArray(c.options) && c.options.length > 0 ? (
+                              <select
+                                value={newCorrectAnswerMap[c.id] || ''}
+                                onChange={(e) =>
+                                  setNewCorrectAnswerMap(prev => ({ ...prev, [c.id]: e.target.value }))
+                                }
+                                className="input-field text-xs"
+                              >
+                                <option value="">-- Select Option or Award Full Marks --</option>
+                                {c.options.map((opt) => (
+                                  <option key={opt.id || opt.option_key} value={opt.option_text}>
+                                    {opt.option_key ? `${opt.option_key}. ` : ''}{opt.option_text}{opt.is_correct ? ' (Current Key)' : ''}
+                                  </option>
+                                ))}
+                                <option value="__AWARD_ALL__">
+                                  Award full marks (+1) to all students (wrong/confusing options)
+                                </option>
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                placeholder={c.student_answer || 'Keep student answer or type new correct key...'}
+                                value={newCorrectAnswerMap[c.id] || ''}
+                                onChange={(e) =>
+                                  setNewCorrectAnswerMap(prev => ({ ...prev, [c.id]: e.target.value }))
+                                }
+                                className="input-field text-xs font-mono"
+                              />
+                            )}
                           </div>
 
                           <div>
@@ -1627,7 +1680,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
         </div>
       )}
 
-      {/* TAB 3: ALL TESTS & STUDENT DATA (LIVE, SELF-PACED, ASSIGNMENTS) */}
+      {/* TAB 3: ASSESSMENT RESULTS & ATTEMPTS (LIVE, SELF-PACED, ASSIGNMENTS) */}
       {dashboardTab === 'all-tests' && (
         <div className="space-y-6 animate-fadeIn">
           {/* Header */}
@@ -1636,51 +1689,76 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <Award size={20} className="text-[#38BDF8]" />
-                  Unified Assessment Analytics &amp; Student Data
+                  Assessment Results &amp; Attempts
                 </h3>
                 <p className="text-xs text-[#94A3B8]">
-                  Authoritative student scores, anti-cheat audit flags, and completion rates across all 3 assessment modes.
+                  Select an assessment first to inspect student scores, anti-cheat audit flags, and completion rates.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setTestsSubTab('live')}
-                  className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${
-                    testsSubTab === 'live' ? 'bg-[#10B981] text-black shadow-md shadow-[#10B981]/30' : 'bg-[#121D32] text-[#94A3B8] hover:text-white'
-                  }`}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={selectedResultQuizId}
+                  onChange={(e) => setSelectedResultQuizId(e.target.value)}
+                  className="input-field text-xs min-w-[240px]"
                 >
-                  Live Battles ({allTestsData?.liveBattles?.length || 0})
-                </button>
-                <button
-                  onClick={() => setTestsSubTab('self-paced')}
-                  className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${
-                    testsSubTab === 'self-paced' ? 'bg-[#38BDF8] text-black shadow-md shadow-[#38BDF8]/30' : 'bg-[#121D32] text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  Self-Paced ({allTestsData?.selfPacedAttempts?.length || 0})
-                </button>
-                <button
-                  onClick={() => setTestsSubTab('assignments')}
-                  className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${
-                    testsSubTab === 'assignments' ? 'bg-[#F59E0B] text-black shadow-md shadow-[#F59E0B]/30' : 'bg-[#121D32] text-[#94A3B8] hover:text-white'
-                  }`}
-                >
-                  Assignments ({allTestsData?.scheduledAssignments?.length || 0})
-                </button>
+                  <option value="">-- Select Assessment / Quiz --</option>
+                  {resultQuizOptions.map((q) => (
+                    <option key={q.id} value={q.id}>
+                      {q.title} ({q.category})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
+
+            {!selectedResultQuizId ? (
+              <div className="text-center py-14 space-y-2 border border-dashed border-[#1F304E] rounded-xl bg-[#0B1628]/60">
+                <Award size={28} className="mx-auto text-[#38BDF8]/70" />
+                <p className="text-sm font-bold text-white">Choose an assessment to view results</p>
+                <p className="text-xs text-[#94A3B8]">
+                  Use the dropdown above to select which quiz&apos;s live sessions, self-paced attempts, and cohort assignments to display.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    onClick={() => setTestsSubTab('live')}
+                    className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${
+                      testsSubTab === 'live' ? 'bg-[#10B981] text-black shadow-md shadow-[#10B981]/30' : 'bg-[#121D32] text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    Live Battles ({filteredLiveBattles.length})
+                  </button>
+                  <button
+                    onClick={() => setTestsSubTab('self-paced')}
+                    className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${
+                      testsSubTab === 'self-paced' ? 'bg-[#38BDF8] text-black shadow-md shadow-[#38BDF8]/30' : 'bg-[#121D32] text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    Self-Paced ({filteredSelfPacedAttempts.length})
+                  </button>
+                  <button
+                    onClick={() => setTestsSubTab('assignments')}
+                    className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${
+                      testsSubTab === 'assignments' ? 'bg-[#F59E0B] text-black shadow-md shadow-[#F59E0B]/30' : 'bg-[#121D32] text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    Assignments ({filteredScheduledAssignments.length})
+                  </button>
+                </div>
 
             {/* SUBTAB 1: LIVE BATTLES DATA */}
             {testsSubTab === 'live' && (
               <div className="space-y-4">
-                {(!allTestsData?.liveBattles || allTestsData.liveBattles.length === 0) ? (
+                {filteredLiveBattles.length === 0 ? (
                   <div className="text-center py-12 text-xs text-[#94A3B8]">
-                    No live quiz battles recorded yet.
+                    No live quiz battles recorded for this assessment yet.
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    {allTestsData.liveBattles.map(battle => (
+                    {filteredLiveBattles.map(battle => (
                       <div key={battle.id} className="p-4 rounded-xl bg-[#0E1626] border border-[#1B2A44] space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1B2A44]/60 pb-2">
                           <div className="flex items-center gap-2">
@@ -1742,9 +1820,9 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
             {/* SUBTAB 2: SELF-PACED ATTEMPTS DATA */}
             {testsSubTab === 'self-paced' && (
               <div>
-                {(!allTestsData?.selfPacedAttempts || allTestsData.selfPacedAttempts.length === 0) ? (
+                {filteredSelfPacedAttempts.length === 0 ? (
                   <div className="text-center py-12 text-xs text-[#94A3B8]">
-                    No self-paced student attempts recorded yet.
+                    No self-paced student attempts recorded for this assessment yet.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -1761,7 +1839,7 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#1F304E]">
-                        {allTestsData.selfPacedAttempts.map(att => (
+                        {filteredSelfPacedAttempts.map(att => (
                           <tr key={att.id} className="hover:bg-[#121D32]/50 transition-colors">
                             <td className="p-3">
                               <p className="font-bold text-white">{att.student_name}</p>
@@ -1819,13 +1897,13 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
             {/* SUBTAB 3: SCHEDULED ASSIGNMENTS DATA */}
             {testsSubTab === 'assignments' && (
               <div className="space-y-4">
-                {(!allTestsData?.scheduledAssignments || allTestsData.scheduledAssignments.length === 0) ? (
+                {filteredScheduledAssignments.length === 0 ? (
                   <div className="text-center py-12 text-xs text-[#94A3B8]">
-                    No scheduled assignments published yet. Click "Start Test" on any published quiz to create an assignment.
+                    No scheduled assignments published for this assessment yet. Click &quot;Start Test&quot; on the quiz to create an assignment.
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {allTestsData.scheduledAssignments.map(assign => (
+                    {filteredScheduledAssignments.map(assign => (
                       <div key={assign.id} className="p-4 rounded-xl bg-[#0E1626] border border-[#1B2A44] hover:border-[#F59E0B]/50 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div className="space-y-1.5 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -1866,6 +1944,8 @@ export default function CreatorDashboardView({ setActiveRoute, onOpenStudio, onO
                   </div>
                 )}
               </div>
+            )}
+              </>
             )}
 
           </div>

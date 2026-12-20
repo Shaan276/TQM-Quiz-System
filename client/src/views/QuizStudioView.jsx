@@ -135,12 +135,21 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
     fetchQuiz();
   }, [quizId, accessToken]);
 
-  // Debounced Autosave
+  // Debounced Autosave (skip saving if title, description, or questions are missing)
   const triggerAutosave = (updatedQuiz, updatedQuestions) => {
     setSaveStatus('DIRTY');
 
     if (autosaveTimerRef.current) {
       clearTimeout(autosaveTimerRef.current);
+    }
+
+    if (
+      !updatedQuiz?.title?.trim() ||
+      !updatedQuiz?.description?.trim() ||
+      !Array.isArray(updatedQuestions) ||
+      updatedQuestions.length === 0
+    ) {
+      return;
     }
 
     autosaveTimerRef.current = setTimeout(async () => {
@@ -173,6 +182,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
             showExplanations: updatedQuiz.show_explanations,
             maxAttempts: updatedQuiz.max_attempts,
             delivery_mode: updatedQuiz.delivery_mode || 'ASSESSMENT',
+            require_evaluator_review: Boolean(updatedQuiz.require_evaluator_review),
             autoSaveQuestionsToBank: autoSaveNewToBank,
             questions: (updatedQuestions || []).map(q => ({
               ...q,
@@ -597,6 +607,8 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
         if (freshData.success) {
           setQuestions(freshData.data.quiz.questions || []);
         }
+      } else {
+        alert(data.error?.message || 'Failed to import quiz');
       }
     } catch (err) {
       alert('Failed to import quiz');
@@ -632,6 +644,8 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
         if (freshData.success) {
           setQuestions(freshData.data.quiz.questions || []);
         }
+      } else {
+        alert(data.error?.message || 'Failed to import selected questions');
       }
     } catch (err) {
       alert('Failed to import selected questions');

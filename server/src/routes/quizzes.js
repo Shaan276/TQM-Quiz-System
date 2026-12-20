@@ -1386,15 +1386,16 @@ router.get('/:id/preview', authenticateToken, async (req, res, next) => {
  * POST /api/v1/quizzes/:id/import-from-quiz
  * Import whole quiz questions or selected questions into this quiz
  */
-router.post('/:id/import-from-quiz', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req, res, next) => {
+router.post('/:id/import-from-quiz', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const { id: targetQuizId } = req.params;
     const { sourceQuizId, questionIds } = req.body;
     const userId = req.user.id;
+    const role = (req.user.role || '').toUpperCase();
 
     // Validate target quiz ownership
     const target = await dbGet(`SELECT * FROM quizzes WHERE id = ?`, [targetQuizId]);
-    if (!target || (target.creator_id !== userId && req.user.role !== 'ADMIN')) {
+    if (!target || (target.creator_id !== userId && !['ADMIN', 'SUPER_ADMIN', 'ORG_ADMIN'].includes(role))) {
       return res.status(403).json({
         success: false,
         error: { code: 'ERR_FORBIDDEN', message: 'Target quiz not accessible.' }

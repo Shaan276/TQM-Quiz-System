@@ -572,10 +572,11 @@ router.post('/save-entire-quiz', authenticateToken, requireRole('CREATOR', 'ADMI
  * POST /api/v1/question-bank/bulk-import-to-quiz
  * Import multiple bank questions into a target quiz
  */
-router.post('/bulk-import-to-quiz', authenticateToken, requireRole('CREATOR', 'ADMIN'), async (req, res, next) => {
+router.post('/bulk-import-to-quiz', authenticateToken, requireRole('TEACHER', 'CREATOR', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'), async (req, res, next) => {
   try {
     const { targetQuizId, questionIds } = req.body;
     const userId = req.user.id;
+    const role = (req.user.role || '').toUpperCase();
 
     if (!targetQuizId || !Array.isArray(questionIds) || questionIds.length === 0) {
       return res.status(400).json({
@@ -586,7 +587,7 @@ router.post('/bulk-import-to-quiz', authenticateToken, requireRole('CREATOR', 'A
 
     // Verify quiz ownership
     const quiz = await dbGet(`SELECT * FROM quizzes WHERE id = ?`, [targetQuizId]);
-    if (!quiz || (quiz.creator_id !== userId && req.user.role !== 'ADMIN')) {
+    if (!quiz || (quiz.creator_id !== userId && !['ADMIN', 'SUPER_ADMIN', 'ORG_ADMIN'].includes(role))) {
       return res.status(403).json({
         success: false,
         error: { code: 'ERR_FORBIDDEN', message: 'Target quiz not accessible.' }
@@ -595,49 +596,82 @@ router.post('/bulk-import-to-quiz', authenticateToken, requireRole('CREATOR', 'A
 
     const sortRow = await dbGet(`SELECT COALESCE(MAX(sort_order), -1) as max_sort FROM questions WHERE quiz_id = ?`, [targetQuizId]);
     let nextSort = (sortRow?.max_sort || 0) + 1;
+    let importedCount = 0;
 
     for (const bId of questionIds) {
       const bankQ = await dbGet(`SELECT * FROM question_bank WHERE id = ? AND creator_id = ?`, [bId, userId]);
-      if (!bankQ) continue;
+      if (bankQ) {
+        const newQId = generateUUID();
+        const finalCode = bankQ.question_code || formatQuestionCode(quiz.category, bankQ.question_type, quiz.difficulty || 'MEDIUM', nextSort);
+        await dbRun(
+          `INSERT INTO questions (
+            id, quiz_id, question_text, question_type, marks,
+            time_limit_sec, explanation, sort_order, settings, question_code
+          ) VALUES (?, ?, ?, ?, ?, 30, ?, ?, ?, ?)`,
+          [newQId, targetQuizId, bankQ.question_text, bankQ.question_type, bankQ.marks, bankQ.explanation, nextSort++, bankQ.settings || '{}', finalCode]
+        );
 
+        let optionsData = [];
+        try { optionsData = JSON.parse(bankQ.options_data || '[]'); } catch (e) {}
+
+        if (['MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE'].includes(bankQ.question_type)) {
+          for (let i = 0; i < optionsData.length; i++) {
+            const opt = optionsData[i];
+            await dbRun(
+              `INSERT INTO question_options (
+                id, question_id, option_key, option_text, is_correct, sort_order
+              ) VALUES (?, ?, ?, ?, ?, ?)`,
+              [generateUUID(), newQId, opt.option_key || String.fromCharCode(65 + i), opt.option_text || '', opt.is_correct ? 1 : 0, i]
+            );
+          }
+        } else {
+          for (const ans of optionsData) {
+            await dbRun(
+              `INSERT INTO question_answers (
+                id, question_id, expected_answer, is_case_sensitive, numeric_tolerance
+              ) VALUES (?, ?, ?, ?, ?)`,
+              [generateUUID(), newQId, ans.expected_answer || '', ans.is_case_sensitive ? 1 : 0, parseFloat(ans.numeric_tolerance) || 0.0]
+            );
+          }
+        }
+        importedCount++;
+        continue;
+      }
+
+      // Fallback: copy question selected from an existing quiz (questions table)
+      const quizQ = await dbGet(`SELECT * FROM questions WHERE id = ?`, [bId]);
+      if (!quizQ) continue;
       const newQId = generateUUID();
-      const finalCode = bankQ.question_code || formatQuestionCode(quiz.category, bankQ.question_type, quiz.difficulty || 'MEDIUM', nextSort);
+      const finalCode = quizQ.question_code || formatQuestionCode(quiz.category, quizQ.question_type, quiz.difficulty || 'MEDIUM', nextSort);
       await dbRun(
         `INSERT INTO questions (
           id, quiz_id, question_text, question_type, marks,
           time_limit_sec, explanation, sort_order, settings, question_code
-        ) VALUES (?, ?, ?, ?, ?, 30, ?, ?, ?, ?)`,
-        [newQId, targetQuizId, bankQ.question_text, bankQ.question_type, bankQ.marks, bankQ.explanation, nextSort++, bankQ.settings || '{}', finalCode]
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [newQId, targetQuizId, quizQ.question_text, quizQ.question_type, quizQ.marks, quizQ.time_limit_sec || 30, quizQ.explanation, nextSort++, quizQ.settings || '{}', finalCode]
       );
-
-      let optionsData = [];
-      try { optionsData = JSON.parse(bankQ.options_data || '[]'); } catch (e) {}
-
-      if (['MCQ_SINGLE', 'MCQ_MULTI', 'TRUE_FALSE'].includes(bankQ.question_type)) {
-        for (let i = 0; i < optionsData.length; i++) {
-          const opt = optionsData[i];
-          await dbRun(
-            `INSERT INTO question_options (
-              id, question_id, option_key, option_text, is_correct, sort_order
-            ) VALUES (?, ?, ?, ?, ?, ?)`,
-            [generateUUID(), newQId, opt.option_key || String.fromCharCode(65 + i), opt.option_text || '', opt.is_correct ? 1 : 0, i]
-          );
-        }
-      } else {
-        for (const ans of optionsData) {
-          await dbRun(
-            `INSERT INTO question_answers (
-              id, question_id, expected_answer, is_case_sensitive, numeric_tolerance
-            ) VALUES (?, ?, ?, ?, ?)`,
-            [generateUUID(), newQId, ans.expected_answer || '', ans.is_case_sensitive ? 1 : 0, parseFloat(ans.numeric_tolerance) || 0.0]
-          );
-        }
+      const options = await dbAll(`SELECT * FROM question_options WHERE question_id = ?`, [quizQ.id]);
+      for (const opt of options) {
+        await dbRun(
+          `INSERT INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [generateUUID(), newQId, opt.option_key, opt.option_text, opt.is_correct, opt.sort_order]
+        );
       }
+      const answers = await dbAll(`SELECT * FROM question_answers WHERE question_id = ?`, [quizQ.id]);
+      for (const ans of answers) {
+        await dbRun(
+          `INSERT INTO question_answers (id, question_id, expected_answer, is_case_sensitive, numeric_tolerance)
+           VALUES (?, ?, ?, ?, ?)`,
+          [generateUUID(), newQId, ans.expected_answer, ans.is_case_sensitive, ans.numeric_tolerance]
+        );
+      }
+      importedCount++;
     }
 
     res.status(201).json({
       success: true,
-      data: { message: `Successfully imported ${questionIds.length} question(s) into quiz.` }
+      data: { message: `Successfully imported ${importedCount} question(s) into quiz.` }
     });
   } catch (err) {
     next(err);

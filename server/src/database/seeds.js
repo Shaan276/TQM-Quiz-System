@@ -1255,6 +1255,234 @@ async function seedDemoAccounts(customDb = null) {
     }
     console.log('[Seeds] Seeded 7 additional quizzes for Prof. Neha Bisht (1 Live, 1 Student-Paced, 5 Formal with past & pending due dates).');
   }
+
+  // 11. Ensure Prof. Neha Bisht is assigned B.Tech CSE Sec A with 10+ students,
+  //     a Short Answer & Mixed Assessment, self-paced attempts, and live-hosted history.
+  const nehaSecAMarker = await dbGet(`SELECT id FROM quiz_sessions WHERE id = 'sess-amru-neha-hist-1'`, [], db);
+  if (!nehaSecAMarker) {
+    const amruOrgId = 'org-amrapali-haldwani';
+    const amruTeacherId = 'usr-amrapali-teacher';
+    const amruSecId = 'sec-amrapali-a';
+    const extraAmruStudents = [
+      { id: 'usr-mass-amru-s7', email: 'rohit.bisht@amrapali.ac.in', name: 'Rohit Bisht', roll: 'AMRU-2026-107' },
+      { id: 'usr-mass-amru-s8', email: 'divya.pant@amrapali.ac.in', name: 'Divya Pant', roll: 'AMRU-2026-108' },
+      { id: 'usr-mass-amru-s9', email: 'manish.joshi@amrapali.ac.in', name: 'Manish Joshi', roll: 'AMRU-2026-109' },
+      { id: 'usr-mass-amru-s10', email: 'pooja.rawat@amrapali.ac.in', name: 'Pooja Rawat', roll: 'AMRU-2026-110' }
+    ];
+    for (const s of extraAmruStudents) {
+      await dbRun(
+        `INSERT OR IGNORE INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, organization_id, department_id, account_status)
+         VALUES (?, ?, ?, ?, 'STUDENT', 'INSTITUTIONAL', 1, 'APPROVED', ?, 'dept-amrapali-cs', 'ACTIVE')`,
+        [s.id, s.email, passwordHash, s.name, amruOrgId],
+        db
+      );
+      await dbRun(
+        `INSERT OR IGNORE INTO student_enrollments (id, user_id, organization_id, academic_year_id, department_id, class_id, section_id, roll_number, status, batch, admission_year)
+         VALUES (?, ?, ?, 'ay-amrapali-2627', 'dept-amrapali-cs', 'cls-amrapali-btech', ?, ?, 'ACTIVE', '2026-2030', 2026)`,
+        [`enr-${s.id}`, s.id, amruOrgId, amruSecId, s.roll],
+        db
+      );
+    }
+
+    const allAmruStudents = [
+      { id: 'usr-amrapali-student', name: 'Aarav Pant' },
+      { id: 'usr-mass-amru-s1', name: 'Kunal Bisht' },
+      { id: 'usr-mass-amru-s2', name: 'Ishita Pandey' },
+      { id: 'usr-mass-amru-s3', name: 'Yash Upadhyay' },
+      { id: 'usr-mass-amru-s4', name: 'Sakshi Negi' },
+      { id: 'usr-mass-amru-s5', name: 'Harsh Tiwari' },
+      { id: 'usr-mass-amru-s6', name: 'Tanvi Melkani' },
+      ...extraAmruStudents
+    ];
+
+    // Ensure subject & teacher allocation for Prof. Neha Bisht -> B.Tech CSE Sec A
+    await dbRun(
+      `INSERT OR IGNORE INTO subjects (id, organization_id, department_id, name, code, description, is_archived)
+       VALUES ('sub-amrapali-tqm', ?, 'dept-amrapali-cs', 'Total Quality Management', 'TQM-401', 'Total Quality Management & Software Quality', 0)`,
+      [amruOrgId],
+      db
+    );
+    await dbRun(
+      `INSERT OR IGNORE INTO teacher_assignments (id, teacher_id, organization_id, academic_year_id, department_id, subject_id, class_id, section_id, is_active)
+       VALUES ('ta-amru-neha-tqm-a', ?, ?, 'ay-amrapali-2627', 'dept-amrapali-cs', 'sub-amrapali-tqm', 'cls-amrapali-btech', ?, 1)`,
+      [amruTeacherId, amruOrgId, amruSecId],
+      db
+    );
+
+    // Seed Short Answer & Mixed Assessment Quiz for Prof. Neha Bisht
+    const saQuizId = 'quiz-mass-amru-sa';
+    await dbRun(
+      `INSERT OR IGNORE INTO quizzes (id, title, category, description, creator_id, organization_id, status, visibility, delivery_mode, time_limit_sec, passing_percentage, shuffle_questions, shuffle_options, version, published_version, require_evaluator_review)
+       VALUES (?, 'TQM & Software Quality — Short Answer Mixed Assessment', 'TQM (Total Quality Management)', 'Includes MCQ, True/False, and Short Answer (exact variants, keyword matching, and manual review) questions.', ?, ?, 'PUBLISHED', 'PUBLIC', 'ASSESSMENT', 1200, 50, 0, 0, 1, 1, 1)`,
+      [saQuizId, amruTeacherId, amruOrgId],
+      db
+    );
+
+    const saQuestions = [
+      {
+        id: `${saQuizId}-q-1`,
+        type: 'MCQ_SINGLE',
+        text: 'Which continuous improvement cycle stands for Plan-Do-Check-Act?',
+        marks: 1,
+        exp: 'The PDCA (Deming) cycle structures iterative quality improvement.',
+        settings: '{}',
+        opts: ['PDCA Cycle', 'SDLC Waterfall', 'Critical Path Method', 'PERT Chart'],
+        ans: 'PDCA Cycle',
+        expectedText: null
+      },
+      {
+        id: `${saQuizId}-q-2`,
+        type: 'TRUE_FALSE',
+        text: 'Statistical Process Control (SPC) helps differentiate common cause variation from special cause variation.',
+        marks: 1,
+        exp: 'Control charts separate inherent process noise from assignable causes.',
+        settings: '{}',
+        opts: ['True', 'False'],
+        ans: 'True',
+        expectedText: null
+      },
+      {
+        id: `${saQuizId}-q-3`,
+        type: 'SHORT_ANSWER',
+        text: 'Expand the acronym DMAIC used in Six Sigma quality improvement.',
+        marks: 2,
+        exp: 'DMAIC stands for Define, Measure, Analyze, Improve, and Control.',
+        settings: JSON.stringify({ evaluationMode: 'VARIANTS', acceptableVariants: ['Define Measure Analyze Improve Control', 'Define, Measure, Analyze, Improve, Control'] }),
+        opts: [],
+        ans: null,
+        expectedText: 'Define, Measure, Analyze, Improve, Control'
+      },
+      {
+        id: `${saQuizId}-q-4`,
+        type: 'SHORT_ANSWER',
+        text: 'Briefly define Total Quality Management (TQM) in one sentence.',
+        marks: 2,
+        exp: 'A good answer mentions organization-wide focus on quality, continuous improvement, and customer satisfaction.',
+        settings: JSON.stringify({ evaluationMode: 'KEYWORDS', keywords: ['quality', 'customer', 'continuous', 'improvement'], minKeywordMatches: 2 }),
+        opts: [],
+        ans: null,
+        expectedText: 'Organization-wide approach to continuous quality improvement focused on customer satisfaction.'
+      },
+      {
+        id: `${saQuizId}-q-5`,
+        type: 'SHORT_ANSWER',
+        text: 'Explain one real-world example of Kaizen in a software engineering team.',
+        marks: 4,
+        exp: 'Manual grading question: look for small incremental improvements such as sprint retrospectives, automated linting, or reducing PR review time.',
+        settings: JSON.stringify({ evaluationMode: 'MANUAL' }),
+        opts: [],
+        ans: null,
+        expectedText: 'Small continuous improvements like regular sprint retrospectives or incremental CI/CD refinements.'
+      }
+    ];
+
+    const saSnapshot = [];
+    for (let i = 0; i < saQuestions.length; i++) {
+      const qq = saQuestions[i];
+      await dbRun(
+        `INSERT OR IGNORE INTO questions (id, quiz_id, question_text, question_type, marks, time_limit_sec, explanation, sort_order, settings)
+         VALUES (?, ?, ?, ?, ?, 120, ?, ?, ?)`,
+        [qq.id, saQuizId, qq.text, qq.type, qq.marks, qq.exp, i, qq.settings],
+        db
+      );
+      const qOpts = [];
+      for (let j = 0; j < qq.opts.length; j++) {
+        const optId = `${qq.id}-opt-${j + 1}`;
+        const optKey = String.fromCharCode(65 + j);
+        const isCorrect = qq.opts[j] === qq.ans ? 1 : 0;
+        await dbRun(
+          `INSERT OR IGNORE INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [optId, qq.id, optKey, qq.opts[j], isCorrect, j],
+          db
+        );
+        qOpts.push({ id: optId, option_key: optKey, option_text: qq.opts[j], is_correct: isCorrect });
+      }
+      const qAns = [];
+      if (qq.expectedText) {
+        const ansId = `${qq.id}-ans-1`;
+        await dbRun(
+          `INSERT OR IGNORE INTO question_answers (id, question_id, expected_answer, is_case_sensitive, numeric_tolerance)
+           VALUES (?, ?, ?, 0, 0.0)`,
+          [ansId, qq.id, qq.expectedText],
+          db
+        );
+        qAns.push({ id: ansId, expected_answer: qq.expectedText, is_case_sensitive: 0, numeric_tolerance: 0.0 });
+      }
+      saSnapshot.push({
+        id: qq.id,
+        question_text: qq.text,
+        question_type: qq.type,
+        marks: qq.marks,
+        time_limit_sec: 120,
+        explanation: qq.exp,
+        sort_order: i,
+        settings: JSON.parse(qq.settings),
+        options: qOpts,
+        answers: qAns
+      });
+    }
+
+    await dbRun(
+      `INSERT OR IGNORE INTO quiz_versions (id, quiz_id, version, title, snapshot_data, published_by)
+       VALUES ('qv-quiz-mass-amru-sa', ?, 1, 'TQM & Software Quality — Short Answer Mixed Assessment', ?, ?)`,
+      [saQuizId, JSON.stringify({ quiz: { id: saQuizId, title: 'TQM & Software Quality — Short Answer Mixed Assessment' }, questions: saSnapshot }), amruTeacherId],
+      db
+    );
+
+    // Assign Short Answer Quiz to all 11 students in B.Tech CSE Sec A
+    await dbRun(
+      `INSERT OR IGNORE INTO assignments (id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions, scope_type, target_sections, target_students, due_date, time_limit_sec, max_attempts, status)
+       VALUES ('asgn-quiz-mass-amru-sa', ?, ?, 1, ?, 'TQM Short Answer Mixed Assessment (B.Tech CSE Sec A)', 'Complete all MCQ, True/False, and Short Answer questions. Short answers are reviewed by your teacher.', 'SECTION', ?, '[]', DATETIME('now', '+7 days'), 1200, 2, 'PUBLISHED')`,
+      [amruOrgId, saQuizId, amruTeacherId, JSON.stringify([amruSecId])],
+      db
+    );
+
+    for (let i = 0; i < allAmruStudents.length; i++) {
+      const stu = allAmruStudents[i];
+      await dbRun(
+        `INSERT OR IGNORE INTO assignment_recipients (id, assignment_id, student_id, section_id, source, status)
+         VALUES (?, 'asgn-quiz-mass-amru-sa', ?, ?, 'SECTION', 'ASSIGNED')`,
+        [`recip-amru-sa-${i + 1}`, stu.id, amruSecId],
+        db
+      );
+    }
+
+    // Seed completed self-paced attempts for B.Tech CSE Sec A students (so Assessment Results & Attempts has real data)
+    for (let i = 0; i < Math.min(allAmruStudents.length, 8); i++) {
+      const stu = allAmruStudents[i];
+      const attId = `att-amru-sp-${i + 1}`;
+      const score = 2 + (i % 2); // 2 or 3 out of 3
+      const pct = Math.round((score / 3) * 100);
+      await dbRun(
+        `INSERT OR IGNORE INTO quiz_attempts (id, quiz_id, quiz_version, user_id, status, score, max_score, score_percentage, is_passed, total_questions, correct_answers, incorrect_answers, unanswered_count, time_limit_sec, submitted_at, time_taken_sec, idempotency_key)
+         VALUES (?, 'quiz-mass-amru-7', 1, ?, 'COMPLETED', ?, 3, ?, ?, 3, ?, ?, 0, 900, DATETIME('now', '-1 days'), ?, ?)`,
+        [attId, stu.id, score, pct, pct >= 60 ? 1 : 0, score, 3 - score, 180 + i * 25, `idem-amru-sp-${i + 1}`],
+        db
+      );
+    }
+
+    // Seed a completed live-hosted session for Prof. Neha Bisht
+    const liveSessId = 'sess-amru-neha-hist-1';
+    await dbRun(
+      `INSERT OR IGNORE INTO quiz_sessions (id, quiz_id, quiz_version, host_id, join_code, status, current_question_index, total_questions, settings, ended_at)
+       VALUES (?, 'quiz-mass-amru-1', 1, ?, 'NEHA-01', 'COMPLETED', 3, 4, ?, DATETIME('now', '-2 days'))`,
+      [liveSessId, amruTeacherId, JSON.stringify({ deliveryMode: 'TIMED_TEACHER_PACED', shuffleQuestions: true, shuffleOptions: true, allowLateJoin: false })],
+      db
+    );
+    for (let i = 0; i < allAmruStudents.length; i++) {
+      const stu = allAmruStudents[i];
+      const correctCount = 2 + (i % 3); // 2..4
+      const pts = correctCount * 100 - i * 7;
+      await dbRun(
+        `INSERT OR IGNORE INTO session_participants (id, session_id, user_id, display_name, score, correct_count, rank, is_connected)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+        [`sp-amru-hist-${i + 1}`, liveSessId, stu.id, stu.name, pts, correctCount, i + 1],
+        db
+      );
+    }
+    console.log('[Seeds] Ensured Prof. Neha Bisht has B.Tech CSE Sec A (11 students), Short Answer quiz, self-paced attempts, and live-hosted history.');
+  }
 }
 
 module.exports = {
