@@ -1,10 +1,14 @@
-const { initSqlJsDatabase, initPostgresDatabase } = require('../server/src/database');
+const { initSqlJsDatabase, initPostgresDatabase, dbGet } = require('../server/src/database');
 const { createApp } = require('../server/src/server');
 const { runMigrations } = require('../server/src/database/migrations');
 const { seedDemoAccounts } = require('../server/src/database/seeds');
 
 let appInstance = null;
 let initPromise = null;
+
+// Bump whenever a new migration or mandatory seed block is added
+const EXPECTED_SCHEMA_VERSION = 27;
+const EXPECTED_SEED_SENTINEL_ID = 'att-amru-desc-eval-1';
 
 async function getInitializedApp() {
   if (appInstance) return appInstance;
@@ -16,8 +20,27 @@ async function getInitializedApp() {
         : await initSqlJsDatabase('/tmp/quiz_system.db');
       db.setPersistEnabled(false);
       const app = createApp(db);
-      await runMigrations(db);
-      await seedDemoAccounts(db);
+
+      // Fast path on already-migrated Postgres instances to eliminate ~8-10s cold starts
+      let needsMigrations = true;
+      let needsSeeds = true;
+      if (pgUrl) {
+        try {
+          const verRow = await dbGet(`SELECT MAX(version) AS max_ver FROM schema_migrations`, [], db);
+          if (Number(verRow?.max_ver || 0) >= EXPECTED_SCHEMA_VERSION) {
+            needsMigrations = false;
+            const seedRow = await dbGet(`SELECT id FROM quiz_attempts WHERE id = ?`, [EXPECTED_SEED_SENTINEL_ID], db);
+            if (seedRow?.id) needsSeeds = false;
+          }
+        } catch {
+          needsMigrations = true;
+          needsSeeds = true;
+        }
+      }
+
+      if (needsMigrations) await runMigrations(db);
+      if (needsSeeds) await seedDemoAccounts(db);
+
       db.setPersistEnabled(true);
       appInstance = app;
       return app;

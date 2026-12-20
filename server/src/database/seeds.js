@@ -1483,6 +1483,92 @@ async function seedDemoAccounts(customDb = null) {
     }
     console.log('[Seeds] Ensured Prof. Neha Bisht has B.Tech CSE Sec A (11 students), Short Answer quiz, self-paced attempts, and live-hosted history.');
   }
+
+  // 12. Seed Manual Descriptive Grading Quiz with submitted attempts awaiting teacher review
+  const descEvalMarker = await dbGet(`SELECT id FROM quiz_attempts WHERE id = 'att-amru-desc-eval-1'`, [], db);
+  if (!descEvalMarker) {
+    const descQuizId = 'quiz-mass-amru-desc-eval';
+    const amruOrgId = 'org-amrapali-haldwani';
+    const amruTeacherId = 'usr-amrapali-teacher';
+    const amruSecId = 'sec-amrapali-a';
+
+    await dbRun(
+      `INSERT OR IGNORE INTO quizzes (id, title, category, description, creator_id, organization_id, status, visibility, delivery_mode, time_limit_sec, passing_percentage, shuffle_questions, shuffle_options, version, published_version, require_evaluator_review)
+       VALUES (?, 'Software Quality — Manual Descriptive Grading Lab', 'Total Quality Management', 'Mixed objective (MCQ) + descriptive short-answer assessment with student submissions awaiting manual grading.', ?, ?, 'PUBLISHED', 'PUBLIC', 'ASSESSMENT', 600, 50, 0, 0, 1, 1, 1)`,
+      [descQuizId, amruTeacherId, amruOrgId],
+      db
+    );
+
+    const descQuestions = [
+      { id: `${descQuizId}-q1`, type: 'MCQ_SINGLE', text: 'Which quality principle emphasizes defect prevention over inspection?', marks: 100, opts: ['Total Quality Management', 'Post-release patching', 'Ad-hoc testing', 'Manual rework'], ans: 'Total Quality Management', settings: '{}' },
+      { id: `${descQuizId}-q2`, type: 'TRUE_FALSE', text: 'Continuous feedback loops reduce software defect leakage into production.', marks: 100, opts: ['True', 'False'], ans: 'True', settings: '{}' },
+      { id: `${descQuizId}-q3`, type: 'SHORT_ANSWER', text: 'Describe one practical way your team can reduce regression bugs before release.', marks: 100, opts: [], ans: null, settings: JSON.stringify({ short_answer_mode: 'MANUAL', evaluationMode: 'MANUAL' }) },
+      { id: `${descQuizId}-q4`, type: 'SHORT_ANSWER', text: 'Explain how a Pareto chart helps prioritize software quality improvements.', marks: 100, opts: [], ans: null, settings: JSON.stringify({ short_answer_mode: 'MANUAL', evaluationMode: 'MANUAL' }) }
+    ];
+
+    for (let i = 0; i < descQuestions.length; i++) {
+      const dq = descQuestions[i];
+      await dbRun(
+        `INSERT OR IGNORE INTO questions (id, quiz_id, question_text, question_type, marks, time_limit_sec, explanation, sort_order, settings)
+         VALUES (?, ?, ?, ?, ?, 150, 'Manual grading evaluation reference.', ?, ?)`,
+        [dq.id, descQuizId, dq.text, dq.type, dq.marks, i, dq.settings],
+        db
+      );
+      for (let j = 0; j < dq.opts.length; j++) {
+        await dbRun(
+          `INSERT OR IGNORE INTO question_options (id, question_id, option_key, option_text, is_correct, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [`${dq.id}-opt-${j + 1}`, dq.id, String.fromCharCode(65 + j), dq.opts[j], dq.opts[j] === dq.ans ? 1 : 0, j],
+          db
+        );
+      }
+    }
+
+    await dbRun(
+      `INSERT OR IGNORE INTO assignments (id, organization_id, quiz_id, quiz_version, teacher_id, title, instructions, scope_type, target_sections, target_students, due_date, time_limit_sec, max_attempts, status)
+       VALUES ('asgn-quiz-mass-amru-desc-eval', ?, ?, 1, ?, 'Manual Descriptive Grading Lab (B.Tech CSE Sec A)', 'MCQ items auto-grade immediately; descriptive items await teacher evaluation.', 'SECTION', ?, '[]', DATETIME('now', '+10 days'), 600, 2, 'PUBLISHED')`,
+      [amruOrgId, descQuizId, amruTeacherId, JSON.stringify([amruSecId])],
+      db
+    );
+
+    const submittedStudents = [
+      { id: 'usr-amrapali-student', a1: 'Total Quality Management', a2: 'True', a3: 'Run automated CI regression suites and enforce PR code reviews before every merge.', a4: 'A Pareto chart uses the 80/20 rule to highlight the few defect categories causing most failures.' },
+      { id: 'usr-mass-amru-s1', a1: 'Total Quality Management', a2: 'True', a3: 'Write unit and integration tests for critical paths and gate deployments with smoke tests.', a4: 'By sorting defect types by frequency, teams fix the highest-impact issues first.' },
+      { id: 'usr-mass-amru-s2', a1: 'Total Quality Management', a2: 'True', a3: 'Use staging environments mirroring production and track flaky tests closely.', a4: 'It visually ranks problems from largest to smallest so resources focus on the vital few.' }
+    ];
+
+    for (let s = 0; s < submittedStudents.length; s++) {
+      const stu = submittedStudents[s];
+      const attId = `att-amru-desc-eval-${s + 1}`;
+      await dbRun(
+        `INSERT OR IGNORE INTO quiz_attempts (id, quiz_id, quiz_version, user_id, status, score, max_score, score_percentage, is_passed, total_questions, correct_answers, incorrect_answers, unanswered_count, time_limit_sec, submitted_at, time_taken_sec, idempotency_key)
+         VALUES (?, ?, 1, ?, 'COMPLETED', 200, 200, 100, 1, 4, 2, 0, 0, 600, DATETIME('now', '-2 hours'), ?, ?)`,
+        [attId, descQuizId, stu.id, 310 + s * 40, `idem-desc-eval-${s + 1}`],
+        db
+      );
+      await dbRun(
+        `INSERT OR IGNORE INTO assignment_recipients (id, assignment_id, student_id, section_id, source, status, attempt_id, score, is_passed)
+         VALUES (?, 'asgn-quiz-mass-amru-desc-eval', ?, ?, 'SECTION', 'SUBMITTED', ?, 200, 1)`,
+        [`recip-desc-eval-${s + 1}`, stu.id, amruSecId, attId],
+        db
+      );
+      const ansRows = [
+        { q: descQuestions[0], val: stu.a1, ok: 1, pts: 100, evald: 1, st: 'AUTO_GRADED', note: 'Correct MCQ answer' },
+        { q: descQuestions[1], val: stu.a2, ok: 1, pts: 100, evald: 1, st: 'AUTO_GRADED', note: 'Correct True/False answer' },
+        { q: descQuestions[2], val: stu.a3, ok: 0, pts: 0, evald: 0, st: 'PENDING_REVIEW', note: 'Will be evaluated soon (pending manual review)' },
+        { q: descQuestions[3], val: stu.a4, ok: 0, pts: 0, evald: 0, st: 'PENDING_REVIEW', note: 'Will be evaluated soon (pending manual review)' }
+      ];
+      for (const r of ansRows) {
+        await dbRun(
+          `INSERT OR IGNORE INTO attempt_answers (id, attempt_id, question_id, question_type, user_answer, is_correct, earned_score, max_marks, is_evaluated, evaluation_status, evaluation_notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [`aa-${attId}-${r.q.id}`, attId, r.q.id, r.q.type, r.val, r.ok, r.pts, r.q.marks, r.evald, r.st, r.note],
+          db
+        );
+      }
+    }
+    console.log('[Seeds] Seeded Manual Descriptive Grading Lab with 3 submitted attempts awaiting teacher review.');
+  }
 }
 
 module.exports = {

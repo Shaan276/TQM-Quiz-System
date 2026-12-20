@@ -289,8 +289,9 @@ async function initPostgresDatabase(connectionString) {
     connectionString,
     ssl: /localhost|127\.0\.0\.1/.test(connectionString) ? false : { rejectUnauthorized: false },
     max: 10,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 10000
+    idleTimeoutMillis: 60000,
+    connectionTimeoutMillis: 15000,
+    keepAlive: true
   });
 
   // Verify connectivity immediately

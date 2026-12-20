@@ -1146,19 +1146,94 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
                 <Download className="h-3.5 w-3.5" /> Export CSV Report
               </button>
             </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-lg border border-[#1E304D] bg-[#101E34] p-3.5">
+                <span className="text-[#94A3B8] block">Departments</span>
+                <span className="text-xl font-black text-white font-mono mt-1 block">{(analyticsData.deptStats || []).length}</span>
+              </div>
+              <div className="rounded-lg border border-[#1E304D] bg-[#101E34] p-3.5">
+                <span className="text-[#94A3B8] block">Active Students</span>
+                <span className="text-xl font-black text-[#34D399] font-mono mt-1 block">
+                  {(analyticsData.deptStats || []).reduce((s, d) => s + Number(d.students || 0), 0)}
+                </span>
+              </div>
+              <div className="rounded-lg border border-[#1E304D] bg-[#101E34] p-3.5">
+                <span className="text-[#94A3B8] block">Total Quizzes</span>
+                <span className="text-xl font-black text-[#38BDF8] font-mono mt-1 block">
+                  {(analyticsData.subjectPerf || []).reduce((s, r) => s + Number(r.quiz_count || 0), 0)}
+                </span>
+              </div>
+              <div className="rounded-lg border border-[#1E304D] bg-[#101E34] p-3.5">
+                <span className="text-[#94A3B8] block">Completed Attempts</span>
+                <span className="text-xl font-black text-[#FBBF24] font-mono mt-1 block">
+                  {(analyticsData.subjectPerf || []).reduce((s, r) => s + Number(r.attempt_count || 0), 0)}
+                </span>
+              </div>
+            </div>
+
             <div className="grid gap-4 lg:grid-cols-2 text-xs">
-              <div className="rounded-lg bg-[#101E34] p-4 space-y-2">
+              <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D]">
                 <h3 className="font-bold text-white">Department Participation</h3>
-                {(analyticsData.deptStats || []).filter(d => analyticsDeptFilter === 'ALL' || d.name === analyticsDeptFilter).map(d => (
-                  <div key={d.id} className="flex justify-between"><span>{d.name}</span><span className="font-bold text-[#34D399]">{d.students} Students</span></div>
-                ))}
+                {(() => {
+                  const list = (analyticsData.deptStats || []).filter(d => analyticsDeptFilter === 'ALL' || d.name === analyticsDeptFilter);
+                  const maxVal = Math.max(1, ...list.map(x => Number(x.students || 0)));
+                  return list.length === 0 ? (
+                    <p className="text-[#64748B]">No department data recorded yet.</p>
+                  ) : list.map(d => (
+                    <div key={d.id} className="space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-[#E2E8F0]">{d.name}</span>
+                        <span className="font-bold text-[#34D399] font-mono">{d.students} Students</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#07101D] overflow-hidden">
+                        <div className="h-full rounded-full bg-[#34D399]" style={{ width: `${Math.round((Number(d.students || 0) / maxVal) * 100)}%` }} />
+                      </div>
+                    </div>
+                  ));
+                })()}
               </div>
-              <div className="rounded-lg bg-[#101E34] p-4 space-y-2">
-                <h3 className="font-bold text-white">Teacher Workload</h3>
-                {(analyticsData.teacherActivity || []).map(t => (
-                  <div key={t.id} className="flex justify-between"><span>{t.name}</span><span className="font-bold text-[#38BDF8]">{t.quizzes_created} Quizzes</span></div>
-                ))}
+              <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D]">
+                <h3 className="font-bold text-white">Teacher Workload (Quizzes Authored)</h3>
+                {(() => {
+                  const list = analyticsData.teacherActivity || [];
+                  const maxVal = Math.max(1, ...list.map(x => Number(x.quizzes_created || 0)));
+                  return list.length === 0 ? (
+                    <p className="text-[#64748B]">No teacher activity recorded yet.</p>
+                  ) : list.map(t => (
+                    <div key={t.id} className="space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-[#E2E8F0]">{t.name}</span>
+                        <span className="font-bold text-[#38BDF8] font-mono">{t.quizzes_created} Quizzes</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#07101D] overflow-hidden">
+                        <div className="h-full rounded-full bg-[#38BDF8]" style={{ width: `${Math.round((Number(t.quizzes_created || 0) / maxVal) * 100)}%` }} />
+                      </div>
+                    </div>
+                  ));
+                })()}
               </div>
+            </div>
+
+            <div className="rounded-lg bg-[#101E34] p-4 space-y-3 border border-[#1E304D] text-xs">
+              <h3 className="font-bold text-white">Subject Performance Breakdown</h3>
+              {(analyticsData.subjectPerf || []).length === 0 ? (
+                <p className="text-[#64748B]">No subject attempts recorded yet.</p>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {(analyticsData.subjectPerf || []).map((s, idx) => (
+                    <div key={s.subject || idx} className="rounded-lg bg-[#0B1628] border border-[#1E304D] p-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-white truncate">{s.subject || 'General'}</span>
+                        <span className="font-mono font-bold text-[#34D399]">{s.avg_pct != null ? `${s.avg_pct}%` : '—'}</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#07101D] overflow-hidden">
+                        <div className="h-full rounded-full bg-[#10B981]" style={{ width: `${Math.min(100, Number(s.avg_pct || 0))}%` }} />
+                      </div>
+                      <p className="text-[11px] text-[#94A3B8] font-mono">{s.quiz_count} quizzes · {s.attempt_count} attempts</p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1167,17 +1242,28 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
       {/* 8. ANNOUNCEMENTS */}
       {route === 'oa-announcements' && (
         <div className="space-y-5">
-          <SubTabs
-            tabs={[
-              { id: 'all', label: `All (${announcements.length})` },
-              { id: 'create', label: 'Create' },
-              { id: 'scheduled', label: 'Scheduled' },
-              { id: 'published', label: 'Published' },
-              { id: 'archived', label: 'Archived' }
-            ]}
-            active={subTab}
-            onChange={setSubTab}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SubTabs
+              tabs={[
+                { id: 'all', label: `All (${announcements.length})` },
+                { id: 'create', label: 'Create' },
+                { id: 'scheduled', label: 'Scheduled' },
+                { id: 'published', label: 'Published' },
+                { id: 'archived', label: 'Archived' }
+              ]}
+              active={subTab}
+              onChange={setSubTab}
+            />
+            {subTab !== 'create' && (
+              <button
+                type="button"
+                onClick={() => setSubTab('create')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#34D399] px-3.5 py-2 text-xs font-bold text-[#022C22] hover:bg-[#10B981]"
+              >
+                + New Announcement
+              </button>
+            )}
+          </div>
           {subTab === 'create' ? (
             <form onSubmit={handlePublishAnnouncement} className="rounded-xl border border-[#1E304D] bg-[#0B1628] p-5 space-y-3 max-w-2xl text-xs">
               <input placeholder="Title *" value={announceForm.title} onChange={e => setAnnounceForm({ ...announceForm, title: e.target.value })} className="w-full rounded-lg border border-[#1E304D] bg-[#07101D] px-3 py-2 text-white" required />

@@ -782,7 +782,7 @@ router.get('/analytics', requireOrgPerm('analytics:org_view'), async (req, res, 
       `, [req.orgId, req.orgId]),
       dbAll(`
         SELECT q.category as subject, COUNT(DISTINCT q.id) as quiz_count, COUNT(qa.id) as attempt_count,
-               ROUND(AVG(CASE WHEN qa.max_score > 0 THEN (qa.score * 100.0 / qa.max_score) ELSE NULL END), 1) as avg_pct
+               ROUND(CAST(AVG(CASE WHEN qa.max_score > 0 THEN (qa.score * 100.0 / qa.max_score) ELSE NULL END) AS numeric), 1) as avg_pct
         FROM quizzes q
         LEFT JOIN quiz_attempts qa ON qa.quiz_id = q.id AND qa.status = 'COMPLETED'
         WHERE q.organization_id = ?
@@ -983,7 +983,7 @@ router.get('/assessments/:id/detail', async (req, res, next) => {
     const [questions, assignments, submissionStats, audits] = await Promise.all([
       dbAll(`SELECT id, question_text, question_type, marks, sort_order FROM questions WHERE quiz_id = ? ORDER BY sort_order ASC`, [quiz.id]),
       dbAll(`SELECT id, title, scope_type, start_date, due_date, target_sections, target_students, target_filters FROM assignments WHERE quiz_id = ?`, [quiz.id]),
-      dbGet(`SELECT COUNT(*) as total_attempts, SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) as completed, ROUND(AVG(CASE WHEN max_score > 0 AND status = 'COMPLETED' THEN (score * 100.0 / max_score) ELSE NULL END), 1) as avg_pct FROM quiz_attempts WHERE quiz_id = ?`, [quiz.id]),
+      dbGet(`SELECT COUNT(*) as total_attempts, SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) as completed, ROUND(CAST(AVG(CASE WHEN max_score > 0 AND status = 'COMPLETED' THEN (score * 100.0 / max_score) ELSE NULL END) AS numeric), 1) as avg_pct FROM quiz_attempts WHERE quiz_id = ?`, [quiz.id]),
       dbAll(`SELECT a.*, u.name as actor_name FROM audit_logs a LEFT JOIN users u ON a.user_id = u.id WHERE a.organization_id = ? AND (a.target_id = ? OR a.details LIKE ?) ORDER BY a.created_at DESC LIMIT 25`, [req.orgId, quiz.id, `%${quiz.title}%`])
     ]);
     res.json({ success: true, data: { quiz, questions, assignments, submissionStats, audits } });

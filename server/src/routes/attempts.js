@@ -1325,6 +1325,8 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
 
     let totalEarnedScore = 0;
     let totalMaxScore = 0;
+    let autoGradedMaxScore = 0;
+    let pendingReviewCount = 0;
     let correctCount = 0;
     let incorrectCount = 0;
     let unansweredCount = 0;
@@ -1346,13 +1348,19 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
       try {
         qSettingsObj = typeof q.settings === 'string' ? JSON.parse(q.settings || '{}') : (q.settings || {});
       } catch {}
-      const saMode = (qSettingsObj.short_answer_mode || '').toUpperCase();
-      const isOpenDescriptive = q.question_type === 'SHORT_ANSWER' && (saMode === 'MANUAL' || !q.answers || q.answers.length === 0);
+      const saMode = (qSettingsObj.short_answer_mode || qSettingsObj.evaluationMode || '').toUpperCase();
+      const isOpenDescriptive = q.question_type === 'SHORT_ANSWER' && (saMode === 'MANUAL' || (!['VARIANTS', 'KEYWORDS', 'EXACT'].includes(saMode) && (!q.answers || q.answers.length === 0)));
       const isPendingReview = isOpenDescriptive && hasAnswer;
+
+      if (isPendingReview) {
+        pendingReviewCount++;
+      } else {
+        autoGradedMaxScore += qMarks;
+      }
 
       const isCorrect = isPendingReview ? 0 : evalResult.isCorrect;
       const earnedScore = isPendingReview ? 0 : evalResult.earnedScore;
-      const notes = isPendingReview ? 'Pending manual examiner evaluation' : evalResult.notes;
+      const notes = isPendingReview ? 'Will be evaluated soon (pending manual review)' : evalResult.notes;
       const evalStatus = isPendingReview ? 'PENDING_REVIEW' : 'AUTO_GRADED';
       const correctAnswerDisplay = evalResult.correctAnswerDisplay;
       const displayUserAnswer = evalResult.userAnswerDisplay;
@@ -1417,9 +1425,10 @@ router.post('/:id/submit', authenticateToken, async (req, res, next) => {
       });
     }
 
-    // Calculate percentage and pass status
-    const scorePercentage = totalMaxScore > 0
-      ? Math.round((totalEarnedScore / totalMaxScore) * 10000) / 100
+    // Calculate percentage and pass status (provisional denominator excludes pending manual short-answer items)
+    const effectiveMaxScore = pendingReviewCount > 0 ? autoGradedMaxScore : totalMaxScore;
+    const scorePercentage = effectiveMaxScore > 0
+      ? Math.round((totalEarnedScore / effectiveMaxScore) * 10000) / 100
       : 0;
     const passThreshold = quiz?.passing_percentage ?? quiz?.pass_percentage ?? 50;
     const isPassed = scorePercentage >= passThreshold ? 1 : 0;

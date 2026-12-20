@@ -50,7 +50,7 @@ router.get('/hod-overview', authenticateToken, requireRole(['HOD', 'ORG_ADMIN', 
          JOIN users u ON a.teacher_id = u.id
          LEFT JOIN assignment_recipients ar ON ar.assignment_id = a.id
          WHERE (? IS NULL OR a.organization_id = ?)
-         GROUP BY a.id
+         GROUP BY a.id, q.title, u.name
          ORDER BY a.created_at DESC
          LIMIT 25`,
         [orgId, orgId]
@@ -58,13 +58,13 @@ router.get('/hod-overview', authenticateToken, requireRole(['HOD', 'ORG_ADMIN', 
       dbAll(
         `SELECT s.name as section_name, c.name as class_name,
                 COUNT(qa.id) as attempts,
-                ROUND(AVG(qa.score_percentage), 1) as avg_percentage
+                ROUND(CAST(AVG(qa.score_percentage) AS numeric), 1) as avg_percentage
          FROM student_enrollments se
          JOIN sections s ON se.section_id = s.id
          JOIN classes c ON se.class_id = c.id
          LEFT JOIN quiz_attempts qa ON qa.user_id = se.user_id AND qa.status = 'COMPLETED' AND COALESCE(qa.workspace_scope, 'INSTITUTIONAL') = 'INSTITUTIONAL'
          WHERE (? IS NULL OR se.organization_id = ?) AND se.status = 'ACTIVE'
-         GROUP BY s.id`,
+         GROUP BY s.id, s.name, c.name`,
         [orgId, orgId]
       ),
       dbGet(

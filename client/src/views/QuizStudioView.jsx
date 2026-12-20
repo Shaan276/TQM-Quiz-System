@@ -82,10 +82,10 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
   // Autosave timer ref
   const autosaveTimerRef = useRef(null);
 
-  // Auto-calculated total quiz duration from all individual questions
+  // Auto-calculated total quiz duration from all individual questions (strictly sum of each question's timer)
   const totalCalculatedSeconds = questions.reduce((sum, q) => {
-    const qSec = parseInt(q.time_limit_sec, 10);
-    return sum + (isNaN(qSec) || qSec <= 0 ? (parseInt(defaultQuestionTimer, 10) || 60) : qSec);
+    const qSec = Number(q.time_limit_sec);
+    return sum + (Number.isFinite(qSec) && qSec > 0 ? Math.round(qSec) : 60);
   }, 0);
 
   // Load Quiz
@@ -267,7 +267,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
       question_code: qCode,
       question_text: '',
       question_type: type,
-      marks: 1.0,
+      marks: 100,
       time_limit_sec: defaultQuestionTimer || 60,
       explanation: '',
       options: initialOptions,
@@ -663,7 +663,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
     );
   }
 
-  const totalPoints = questions.reduce((acc, q) => acc + (parseFloat(q.marks) || 1), 0);
+  const totalPoints = questions.reduce((acc, q) => acc + (parseFloat(q.marks) || 100), 0);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-24">
@@ -676,8 +676,8 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
         </div>
       )}
 
-      {/* Top Floating Command Bar */}
-      <div className="dashboard-card p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 sticky top-4 z-30 shadow-xl bg-[#0B111D]">
+      {/* Clean Non-Overlapping Studio Header (Actions live exclusively in Right Floating Dock) */}
+      <div className="dashboard-card p-3 sm:p-4 flex items-center justify-between gap-3 bg-[#0B111D] border border-[#1E304D]">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => {
@@ -693,88 +693,39 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
           </button>
 
           <div className="min-w-0">
-            <h2 className="text-sm font-extrabold text-white truncate max-w-[220px] sm:max-w-xs">
+            <h2 className="text-sm font-extrabold text-white truncate max-w-[260px] sm:max-w-md">
               {quiz.title || 'Untitled Quiz'}
             </h2>
             <div className="flex items-center gap-2 text-[11px] text-[#64748B] whitespace-nowrap">
-              <span className="text-[#34D399] font-semibold truncate max-w-[140px]">
+              <span className="text-[#34D399] font-semibold truncate max-w-[180px]">
                 {quiz.category || 'General'}
               </span>
               <span>&bull;</span>
               <span className="shrink-0">{questions.length} Qs</span>
               <span>&bull;</span>
               <span className="shrink-0">{totalPoints} Pts</span>
+              <span>&bull;</span>
+              <span className="shrink-0 text-[#38BDF8] font-mono">{totalCalculatedSeconds}s</span>
             </div>
-          </div>
-
-          {/* Autosave Status Badge */}
-          <div className="ml-1 hidden sm:flex items-center shrink-0">
-            {saveStatus === 'SAVED' && (
-              <span className="h-7 px-2.5 rounded-lg bg-[#10B981]/15 text-[#34D399] text-[10px] font-semibold flex items-center gap-1 border border-[#10B981]/25 whitespace-nowrap">
-                <CheckCircle2 size={12} /> Saved
-              </span>
-            )}
-            {saveStatus === 'SAVING' && (
-              <span className="h-7 px-2.5 rounded-lg bg-[#06B6D4]/15 text-[#06B6D4] text-[10px] font-semibold flex items-center gap-1 animate-pulse border border-[#06B6D4]/25 whitespace-nowrap">
-                <span className="w-2 h-2 border-2 border-[#06B6D4] border-t-transparent rounded-full animate-spin" />
-                Saving...
-              </span>
-            )}
-            {saveStatus === 'DIRTY' && (
-              <span className="h-7 px-2.5 rounded-lg bg-[#F59E0B]/15 text-[#F59E0B] text-[10px] font-semibold flex items-center gap-1 border border-[#F59E0B]/25 whitespace-nowrap">
-                <Clock size={12} /> Unsaved
-              </span>
-            )}
           </div>
         </div>
 
-        {/* Action Buttons Group - Crisp single-row on desktop */}
-        <div className="flex items-center gap-2 flex-wrap xl:flex-nowrap shrink-0">
+        {/* Status Pill Only (Mobile Publish shortcut on small screens where dock is hidden) */}
+        <div className="flex items-center gap-2 shrink-0 lg:hidden">
           <button
+            type="button"
             onClick={() => handleAddQuestionBelow(questions.length - 1, 'MCQ_SINGLE')}
-            className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-bold bg-[#10B981] hover:bg-[#059669] text-white shadow-sm transition-all whitespace-nowrap shrink-0"
-            title="Add a new question (Google Forms style)"
+            className="h-8 px-2.5 rounded-lg bg-[#10B981] text-white text-xs font-bold"
           >
-            <Plus size={15} />
-            <span>Add Question</span>
+            + Add
           </button>
-
           <button
-            onClick={handleOpenBankModal}
-            className="h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold bg-[#132238] hover:bg-[#1E293B] text-[#38BDF8] border border-[#2D436B] transition-all whitespace-nowrap shrink-0"
-            title="Import whole quiz or questions from Bank"
-          >
-            <FolderInput size={14} />
-            <span>Import from Bank</span>
-          </button>
-
-          <button
-            onClick={() => onOpenPreview(quizId)}
-            className="h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs font-semibold bg-[#132238] hover:bg-[#1E293B] text-[#94A3B8] hover:text-white border border-[#1F304E] transition-all whitespace-nowrap shrink-0"
-            title="Preview as Student"
-          >
-            <Eye size={14} />
-            <span>Preview</span>
-          </button>
-
-          <button
-            onClick={() => setShowSettings(true)}
-            className="h-9 w-9 inline-flex items-center justify-center rounded-xl bg-[#132238] hover:bg-[#1E293B] text-[#94A3B8] hover:text-white border border-[#1F304E] transition-all shrink-0"
-            title="Quiz Settings"
-          >
-            <Settings size={15} />
-          </button>
-
-          <button
+            type="button"
             onClick={handleTogglePublish}
             disabled={saveStatus === 'SAVING'}
-            className={`h-9 px-3.5 inline-flex items-center justify-center rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0 disabled:opacity-60 disabled:cursor-wait ${
-              quiz.status === 'PUBLISHED'
-                ? 'bg-[#1F293D] text-[#F43F5E] hover:bg-[#F43F5E]/15 border border-[#F43F5E]/30'
-                : 'bg-[#047857] hover:bg-[#065F46] text-white border border-[#10B981]/40 shadow-sm'
-            }`}
+            className="h-8 px-2.5 rounded-lg bg-[#047857] text-white text-xs font-bold"
           >
-            {saveStatus === 'SAVING' ? 'Saving...' : quiz.status === 'PUBLISHED' ? 'Unpublish' : 'Publish Quiz'}
+            {quiz.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
           </button>
         </div>
       </div>
@@ -1464,15 +1415,28 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
       </div>
       )}
 
-      {/* GOOGLE FORMS FLOATING TOOL PALETTE */}
-      <div className="fixed right-6 top-1/2 -translate-y-1/2 z-40 hidden lg:flex flex-col items-center gap-2.5 bg-[#0D1526]/90 backdrop-blur-md p-2 rounded-2xl border border-[#1F304E] shadow-2xl shadow-black/80">
+      {/* SINGLE RIGHT FLOATING TOOL PALETTE (Add, Import, Settings, Preview, Autosave, Publish) */}
+      <div className="fixed right-5 top-1/2 -translate-y-1/2 z-40 hidden lg:flex flex-col items-center gap-2 bg-[#0D1526]/95 backdrop-blur-md p-2 rounded-2xl border border-[#1F304E] shadow-2xl shadow-black/80 w-[62px]">
+        {/* Autosave Status */}
+        <div
+          className="w-full py-1 px-1 rounded-lg text-[9px] font-bold text-center border"
+          title={saveStatus === 'SAVED' ? 'All changes saved' : saveStatus === 'SAVING' ? 'Saving changes...' : 'Unsaved changes'}
+          style={{
+            backgroundColor: saveStatus === 'SAVED' ? 'rgba(16,185,129,0.12)' : saveStatus === 'SAVING' ? 'rgba(56,189,248,0.12)' : 'rgba(245,158,11,0.12)',
+            borderColor: saveStatus === 'SAVED' ? 'rgba(16,185,129,0.35)' : saveStatus === 'SAVING' ? 'rgba(56,189,248,0.35)' : 'rgba(245,158,11,0.35)',
+            color: saveStatus === 'SAVED' ? '#34D399' : saveStatus === 'SAVING' ? '#38BDF8' : '#FBBF24'
+          }}
+        >
+          {saveStatus === 'SAVED' ? 'Saved' : saveStatus === 'SAVING' ? 'Saving' : 'Dirty'}
+        </div>
+
         <button
           type="button"
           onClick={() => handleAddQuestionBelow(questions.length - 1, 'MCQ_SINGLE')}
-          className="w-11 h-11 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white flex items-center justify-center shadow-lg shadow-[#10B981]/30 transition-all hover:scale-110 active:scale-95 group relative"
+          className="w-11 h-11 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white flex items-center justify-center shadow-lg shadow-[#10B981]/30 transition-all hover:scale-105 group relative"
           title="Add Question"
         >
-          <Plus size={22} />
+          <Plus size={20} />
           <span className="absolute right-14 bg-[#0F172A] border border-[#334155] text-white text-xs font-semibold px-2.5 py-1 rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg">
             Add Question
           </span>
@@ -1482,7 +1446,7 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
           type="button"
           onClick={handleOpenBankModal}
           className="w-10 h-10 rounded-xl bg-[#132238] hover:bg-[#1E293B] text-[#38BDF8] border border-[#2D436B] flex items-center justify-center transition-all hover:scale-105 group relative"
-          title="Import Questions"
+          title="Import from Bank"
         >
           <Database size={17} />
           <span className="absolute right-14 bg-[#0F172A] border border-[#334155] text-white text-xs font-semibold px-2.5 py-1 rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg">
@@ -1512,6 +1476,22 @@ export default function QuizStudioView({ quizId, onBack, onOpenPreview }) {
           <span className="absolute right-14 bg-[#0F172A] border border-[#334155] text-white text-xs font-semibold px-2.5 py-1 rounded-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none shadow-lg">
             Preview
           </span>
+        </button>
+
+        <div className="w-full h-px bg-[#1F304E] my-0.5" />
+
+        <button
+          type="button"
+          onClick={handleTogglePublish}
+          disabled={saveStatus === 'SAVING'}
+          className={`w-full py-2 px-1 rounded-xl text-[10px] font-extrabold transition-all border disabled:opacity-50 ${
+            quiz.status === 'PUBLISHED'
+              ? 'bg-[#7F1D1D]/40 text-[#FDA4AF] border-[#F43F5E]/40 hover:bg-[#7F1D1D]/70'
+              : 'bg-[#047857] text-white border-[#10B981]/50 hover:bg-[#059669]'
+          }`}
+          title={quiz.status === 'PUBLISHED' ? 'Unpublish Quiz' : 'Publish Quiz'}
+        >
+          {saveStatus === 'SAVING' ? '...' : quiz.status === 'PUBLISHED' ? 'Live' : 'Publish'}
         </button>
       </div>
 

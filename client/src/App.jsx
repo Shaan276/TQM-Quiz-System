@@ -307,9 +307,20 @@ export default function App() {
 
   const handleOpenStudio = (quizId) => {
     setActiveStudioQuizId(quizId);
-    sessionStorage.setItem('quiz_active_studio_id', quizId);
+    try {
+      if (quizId) sessionStorage.setItem('quiz_active_studio_id', quizId);
+      else sessionStorage.removeItem('quiz_active_studio_id');
+    } catch {}
     setActiveRoute('quiz-studio');
   };
+
+  // Clear previously edited quiz whenever user navigates away from Quiz Studio
+  useEffect(() => {
+    if (activeRoute !== 'quiz-studio' && activeStudioQuizId) {
+      setActiveStudioQuizId(null);
+      try { sessionStorage.removeItem('quiz_active_studio_id'); } catch {}
+    }
+  }, [activeRoute, activeStudioQuizId]);
 
   const handleOpenPreview = (quizId) => {
     setPreviewQuizId(quizId);

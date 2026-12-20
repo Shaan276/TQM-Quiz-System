@@ -5,6 +5,7 @@ import { PlusCircle, FolderKanban, ArrowRight, Clock, Layers } from 'lucide-reac
 export default function QuizStudioLauncherView({ onOpenStudio, onBack }) {
   const { accessToken } = useAuth();
   const [quizzes, setQuizzes] = useState([]);
+  const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -21,6 +22,17 @@ export default function QuizStudioLauncherView({ onOpenStudio, onBack }) {
   useEffect(() => {
     if (!accessToken) return;
     setLoading(true);
+    fetch('/api/v1/quizzes/subjects', {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    })
+      .then(r => r.json())
+      .then(d => {
+        if (d.success && Array.isArray(d.data?.subjects)) {
+          setSubjects(d.data.subjects);
+        }
+      })
+      .catch(() => {});
+
     fetch('/api/v1/quizzes?limit=20', {
       headers: { Authorization: `Bearer ${accessToken}` }
     })
@@ -137,12 +149,30 @@ export default function QuizStudioLauncherView({ onOpenStudio, onBack }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#94A3B8] mb-1">Subject / Category</label>
-              <input
-                type="text"
+              <select
                 value={form.category}
                 onChange={(e) => setForm(p => ({ ...p, category: e.target.value }))}
                 className="input-field text-xs w-full py-2"
-              />
+                required
+              >
+                {Array.from(new Set([
+                  'TQM (Total Quality Management)',
+                  'Computer Science',
+                  'Database Management Systems',
+                  'Data Structures & Algorithms',
+                  'Operating Systems & Networks',
+                  'Software Engineering',
+                  'Web Technologies & React',
+                  'Artificial Intelligence & ML',
+                  'Cloud Computing & DevOps',
+                  'Cyber Security',
+                  'Discrete Mathematics',
+                  'General Knowledge',
+                  ...subjects
+                ])).sort((a, b) => a.localeCompare(b)).map((subj) => (
+                  <option key={subj} value={subj}>{subj}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#94A3B8] mb-1">Difficulty</label>

@@ -715,12 +715,21 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
               ) : (
                 <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
                   {overviewData.studentsNeedingPractice.map((st) => (
-                    <div
+                    <button
+                      type="button"
                       key={st.studentId}
-                      className="p-3 rounded-xl bg-[#121D32] border border-[#1F304E] flex items-center justify-between gap-3"
+                      onClick={() => {
+                        setActiveTab('students');
+                        if (typeof handleSelectStudent === 'function') {
+                          handleSelectStudent(st.studentId);
+                        } else if (typeof fetchStudentDetail === 'function') {
+                          fetchStudentDetail(st.studentId);
+                        }
+                      }}
+                      className="w-full text-left p-3 rounded-xl bg-[#121D32] border border-[#1F304E] hover:border-[#34D399]/60 hover:bg-[#16233B] transition-colors flex items-center justify-between gap-3 cursor-pointer"
                     >
                       <div>
-                        <p className="text-xs font-bold text-white">{st.name}</p>
+                        <p className="text-xs font-bold text-white hover:text-[#34D399]">{st.name} →</p>
                         <p className="text-[10px] text-[#64748B]">{st.email}</p>
                       </div>
 
@@ -732,7 +741,7 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
                           {st.attempts} attempt(s) &bull; {st.passRate}% pass
                         </p>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -1407,6 +1416,13 @@ export default function TeacherInsightsView({ onNavigateToQuizStudio }) {
             <p className="text-xs text-[#64748B]">No completed attempts found for this quiz.</p>
           ) : (
             <div className="overflow-x-auto">
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#94A3B8] mb-3 pb-2 border-b border-[#1B2A44]">
+                <span className="text-[#34D399] font-semibold">✓ Correct</span>
+                <span className="text-[#FB7185] font-semibold">✗ Incorrect</span>
+                <span className="text-[#FBBF24] font-semibold">… Pending Manual Grading</span>
+                <span className="text-[#64748B]">• Summary score only (no per-question log saved)</span>
+                <span className="text-[#64748B]">— Skipped</span>
+              </div>
               <table className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b border-[#1B2A44] text-[#94A3B8]">

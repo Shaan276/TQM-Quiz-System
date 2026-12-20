@@ -6,11 +6,27 @@ export default function SupportDashboardView() {
   const { accessToken, user } = useAuth();
   const [tickets, setTickets] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
-  const [tab, setTab] = useState('inbox'); // 'inbox' | 'mine' | 'escalations' | 'lookup' | 'kb'
+  const [tab, setTab] = useState('inbox'); // 'inbox' | 'mine' | 'escalations' | 'analytics' | 'lookup' | 'kb'
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupUsers, setLookupUsers] = useState([]);
   const [colleges, setColleges] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [kbQuery, setKbQuery] = useState('');
+  const [copiedTplId, setCopiedTplId] = useState(null);
+
+  const KB_ARTICLES = [
+    { id: 'kb-1', category: 'Authentication', title: 'Password Reset & Verification Emails', body: 'Direct users to Forgot Password on the login screen. Verify their account status in Users & Organizations lookup.' },
+    { id: 'kb-2', category: 'Live Sessions', title: 'Student Cannot Join Live PIN Room', body: 'Confirm the teacher has not closed the lobby or disallowed late join. Verify PIN is uppercase alphanumeric.' },
+    { id: 'kb-3', category: 'Fullscreen / Anti-Cheat', title: 'Accidental Fullscreen Exit Warnings', body: 'Exiting fullscreen 3 times auto-submits the attempt. Escalate to the instructor — Support cannot alter marks.' },
+    { id: 'kb-4', category: 'Enrollment', title: 'Pending Institutional Enrollment', body: 'Students appear under Teacher Approvals or Org Admin Users until approved. Confirm section ID and roll number.' }
+  ];
+
+  const QUICK_TEMPLATES = [
+    { id: 'tpl-1', label: 'Acknowledge & Investigating', text: 'Thank you for contacting QUBEIX Support. We have received your ticket and are actively investigating your issue.' },
+    { id: 'tpl-2', label: 'Redirect Academic/Marks Query', text: 'Per platform policy, Support cannot modify marks or exam submissions. Please submit a Request to your course teacher under Questions & Requests.' },
+    { id: 'tpl-3', label: 'Request Screenshot / PIN', text: 'Could you please share the Session PIN or a screenshot of the error message so we can reproduce this quickly?' },
+    { id: 'tpl-4', label: 'Resolved Confirmation', text: 'We have resolved the issue on our end. Please refresh and try again — feel free to reopen this ticket if you still need help.' }
+  ];
 
   const fetchTickets = async () => {
     setLoading(true);
@@ -89,6 +105,7 @@ export default function SupportDashboardView() {
             { id: 'inbox', label: 'Ticket Inbox' },
             { id: 'mine', label: 'My Assigned Tickets' },
             { id: 'escalations', label: 'Escalations' },
+            { id: 'analytics', label: 'Support Analytics' },
             { id: 'lookup', label: 'Users & Organizations' },
             { id: 'kb', label: 'Knowledge Base' }
           ].map(t => (
@@ -196,6 +213,63 @@ export default function SupportDashboardView() {
         </div>
       )}
 
+      {tab === 'analytics' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {(() => {
+              const total = tickets.length || 1;
+              const open = tickets.filter(t => t.status === 'OPEN').length;
+              const resolved = tickets.filter(t => t.status === 'RESOLVED').length;
+              const escalated = tickets.filter(t => t.status === 'ESCALATED').length;
+              const resolutionRate = tickets.length ? Math.round((resolved / total) * 100) : 0;
+              return (
+                <>
+                  <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+                    <p className="text-xs text-[#94A3B8] font-bold">Total Volume</p>
+                    <p className="text-2xl font-black text-white font-mono mt-1">{tickets.length}</p>
+                    <p className="text-[11px] text-[#64748B] mt-1">{open} open in queue</p>
+                  </div>
+                  <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+                    <p className="text-xs text-[#94A3B8] font-bold">Resolution Rate</p>
+                    <p className="text-2xl font-black text-[#34D399] font-mono mt-1">{resolutionRate}%</p>
+                    <p className="text-[11px] text-[#64748B] mt-1">{resolved} resolved</p>
+                  </div>
+                  <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+                    <p className="text-xs text-[#94A3B8] font-bold">Escalation Rate</p>
+                    <p className="text-2xl font-black text-[#F87171] font-mono mt-1">{tickets.length ? Math.round((escalated / total) * 100) : 0}%</p>
+                    <p className="text-[11px] text-[#64748B] mt-1">{escalated} escalated / SLA alert</p>
+                  </div>
+                  <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-4">
+                    <p className="text-xs text-[#94A3B8] font-bold">SLA Target</p>
+                    <p className="text-2xl font-black text-[#38BDF8] font-mono mt-1">4h / 24h</p>
+                    <p className="text-[11px] text-[#64748B] mt-1">First reply / Resolution</p>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+          <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-5 space-y-3 text-xs">
+            <h3 className="font-bold text-white">Ticket Status Distribution</h3>
+            {['OPEN', 'IN_PROGRESS', 'ESCALATED', 'RESOLVED'].map((st) => {
+              const count = tickets.filter(t => t.status === st).length;
+              const pct = tickets.length ? Math.round((count / tickets.length) * 100) : 0;
+              const barColor = st === 'RESOLVED' ? '#34D399' : st === 'ESCALATED' ? '#F87171' : st === 'IN_PROGRESS' ? '#38BDF8' : '#FBBF24';
+              return (
+                <div key={st} className="space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-[#CBD5E1] font-semibold">{st}</span>
+                    <span className="font-mono font-bold text-white">{count} ({pct}%)</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#07101D] overflow-hidden">
+                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: barColor }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {tab === 'lookup' && (
         <div className="space-y-4">
           <form onSubmit={handleLookup} className="flex gap-2 max-w-lg">
@@ -242,12 +316,56 @@ export default function SupportDashboardView() {
       )}
 
       {tab === 'kb' && (
-        <div className="dashboard-card p-6 space-y-3 text-xs text-[#CBD5E1]">
-          <h3 className="text-sm font-bold text-white flex items-center gap-2"><CheckCircle2 size={16} className="text-[#2DD4BF]" /> QUBEIX Support Runbook</h3>
-          <p><strong>1. Individual vs Institutional Login:</strong> Users with both accounts must select the matching tab on /login or use the Workspace Switcher in the top-right profile menu.</p>
-          <p><strong>2. Pending Institutional Approval:</strong> New institutional accounts require approval from their Organization Admin or Instructor before login succeeds.</p>
-          <p><strong>3. PIN Joining Issues:</strong> Verify the student is logged into the Institutional account belonging to the same college as the live session.</p>
-          <p><strong>4. Mark / Answer Key Policy:</strong> Support agents never alter grades or view quiz answer keys; escalate grading disputes to the course Instructor or HOD.</p>
+        <div className="space-y-5">
+          <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-white">Searchable Troubleshooting Knowledge Base</h2>
+                <p className="text-xs text-[#94A3B8]">Verified internal guides and quick-response templates for support agents.</p>
+              </div>
+              <input
+                type="text"
+                value={kbQuery}
+                onChange={(e) => setKbQuery(e.target.value)}
+                placeholder="Search KB articles..."
+                className="input-field text-xs sm:w-64 py-2"
+              />
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {KB_ARTICLES.filter(a => !kbQuery.trim() || `${a.category} ${a.title} ${a.body}`.toLowerCase().includes(kbQuery.toLowerCase())).map(a => (
+                <div key={a.id} className="p-4 rounded-lg bg-[#101E34] border border-[#1E304D] space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase text-[#34D399]">{a.category}</span>
+                  <h3 className="text-xs font-bold text-white">{a.title}</h3>
+                  <p className="text-xs text-[#CBD5E1] leading-relaxed">{a.body}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#0B1628] border border-[#1E304D] rounded-md p-5 space-y-3">
+            <h3 className="text-sm font-bold text-white">Quick-Response Templates</h3>
+            <div className="grid gap-3 md:grid-cols-2">
+              {QUICK_TEMPLATES.map(tpl => (
+                <div key={tpl.id} className="p-3.5 rounded-lg bg-[#101E34] border border-[#1E304D] flex flex-col justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#38BDF8]">{tpl.label}</p>
+                    <p className="text-xs text-[#CBD5E1] mt-1">{tpl.text}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.clipboard) navigator.clipboard.writeText(tpl.text);
+                      setCopiedTplId(tpl.id);
+                      setTimeout(() => setCopiedTplId(null), 1800);
+                    }}
+                    className="self-end px-3 py-1 rounded bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30 text-[11px] font-bold hover:bg-[#34D399]/25"
+                  >
+                    {copiedTplId === tpl.id ? 'Copied ✓' : 'Copy Template'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 

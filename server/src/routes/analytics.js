@@ -834,7 +834,7 @@ router.get('/teacher/insights/questions', authenticateToken, requireRole('TEACHE
       try {
         liveSessionAnswers = await dbAll(`
           SELECT sa.user_answer, sa.is_correct, sa.earned_score,
-                 ROUND(sa.time_taken_ms / 1000.0) as time_spent_sec,
+                 ROUND(CAST(sa.time_taken_ms / 1000.0 AS numeric), 0) as time_spent_sec,
                  CASE WHEN qs.total_questions > 0 THEN (sp.correct_count * 100.0 / qs.total_questions) ELSE 0 END as score_percentage,
                  sp.user_id as student_id, sp.display_name as student_name
           FROM session_answers sa
