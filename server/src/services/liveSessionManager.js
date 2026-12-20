@@ -6,6 +6,12 @@ function generateUUID() {
   return crypto.randomUUID();
 }
 
+function createLiveError(message, status = 400) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
 function seededShuffle(items, seedStr) {
   const arr = [...items];
   let h = 2166136261;
@@ -920,18 +926,18 @@ class LiveSessionManager {
    */
   async submitAnswer(sessionId, userId, questionId, rawAnswer, clientTimestamp) {
     const session = activeSessions.get(sessionId);
-    if (!session) throw new Error('Live session not found');
+    if (!session) throw createLiveError('Live session not found', 404);
 
     if (session.status === 'PAUSED') {
-      throw new Error('Examination is currently paused by your teacher');
+      throw createLiveError('Examination is currently paused by your teacher', 400);
     }
     if (session.status !== 'QUESTION_ACTIVE') {
-      throw new Error('Answers are not currently accepted for this question');
+      throw createLiveError('Answers are not currently accepted for this question', 400);
     }
 
     const submittedList = Array.isArray(session.settings?.submittedUsers) ? session.settings.submittedUsers : [];
     if (submittedList.includes(userId)) {
-      throw new Error('Your attempt has already been submitted');
+      throw createLiveError('Your attempt has already been submitted', 409);
     }
 
     const isSelfPaced = Boolean(session.settings?.selfPaced);
@@ -939,26 +945,39 @@ class LiveSessionManager {
       ? (session.questions.find(q => q.id === questionId) || session.questions[session.currentQuestionIndex])
       : session.questions[session.currentQuestionIndex];
     if (!currentQ) {
-      throw new Error('No active question in this session');
+      throw createLiveError('No active question in this session', 400);
     }
     const targetQuestionIndex = Math.max(0, session.questions.findIndex(q => q.id === currentQ.id));
     if (!isSelfPaced && questionId && questionId !== 'placeholder' && currentQ.id !== questionId) {
-      throw new Error('Mismatched active question');
+      throw createLiveError('Mismatched active question', 400);
     }
 
     // Authoritative Server Deadline Check (+ 1500ms network latency buffer)
     const now = Date.now();
     const GRACE_BUFFER_MS = 1500;
     if (session.serverEndTime && now > (session.serverEndTime + GRACE_BUFFER_MS)) {
-      throw new Error('Question time limit has expired');
+      throw createLiveError('Question time limit has expired', 400);
     }
 
     const participant = session.participants.get(userId);
     if (!participant) {
-      throw new Error('Participant not registered in this session');
+      throw createLiveError('Participant not registered in this session', 404);
     }
     if (!participant.id) {
-      participant.id = `sp-${sessionId}-${userId}`;
+      const dbPart = await dbGet(
+        `SELECT id FROM session_participants WHERE session_id = ? AND user_id = ?`,
+        [sessionId, userId]
+      );
+      if (dbPart?.id) {
+        participant.id = dbPart.id;
+      } else {
+        participant.id = generateUUID();
+        await dbRun(
+          `INSERT INTO session_participants (id, session_id, user_id, display_name, is_guest, score, correct_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [participant.id, sessionId, userId, participant.displayName || 'Participant', participant.isGuest ? 1 : 0, participant.score || 0, participant.correctCount || 0]
+        );
+      }
     }
 
     let answersMap = session.answersByQuestion.get(currentQ.id);
@@ -967,7 +986,7 @@ class LiveSessionManager {
       session.answersByQuestion.set(currentQ.id, answersMap);
     }
     if (answersMap.has(userId)) {
-      throw new Error('Duplicate submission: you have already answered this question');
+      throw createLiveError('Duplicate submission: you have already answered this question', 409);
     }
 
     // Authoritatively evaluate with scoring engine

@@ -859,7 +859,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                 return (
                   <button
                     key={opt.id || i}
-                    disabled={isAnswerSubmitted}
+                    disabled={isAnswerSubmitted || (!isSelfPaced && remainingSeconds <= 0)}
                     onClick={() => {
                       setSelectedAnswer(opt.id);
                       handleSubmitAnswer(opt.id);
@@ -896,7 +896,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                 return (
                   <button
                     key={opt.id || i}
-                    disabled={isAnswerSubmitted}
+                    disabled={isAnswerSubmitted || (!isSelfPaced && remainingSeconds <= 0)}
                     onClick={() => {
                       const updated = isChecked
                         ? multiSelected.filter(id => id !== opt.id)
@@ -939,7 +939,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                 return (
                   <button
                     key={choice}
-                    disabled={isAnswerSubmitted}
+                    disabled={isAnswerSubmitted || (!isSelfPaced && remainingSeconds <= 0)}
                     onClick={() => {
                       setSelectedAnswer(choice);
                       handleSubmitAnswer(choice);
@@ -962,7 +962,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
               <input
                 type={question.question_type === 'NUMERICAL' ? 'number' : 'text'}
                 step="any"
-                disabled={isAnswerSubmitted}
+                disabled={isAnswerSubmitted || (!isSelfPaced && remainingSeconds <= 0)}
                 value={selectedAnswer}
                 onChange={(e) => setSelectedAnswer(e.target.value)}
                 placeholder="Type your answer here..."
