@@ -298,7 +298,7 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
 
     const liveSessionsRaw = await dbAll(`
       SELECT 
-        qs.id, qs.join_code, qs.status, qs.total_questions, qs.created_at, qs.ended_at,
+        qs.id, qs.quiz_id, qs.join_code, qs.status, qs.total_questions, qs.created_at, qs.ended_at,
         q.title AS quiz_title, q.category AS quiz_category,
         COUNT(sp.id) AS participant_count,
         AVG(sp.score) AS average_score,
@@ -369,7 +369,7 @@ router.get('/teacher/all-tests', authenticateToken, requireRole('TEACHER', 'CREA
 
     const assignmentsRaw = await dbAll(`
       SELECT 
-        a.id, a.title, a.instructions, a.scope_type, a.due_date, a.time_limit_sec,
+        a.id, a.quiz_id, a.title, a.instructions, a.scope_type, a.due_date, a.time_limit_sec,
         a.max_attempts, a.created_at, a.status,
         q.title AS quiz_title, q.category AS quiz_category,
         COUNT(ar.id) AS total_recipients,
