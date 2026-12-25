@@ -1,37 +1,179 @@
 const express = require('express');
-const { dbAll, dbGet } = require('../database');
+const { dbAll, dbGet, dbRun } = require('../database');
 const { authenticateToken, requireRole, normalizeRole } = require('../middleware/auth');
 
 const router = express.Router();
 
-// GET /api/v1/monitoring/hod-overview - HOD Department Monitoring & Oversight (Read-only analytics)
-router.get('/hod-overview', authenticateToken, async (req, res, next) => {
+const HOD_PRIVILEGE_DEFS = [
+  { key: 'view_all_student_insights', label: 'View All Institutional Student Insights', description: 'Inspect performance, accuracy, history, and weak topics for every student in the college.' },
+  { key: 'view_all_quizzes', label: 'View All Institutional Quizzes', description: 'Inspect quizzes authored by any teacher across the college (read-only).' },
+  { key: 'view_quiz_analytics', label: 'View Quiz-Wise Analytics Across Teachers', description: 'Open detailed participation, score, and completion analytics for any teacher’s quiz.' },
+  { key: 'view_question_analytics', label: 'View Question-Wise Performance Analytics', description: 'Inspect question accuracy, skip rate, and response time metrics.' },
+  { key: 'view_student_history', label: 'View Student-Wise Historical Performance', description: 'Inspect attempt timelines and improvement/decline trends across quizzes.' },
+  { key: 'view_subject_topic_insights', label: 'View Subject & Topic-Wise Insights', description: 'Identify strongest/weakest subjects and problematic topics across the college.' },
+  { key: 'compare_sections', label: 'Compare Sections, Classes & Streams', description: 'Access cross-section and cross-class performance comparisons.' },
+  { key: 'access_reports', label: 'Access Institutional Performance Reports', description: 'View and export college-level performance summaries.' },
+  { key: 'view_trends', label: 'Inspect Academic Performance Trends', description: 'Monitor participation and score trendlines over time.' },
+  { key: 'view_descriptive_evaluations', label: 'View Descriptive Answer Evaluations', description: 'Inspect pending and completed manual descriptive grading status.' }
+];
+
+function getDefaultHodPrivileges() {
+  const out = {};
+  for (const def of HOD_PRIVILEGE_DEFS) out[def.key] = true;
+  return out;
+}
+
+function parseHodPrivileges(raw, isHod) {
+  if (!isHod) {
+    const off = {};
+    for (const def of HOD_PRIVILEGE_DEFS) off[def.key] = false;
+    return off;
+  }
+  const base = getDefaultHodPrivileges();
+  if (!raw) return base;
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (parsed && typeof parsed === 'object') {
+      for (const def of HOD_PRIVILEGE_DEFS) {
+        if (parsed[def.key] !== undefined) base[def.key] = Boolean(parsed[def.key]);
+      }
+    }
+  } catch {}
+  return base;
+}
+
+// GET /api/v1/monitoring/hod-privileges - List HOD privilege defs and org faculty privilege maps
+router.get('/hod-privileges', authenticateToken, async (req, res, next) => {
   try {
     const role = normalizeRole(req.user.role);
-    const caller = await dbGet(`SELECT organization_id, department_id, is_hod, hod_department_id FROM users WHERE id = ?`, [req.user.id]);
-    const isAuthorized =
-      ['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role) ||
-      Boolean(req.user.isHOD || caller?.is_hod);
-
+    const caller = await dbGet(`SELECT organization_id, is_hod, hod_privileges FROM users WHERE id = ?`, [req.user.id]);
+    const isAuthorized = ['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role) || Boolean(req.user.isHOD || caller?.is_hod);
     if (!isAuthorized) {
       return res.status(403).json({ success: false, error: { message: 'HOD or Administrator privileges required.' } });
     }
 
     const orgId = req.user.organizationId || caller?.organization_id || null;
-    const deptId = req.user.hodDepartmentId || caller?.hod_department_id || caller?.department_id || null;
+    if (!orgId && role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: { message: 'No organization bound to this account.' } });
+    }
 
+    const where = ["u.role IN ('TEACHER', 'CREATOR', 'HOD')"];
+    const params = [];
+    if (orgId) {
+      where.push('u.organization_id = ?');
+      params.push(orgId);
+    }
+
+    const facultyRows = await dbAll(
+      `SELECT u.id, u.name, u.email, u.role, u.department_id, u.is_hod, u.hod_department_id, u.hod_privileges
+       FROM users u
+       WHERE ${where.join(' AND ')}
+       ORDER BY u.is_hod DESC, u.name ASC`,
+      params
+    );
+
+    const faculty = facultyRows.map((f) => ({
+      id: f.id,
+      name: f.name,
+      email: f.email,
+      role: f.role,
+      departmentId: f.hod_department_id || f.department_id || null,
+      isHod: Boolean(f.is_hod === 1 || normalizeRole(f.role) === 'HOD'),
+      privileges: parseHodPrivileges(f.hod_privileges, f.is_hod === 1 || normalizeRole(f.role) === 'HOD')
+    }));
+
+    res.json({
+      success: true,
+      data: {
+        definitions: HOD_PRIVILEGE_DEFS,
+        faculty,
+        selfPrivileges: parseHodPrivileges(caller?.hod_privileges, Boolean(caller?.is_hod || ['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role)))
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/v1/monitoring/hod-privileges/:userId - Persist individual HOD extra privileges
+router.put('/hod-privileges/:userId', authenticateToken, async (req, res, next) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    const caller = await dbGet(`SELECT organization_id, is_hod FROM users WHERE id = ?`, [req.user.id]);
+    const canManage = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN', 'HOD'].includes(role) || Boolean(req.user.isHOD || caller?.is_hod);
+    if (!canManage) {
+      return res.status(403).json({ success: false, error: { message: 'Not authorized to manage HOD privileges.' } });
+    }
+
+    const target = await dbGet(`SELECT id, name, email, role, organization_id, department_id, is_hod, hod_privileges FROM users WHERE id = ?`, [req.params.userId]);
+    if (!target) {
+      return res.status(404).json({ success: false, error: { message: 'Faculty user not found.' } });
+    }
+
+    const callerOrgId = req.user.organizationId || caller?.organization_id || null;
+    if (role !== 'SUPER_ADMIN' && (!callerOrgId || target.organization_id !== callerOrgId)) {
+      return res.status(403).json({ success: false, error: { message: 'Cross-institution privilege modification denied.' } });
+    }
+
+    const currentPrivs = parseHodPrivileges(target.hod_privileges, true);
+    const body = req.body || {};
+    const nextIsHod = body.isHod !== undefined ? (body.isHod ? 1 : 0) : (target.is_hod ? 1 : 0);
+
+    let nextPrivs = { ...currentPrivs };
+    if (body.privileges && typeof body.privileges === 'object') {
+      for (const def of HOD_PRIVILEGE_DEFS) {
+        if (body.privileges[def.key] !== undefined) {
+          nextPrivs[def.key] = Boolean(body.privileges[def.key]);
+        }
+      }
+    } else if (body.key && typeof body.key === 'string' && HOD_PRIVILEGE_DEFS.some(d => d.key === body.key)) {
+      nextPrivs[body.key] = Boolean(body.enabled);
+    }
+
+    await dbRun(
+      `UPDATE users SET is_hod = ?, hod_privileges = ? WHERE id = ?`,
+      [nextIsHod, JSON.stringify(nextPrivs), target.id]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        userId: target.id,
+        isHod: Boolean(nextIsHod),
+        privileges: nextPrivs,
+        message: `Updated HOD privileges for ${target.name}.`
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/v1/monitoring/hod-overview - HOD Department Monitoring & Oversight (Read-only analytics)
+router.get('/hod-overview', authenticateToken, async (req, res, next) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    const caller = await dbGet(`SELECT organization_id, department_id, is_hod, hod_department_id, hod_privileges FROM users WHERE id = ?`, [req.user.id]);
+    const isAdminBypass = ['ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role);
+    const isAuthorized = isAdminBypass || role === 'HOD' || Boolean(req.user.isHOD || caller?.is_hod);
+
+    if (!isAuthorized) {
+      return res.status(403).json({ success: false, error: { message: 'HOD or Administrator privileges required.' } });
+    }
+
+    const effectivePrivileges = isAdminBypass
+      ? getDefaultHodPrivileges()
+      : parseHodPrivileges(caller?.hod_privileges, true);
+
+    const orgId = req.user.organizationId || caller?.organization_id || null;
     if (!orgId && role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, error: { message: 'No organization bound to this HOD account' } });
     }
 
-    // Build clean conditional WHERE clauses (avoids Postgres "? IS NULL" untyped param error)
+    // Build clean conditional WHERE clauses (institution-wide for HOD across all teachers!)
     const tWhere = ["u.role IN ('TEACHER', 'CREATOR')"];
     const tParams = [];
     if (orgId) { tWhere.push('u.organization_id = ?'); tParams.push(orgId); }
-    if (deptId && role !== 'ORG_ADMIN' && role !== 'SUPER_ADMIN') {
-      tWhere.push('(u.department_id = ? OR u.department_id IS NULL)');
-      tParams.push(deptId);
-    }
 
     const sWhere = ['s.is_archived = 0'];
     const sParams = [];
@@ -50,7 +192,15 @@ router.get('/hod-overview', authenticateToken, async (req, res, next) => {
     const evParams = [];
     if (orgId) { evWhere.push('q.organization_id = ?'); evParams.push(orgId); }
 
-    const [teachers, sections, assessments, sectionPerf, pendingEvaluations] = await Promise.all([
+    const qWhere = ["q.status != 'ARCHIVED'"];
+    const qParams = [];
+    if (orgId) { qWhere.push('q.organization_id = ?'); qParams.push(orgId); }
+
+    const stuWhere = ["u.role = 'STUDENT'"];
+    const stuParams = [];
+    if (orgId) { stuWhere.push('u.organization_id = ?'); stuParams.push(orgId); }
+
+    const [teachers, sections, assessments, sectionPerf, pendingEvaluations, orgQuizzes, orgStudents] = await Promise.all([
       dbAll(
         `SELECT u.id, u.name, u.email, u.designation,
                 COUNT(DISTINCT q.id) as quiz_count,
@@ -76,7 +226,7 @@ router.get('/hod-overview', authenticateToken, async (req, res, next) => {
         sParams
       ),
       dbAll(
-        `SELECT a.id, a.title, a.due_date, a.status, a.created_at, q.title as quiz_title, q.category as subject,
+        `SELECT a.id, a.title, a.due_date, a.status, a.created_at, q.id as quiz_id, q.title as quiz_title, q.category as subject,
                 u.name as teacher_name,
                 COUNT(ar.id) as total_recipients,
                 SUM(CASE WHEN ar.status IN ('SUBMITTED', 'LATE') THEN 1 ELSE 0 END) as submitted_count
@@ -85,12 +235,12 @@ router.get('/hod-overview', authenticateToken, async (req, res, next) => {
          JOIN users u ON a.teacher_id = u.id
          LEFT JOIN assignment_recipients ar ON ar.assignment_id = a.id
          ${aWhereSQL}
-         GROUP BY a.id, a.title, a.due_date, a.status, a.created_at, q.title, q.category, u.name
+         GROUP BY a.id, a.title, a.due_date, a.status, a.created_at, q.id, q.title, q.category, u.name
          ORDER BY a.created_at DESC
-         LIMIT 25`,
+         LIMIT 50`,
         aParams
       ),
-      dbAll(
+      effectivePrivileges.compare_sections ? dbAll(
         `SELECT s.id as section_id, s.name as section_name, c.name as class_name,
                 COUNT(qa.id) as attempts,
                 ROUND(CAST(AVG(qa.score_percentage) AS numeric), 1) as avg_percentage
@@ -101,15 +251,45 @@ router.get('/hod-overview', authenticateToken, async (req, res, next) => {
          WHERE ${pWhere.join(' AND ')}
          GROUP BY s.id, s.name, c.name`,
         pParams
-      ),
-      dbGet(
+      ) : Promise.resolve([]),
+      effectivePrivileges.view_descriptive_evaluations ? dbGet(
         `SELECT COUNT(*) as pending_count
          FROM attempt_answers aa
          JOIN quiz_attempts qa ON aa.attempt_id = qa.id
          JOIN quizzes q ON qa.quiz_id = q.id
          WHERE ${evWhere.join(' AND ')}`,
         evParams
-      )
+      ) : Promise.resolve({ pending_count: 0 }),
+      effectivePrivileges.view_all_quizzes ? dbAll(
+        `SELECT q.id, q.title, q.category as subject, q.status, q.delivery_mode, q.difficulty, q.created_at,
+                u.name as creator_name,
+                (SELECT COUNT(*) FROM questions qq WHERE qq.quiz_id = q.id) as question_count,
+                (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.status = 'COMPLETED') as completed_attempts,
+                (SELECT ROUND(CAST(AVG(qa.score_percentage) AS numeric), 1) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.status = 'COMPLETED') as avg_score
+         FROM quizzes q
+         JOIN users u ON q.creator_id = u.id
+         WHERE ${qWhere.join(' AND ')}
+         ORDER BY q.created_at DESC
+         LIMIT 100`,
+        qParams
+      ) : Promise.resolve([]),
+      effectivePrivileges.view_all_student_insights ? dbAll(
+        `SELECT u.id, u.name, u.email,
+                se.roll_number, s.name as section_name, c.name as class_name,
+                COUNT(DISTINCT qa.id) as completed_attempts,
+                ROUND(CAST(AVG(CASE WHEN qa.status = 'COMPLETED' THEN qa.score_percentage ELSE NULL END) AS numeric), 1) as avg_score,
+                SUM(CASE WHEN qa.status = 'COMPLETED' AND qa.is_passed = 1 THEN 1 ELSE 0 END) as passed_count
+         FROM users u
+         LEFT JOIN student_enrollments se ON se.user_id = u.id AND se.status = 'ACTIVE'
+         LEFT JOIN sections s ON se.section_id = s.id
+         LEFT JOIN classes c ON se.class_id = c.id
+         LEFT JOIN quiz_attempts qa ON qa.user_id = u.id AND qa.status = 'COMPLETED'
+         WHERE ${stuWhere.join(' AND ')}
+         GROUP BY u.id, u.name, u.email, se.roll_number, s.name, c.name
+         ORDER BY avg_score DESC, u.name ASC
+         LIMIT 150`,
+        stuParams
+      ) : Promise.resolve([])
     ]);
 
     res.json({
@@ -119,7 +299,10 @@ router.get('/hod-overview', authenticateToken, async (req, res, next) => {
         sections,
         assessments,
         sectionPerformance: sectionPerf,
-        pendingEvaluations: pendingEvaluations?.pending_count || 0
+        pendingEvaluations: pendingEvaluations?.pending_count || 0,
+        allQuizzes: orgQuizzes,
+        studentInsights: orgStudents,
+        effectivePrivileges
       }
     });
   } catch (err) {

@@ -1802,6 +1802,30 @@ const MIGRATIONS = [
         await dbRun(`ALTER TABLE quizzes ADD COLUMN require_evaluator_review INTEGER NOT NULL DEFAULT 0;`, [], db);
       }
     }
+  },
+  {
+    version: 28,
+    name: '028_hod_privileges',
+    up: async (db) => {
+      let hasCol = false;
+      try {
+        const cols = (await dbAll('PRAGMA table_info(users);', [], db)).map(c => c.name);
+        if (cols.length > 0) {
+          hasCol = cols.includes('hod_privileges');
+        } else {
+          const pgCol = await dbAll(`SELECT column_name FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'hod_privileges'`, [], db);
+          hasCol = pgCol.length > 0;
+        }
+      } catch {
+        try {
+          const pgCol = await dbAll(`SELECT column_name FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'hod_privileges'`, [], db);
+          hasCol = pgCol.length > 0;
+        } catch {}
+      }
+      if (!hasCol) {
+        await dbRun(`ALTER TABLE users ADD COLUMN hod_privileges TEXT NULL;`, [], db);
+      }
+    }
   }
 ];
 

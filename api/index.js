@@ -7,7 +7,7 @@ let appInstance = null;
 let initPromise = null;
 
 // Bump whenever a new migration or mandatory seed block is added
-const EXPECTED_SCHEMA_VERSION = 27;
+const EXPECTED_SCHEMA_VERSION = 28;
 const EXPECTED_SEED_SENTINEL_ID = 'usr-amrapali-evaluator';
 
 async function getInitializedApp() {

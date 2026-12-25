@@ -42,12 +42,12 @@ function maskQuestionsForAttempt(questions) {
 }
 
 /**
- * Robust in-place Fisher-Yates array shuffling
+ * Cryptographically uniform Fisher-Yates array shuffling using crypto.randomInt
  */
 function shuffleArray(array) {
   const arr = [...array];
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = crypto.randomInt(0, i + 1);
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -116,19 +116,48 @@ function areResultsReleased(quiz, requesterRole) {
  * Resolves optional balanced Question Bank pool rules into attempt questions.
  */
 async function resolveQuestionPoolForQuiz(quiz, fallbackQuestions) {
-  if (!quiz.question_pool_rules) return { questions: fallbackQuestions, poolSnapshot: null };
+  if (!quiz.question_pool_rules) return { questions: fallbackQuestions, poolSnapshot: null, error: null };
   let rules;
   try {
     rules = typeof quiz.question_pool_rules === 'string'
       ? JSON.parse(quiz.question_pool_rules)
       : quiz.question_pool_rules;
   } catch {
-    return { questions: fallbackQuestions, poolSnapshot: null };
+    return { questions: fallbackQuestions, poolSnapshot: null, error: null };
   }
-  if (!rules || (!rules.easy && !rules.medium && !rules.hard)) {
-    return { questions: fallbackQuestions, poolSnapshot: null };
+  if (!rules || typeof rules !== 'object') {
+    return { questions: fallbackQuestions, poolSnapshot: null, error: null };
   }
 
+  // Case A: Subset random allocation directly from this quiz's own question pool
+  const requestedRandomCount = parseInt(
+    rules.randomCount ?? rules.questionsToServe ?? rules.selectCount ?? rules.random_question_count ?? 0,
+    10
+  );
+  if (Number.isFinite(requestedRandomCount) && requestedRandomCount > 0) {
+    // Deduplicate fallbackQuestions by ID defensively
+    const seen = new Set();
+    const uniquePool = fallbackQuestions.filter(q => {
+      if (!q?.id || seen.has(q.id)) return false;
+      seen.add(q.id);
+      return true;
+    });
+    if (uniquePool.length < requestedRandomCount) {
+      return {
+        questions: [],
+        poolSnapshot: null,
+        error: `Configured random question count (${requestedRandomCount}) exceeds available question pool size (${uniquePool.length}).`
+      };
+    }
+    const picked = shuffleArray(uniquePool).slice(0, requestedRandomCount);
+    return { questions: picked, poolSnapshot: picked, error: null };
+  }
+
+  if (!rules.easy && !rules.medium && !rules.hard) {
+    return { questions: fallbackQuestions, poolSnapshot: null, error: null };
+  }
+
+  // Case B: Balanced difficulty draw from creator's Question Bank
   const category = rules.category || quiz.category;
   const targets = [
     { difficulty: 'EASY', count: Math.max(0, parseInt(rules.easy) || 0) },
@@ -137,14 +166,24 @@ async function resolveQuestionPoolForQuiz(quiz, fallbackQuestions) {
   ];
 
   const selected = [];
+  const pickedIds = new Set();
   for (const t of targets) {
     if (t.count <= 0) continue;
     const bankRows = await dbAll(
       `SELECT * FROM question_bank WHERE category = ? AND difficulty = ? AND creator_id = ?`,
       [category, t.difficulty, quiz.creator_id]
     );
-    const picked = shuffleArray(bankRows).slice(0, t.count);
+    const available = bankRows.filter(r => !pickedIds.has(r.id));
+    if (available.length < t.count) {
+      return {
+        questions: [],
+        poolSnapshot: null,
+        error: `Insufficient ${t.difficulty} questions in Question Bank (${available.length} available, ${t.count} requested).`
+      };
+    }
+    const picked = shuffleArray(available).slice(0, t.count);
     for (const row of picked) {
+      pickedIds.add(row.id);
       let opts = [];
       try { opts = JSON.parse(row.options_data || '[]'); } catch {}
       const normalizedOpts = opts.map((o, idx) => ({
@@ -168,8 +207,8 @@ async function resolveQuestionPoolForQuiz(quiz, fallbackQuestions) {
         quiz_id: quiz.id,
         question_text: row.question_text || row.title,
         question_type: row.question_type,
-        marks: Number(row.marks) || 1,
-        time_limit_sec: 30,
+        marks: Number(row.marks) || 100,
+        time_limit_sec: 60,
         explanation: row.explanation || '',
         sort_order: selected.length,
         settings: row.settings || '{}',
@@ -182,9 +221,9 @@ async function resolveQuestionPoolForQuiz(quiz, fallbackQuestions) {
   }
 
   if (selected.length === 0) {
-    return { questions: fallbackQuestions, poolSnapshot: null };
+    return { questions: fallbackQuestions, poolSnapshot: null, error: null };
   }
-  return { questions: selected, poolSnapshot: selected };
+  return { questions: selected, poolSnapshot: selected, error: null };
 }
 
 /**
@@ -204,9 +243,7 @@ function applyOrderToQuestions(questions, displayedQuestionOrder, displayedOptio
             qMap.delete(id);
           }
         }
-        for (const remaining of qMap.values()) {
-          sorted.push(remaining);
-        }
+        // Strictly preserve ONLY the attempt's immutable allocated questions (do NOT append unallocated pool questions)
         ordered = sorted;
       }
     } catch (e) {}
@@ -583,8 +620,14 @@ router.post('/start', authenticateToken, async (req, res, next) => {
 
     const attemptId = generateUUID();
 
-    // 0. Resolve optional Question Bank pool rules (if configured)
-    const { questions: resolvedQuestions, poolSnapshot } = await resolveQuestionPoolForQuiz(quiz, questions);
+    // 0. Resolve optional Question Pool / Random Subset rules (if configured)
+    const { questions: resolvedQuestions, poolSnapshot, error: poolError } = await resolveQuestionPoolForQuiz(quiz, questions);
+    if (poolError) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'ERR_POOL_TOO_SMALL', message: poolError }
+      });
+    }
     const effectiveTotalQuestions = resolvedQuestions.length;
     const effectiveMaxScore = poolSnapshot
       ? resolvedQuestions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0)
