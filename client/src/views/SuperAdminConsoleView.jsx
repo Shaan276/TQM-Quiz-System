@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import SecondaryNavLayout from '../components/SecondaryNavLayout';
 import {
   LayoutDashboard,
   Building2,
@@ -10,6 +11,8 @@ import {
   Server,
   ShieldAlert,
   Megaphone,
+  GraduationCap,
+  ClipboardCheck,
   CheckCircle2,
   XCircle,
   PauseCircle,
@@ -102,6 +105,15 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
   const [announcements, setAnnouncements] = useState([]);
   const [annForm, setAnnForm] = useState({ title: '', body: '', status: 'PUBLISHED', isUrgent: false, targetRoles: ['ALL'], scheduledAt: '', expiresAt: '' });
 
+  // New Academic Management, Quiz Oversight & Categorized Audit states
+  const [academicsData, setAcademicsData] = useState(null);
+  const [acadSub, setAcadSub] = useState('subjects');
+  const [quizzesData, setQuizzesData] = useState(null);
+  const [quizSub, setQuizSub] = useState('all');
+  const [quizSearch, setQuizSearch] = useState('');
+  const [auditSub, setAuditSub] = useState('ALL');
+  const [auditLogsData, setAuditLogsData] = useState([]);
+
   const api = useCallback(async (path, opts = {}) => {
     const res = await fetch(`/api/v1/super-admin${path}`, {
       ...opts,
@@ -140,6 +152,13 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
         const [uData, oData] = await Promise.all([api(`/users?${qs}`), api('/organizations')]);
         setUsersList(uData.users || []);
         setOrgsData(oData);
+      } else if (activeRoute === 'sa-academics') {
+        const d = await api('/academics');
+        setAcademicsData(d);
+      } else if (activeRoute === 'sa-quizzes') {
+        const qs = quizSearch.trim() ? `?search=${encodeURIComponent(quizSearch.trim())}` : '';
+        const d = await api(`/quizzes${qs}`);
+        setQuizzesData(d);
       } else if (activeRoute === 'sa-admins') {
         const d = await api('/admins');
         setAdminsData(d);
@@ -159,8 +178,12 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
         setInfraData(d);
         setMaintDraft(d.maintenance || { enabled: false, message: '' });
       } else if (activeRoute === 'sa-security') {
-        const d = await api('/security/audit');
-        setSecurityData(d);
+        const [secRes, audRes] = await Promise.all([
+          api('/security/audit'),
+          api(`/audit-logs?category=${encodeURIComponent(auditSub)}`)
+        ]);
+        setSecurityData(secRes);
+        setAuditLogsData(audRes.logs || []);
       } else if (activeRoute === 'sa-announcements') {
         const d = await api('/announcements');
         setAnnouncements(d.announcements || []);
@@ -170,7 +193,7 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
     } finally {
       setLoading(false);
     }
-  }, [accessToken, activeRoute, api, userFilters, insightFilters, selectedOverrideOrg]);
+  }, [accessToken, activeRoute, api, userFilters, insightFilters, selectedOverrideOrg, quizSearch, auditSub]);
 
   useEffect(() => {
     loadSection();
@@ -278,15 +301,17 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
             <span className="text-[11px] font-mono text-[#64748B]">QUBEIX Platform Console</span>
           </div>
           <h1 className="text-2xl font-black text-white mt-1">
-            {activeRoute === 'sa-dashboard' || activeRoute === 'admin-dashboard' ? 'Platform Command Center' :
-             activeRoute.startsWith('sa-org') ? 'Organization Management' :
-             activeRoute === 'sa-users' ? 'Unified Global User Directory' :
-             activeRoute === 'sa-admins' ? 'Administrator & Permission Management' :
-             activeRoute === 'sa-insights' ? 'Platform Insights (Aggregated Metadata)' :
-             activeRoute === 'sa-config' ? 'Platform Configuration & Organization Overrides' :
+            {activeRoute === 'sa-dashboard' || activeRoute === 'admin-dashboard' ? 'Platform Overview' :
+             activeRoute.startsWith('sa-org') ? 'Organizations' :
+             activeRoute === 'sa-users' ? 'User Management' :
+             activeRoute === 'sa-academics' ? 'Academic Management' :
+             activeRoute === 'sa-quizzes' ? 'Quiz & Content Oversight' :
+             activeRoute === 'sa-admins' ? 'Roles & Permissions' :
+             activeRoute === 'sa-insights' ? 'Platform Insights' :
+             activeRoute === 'sa-config' ? 'Platform Settings' :
              activeRoute === 'sa-support' ? 'Support Operations' :
              activeRoute === 'sa-infra' ? 'Infrastructure, Backups & Maintenance' :
-             activeRoute === 'sa-security' ? 'Security Incidents & Global Audit' :
+             activeRoute === 'sa-security' ? 'Audit Logs & Security Events' :
              'Global Announcement Manager'}
           </h1>
         </div>
@@ -918,9 +943,284 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
             </div>
           )}
 
+          {/* 4. ACADEMIC MANAGEMENT */}
+          {activeRoute === 'sa-academics' && academicsData && (
+            <SecondaryNavLayout
+              title="Academic Management"
+              accent="cyan"
+              activeId={acadSub}
+              onChange={setAcadSub}
+              items={[
+                { id: 'subjects', label: 'Subjects', badge: academicsData.summary?.totalSubjects },
+                { id: 'topics', label: 'Topics', badge: academicsData.summary?.totalTopics },
+                { id: 'structure', label: 'Academic Structure', badge: academicsData.summary?.totalDepartments },
+                { id: 'config', label: 'Academic Configuration' },
+                { id: 'records', label: 'Academic Records', badge: academicsData.records?.length || 0 }
+              ]}
+            >
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Subjects', val: academicsData.summary?.totalSubjects || 0 },
+                    { label: 'Topics', val: academicsData.summary?.totalTopics || 0 },
+                    { label: 'Departments', val: academicsData.summary?.totalDepartments || 0 },
+                    { label: 'Classes / Sections', val: `${academicsData.summary?.totalClasses || 0} / ${academicsData.summary?.totalSections || 0}` }
+                  ].map((k) => (
+                    <div key={k.label} className="dashboard-card p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-[#94A3B8]">{k.label}</p>
+                      <p className="text-xl font-black text-white mt-1">{k.val}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {acadSub === 'subjects' && (
+                  <div className="dashboard-card overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                        <tr><th className="p-3">Subject</th><th className="p-3">Code</th><th className="p-3">Organization</th><th className="p-3">Department</th><th className="p-3">Status</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1E304D]/60">
+                        {(academicsData.subjects || []).map((s) => (
+                          <tr key={s.id} className="hover:bg-[#101E34]/60">
+                            <td className="p-3 font-semibold text-white">{s.name}</td>
+                            <td className="p-3 font-mono text-[#38BDF8]">{s.code}</td>
+                            <td className="p-3 text-[#CBD5E1]">{s.org_name || '—'}</td>
+                            <td className="p-3 text-[#94A3B8]">{s.department_name || '—'}</td>
+                            <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${s.is_archived ? 'bg-[#64748B]/20 text-[#94A3B8]' : 'bg-[#10B981]/20 text-[#34D399]'}`}>{s.is_archived ? 'ARCHIVED' : 'ACTIVE'}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {acadSub === 'topics' && (
+                  <div className="dashboard-card overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                        <tr><th className="p-3">Topic / Category</th><th className="p-3">Quizzes</th><th className="p-3">Questions</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1E304D]/60">
+                        {(academicsData.topics || []).map((t) => (
+                          <tr key={t.topic} className="hover:bg-[#101E34]/60">
+                            <td className="p-3 font-semibold text-white">{t.topic}</td>
+                            <td className="p-3 font-mono text-[#34D399]">{t.quiz_count}</td>
+                            <td className="p-3 font-mono text-[#38BDF8]">{t.question_count}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {acadSub === 'structure' && (
+                  <div className="dashboard-card p-4 space-y-3">
+                    <h3 className="text-sm font-bold text-white">Departments Across Institutions</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {(academicsData.departments || []).map((d) => (
+                        <div key={d.id} className="p-3 rounded-xl bg-[#07101D] border border-[#1E304D] flex items-center justify-between">
+                          <div>
+                            <p className="text-xs font-bold text-white">{d.name} <span className="font-mono text-[10px] text-[#38BDF8]">({d.code})</span></p>
+                            <p className="text-[11px] text-[#94A3B8]">{d.org_name}</p>
+                          </div>
+                          <div className="text-right text-[10px] text-[#CBD5E1] font-mono">
+                            <div>{d.class_count} classes</div>
+                            <div>{d.subject_count} subjects</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {acadSub === 'config' && (
+                  <div className="dashboard-card p-5 space-y-3">
+                    <h3 className="text-sm font-bold text-white">Academic Configuration & Active Sessions</h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {(academicsData.academicYears || []).map((ay) => (
+                        <div key={ay.id} className="p-3 rounded-xl bg-[#07101D] border border-[#1E304D] flex items-center justify-between">
+                          <div>
+                            <p className="text-xs font-bold text-white">{ay.name}</p>
+                            <p className="text-[11px] text-[#94A3B8]">{ay.org_name || 'Global'}</p>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${ay.is_current ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#1E304D] text-[#94A3B8]'}`}>
+                            {ay.is_current ? 'CURRENT' : 'HISTORICAL'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {acadSub === 'records' && (
+                  <div className="dashboard-card overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                        <tr><th className="p-3">Organization</th><th className="p-3">Depts</th><th className="p-3">Classes</th><th className="p-3">Subjects</th><th className="p-3">Quizzes</th><th className="p-3">Students</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1E304D]/60">
+                        {(academicsData.records || []).map((r) => (
+                          <tr key={r.org_id} className="hover:bg-[#101E34]/60">
+                            <td className="p-3 font-semibold text-white">{r.org_name}</td>
+                            <td className="p-3 font-mono">{r.departments}</td>
+                            <td className="p-3 font-mono">{r.classes}</td>
+                            <td className="p-3 font-mono">{r.subjects}</td>
+                            <td className="p-3 font-mono text-[#34D399]">{r.quizzes}</td>
+                            <td className="p-3 font-mono text-[#38BDF8]">{r.students}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </SecondaryNavLayout>
+          )}
+
+          {/* 5. QUIZ & CONTENT OVERSIGHT (METADATA ONLY — NO ANSWER KEYS) */}
+          {activeRoute === 'sa-quizzes' && quizzesData && (
+            <SecondaryNavLayout
+              title="Quiz & Content Oversight"
+              accent="amber"
+              activeId={quizSub}
+              onChange={setQuizSub}
+              items={[
+                { id: 'all', label: 'All Quizzes', badge: quizzesData.summary?.total },
+                { id: 'activity', label: 'Quiz Activity', badge: quizzesData.summary?.published },
+                { id: 'config', label: 'Quiz Configuration' },
+                { id: 'quality', label: 'Content Quality', badge: quizzesData.summary?.flaggedForQuality },
+                { id: 'reports', label: 'Quiz Reports' }
+              ]}
+            >
+              <div className="space-y-4">
+                <div className="p-3 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/30 text-xs text-[#FDE68A] flex items-center gap-2">
+                  <Lock size={14} className="shrink-0" />
+                  <span>{quizzesData.confidentialityNotice}</span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Total Quizzes', val: quizzesData.summary?.total || 0 },
+                    { label: 'Published', val: quizzesData.summary?.published || 0 },
+                    { label: 'Drafts', val: quizzesData.summary?.draft || 0 },
+                    { label: 'Quality Flags', val: quizzesData.summary?.flaggedForQuality || 0 }
+                  ].map((k) => (
+                    <div key={k.label} className="dashboard-card p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-[#94A3B8]">{k.label}</p>
+                      <p className="text-xl font-black text-white mt-1">{k.val}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {(quizSub === 'all' || quizSub === 'activity' || quizSub === 'reports') && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap gap-2 items-center">
+                      <input
+                        type="text"
+                        placeholder="Search quiz title or category..."
+                        value={quizSearch}
+                        onChange={(e) => setQuizSearch(e.target.value)}
+                        className="input-field text-xs py-1.5 flex-1 min-w-[200px]"
+                      />
+                      <button type="button" onClick={loadSection} className="btn-secondary text-xs py-1.5 px-3">Filter</button>
+                    </div>
+                    <div className="dashboard-card overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                          <tr><th className="p-3">Quiz Title</th><th className="p-3">Category</th><th className="p-3">Organization</th><th className="p-3">Status</th><th className="p-3">Qs</th><th className="p-3">Attempts</th><th className="p-3">Avg %</th></tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#1E304D]/60">
+                          {(quizzesData.quizzes || [])
+                            .filter((q) => quizSub !== 'activity' || String(q.status).toUpperCase() === 'PUBLISHED')
+                            .map((q) => (
+                              <tr key={q.id} className="hover:bg-[#101E34]/60">
+                                <td className="p-3 font-semibold text-white">{q.title}</td>
+                                <td className="p-3 text-[#CBD5E1]">{q.category}</td>
+                                <td className="p-3 text-[#94A3B8]">{q.org_name || 'Individual'}</td>
+                                <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${q.status === 'PUBLISHED' ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#F59E0B]/20 text-[#FBBF24]'}`}>{q.status}</span></td>
+                                <td className="p-3 font-mono">{q.question_count}</td>
+                                <td className="p-3 font-mono text-[#38BDF8]">{q.attempt_count}</td>
+                                <td className="p-3 font-mono text-[#34D399]">{q.avg_score_pct !== null && q.avg_score_pct !== undefined ? `${q.avg_score_pct}%` : '—'}</td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {quizSub === 'quality' && (
+                  <div className="dashboard-card overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                        <tr><th className="p-3">Quiz Title</th><th className="p-3">Organization</th><th className="p-3">Status</th><th className="p-3">Questions</th><th className="p-3">Quality Flag</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1E304D]/60">
+                        {(quizzesData.qualityFlags || []).length === 0 ? (
+                          <tr><td colSpan={5} className="p-6 text-center text-[#94A3B8]">No content quality issues detected.</td></tr>
+                        ) : (quizzesData.qualityFlags || []).map((f) => (
+                          <tr key={f.id}>
+                            <td className="p-3 font-semibold text-white">{f.title}</td>
+                            <td className="p-3 text-[#94A3B8]">{f.org_name || 'Individual'}</td>
+                            <td className="p-3">{f.status}</td>
+                            <td className="p-3 font-mono">{f.question_count}</td>
+                            <td className="p-3"><span className="px-2 py-0.5 rounded bg-[#F43F5E]/20 text-[#F43F5E] text-[10px] font-bold">{f.quality_flag}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {quizSub === 'config' && (
+                  <div className="dashboard-card p-5 space-y-2 text-xs text-[#CBD5E1]">
+                    <h3 className="text-sm font-bold text-white">Global Quiz Policy & Oversight Rules</h3>
+                    <p>• Super Admin can inspect quiz metadata, attempt volume, and content quality flags only.</p>
+                    <p>• Confidential answer keys and raw student submission texts remain strictly hidden.</p>
+                    <p>• Configure platform feature toggles under <button type="button" onClick={() => setActiveRoute('sa-config')} className="text-[#34D399] underline font-semibold">Platform Settings</button>.</p>
+                  </div>
+                )}
+              </div>
+            </SecondaryNavLayout>
+          )}
+
           {/* 9. SECURITY & AUDIT */}
           {activeRoute === 'sa-security' && (
+            <SecondaryNavLayout
+              title="Audit Logs (Append-Only)"
+              accent="amber"
+              activeId={auditSub}
+              onChange={(cat) => setAuditSub(cat)}
+              items={[
+                { id: 'ALL', label: 'All Activity', badge: auditLogsData.length },
+                { id: 'ORGANIZATION', label: 'Organization Changes' },
+                { id: 'USER', label: 'User Changes' },
+                { id: 'ACADEMIC', label: 'Academic Changes' },
+                { id: 'PERMISSION', label: 'Permission Changes' },
+                { id: 'SECURITY', label: 'Security Events' }
+              ]}
+            >
             <div className="space-y-4">
+              <div className="dashboard-card p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-white">Filtered Append-Only Audit Trail ({auditSub})</h3>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30">IMMUTABLE</span>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-[#1E304D]/60">
+                  {auditLogsData.length === 0 ? (
+                    <p className="text-xs text-[#94A3B8] py-4 text-center">No audit entries in this category.</p>
+                  ) : auditLogsData.map((l) => (
+                    <div key={l.id} className="py-2 text-xs flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="font-mono text-[10px] text-[#FBBF24] font-bold">{l.action}</span>
+                        <p className="text-[#CBD5E1] truncate">{l.details}</p>
+                        <p className="text-[10px] text-[#64748B]">{l.actor_name || l.actor_email || l.actor_role} {l.org_name ? `• ${l.org_name}` : ''}</p>
+                      </div>
+                      <span className="text-[10px] text-[#64748B] shrink-0">{new Date(l.created_at).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -988,6 +1288,7 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                 </div>
               </div>
             </div>
+            </SecondaryNavLayout>
           )}
 
           {/* 12. GLOBAL ANNOUNCEMENT MANAGER */}

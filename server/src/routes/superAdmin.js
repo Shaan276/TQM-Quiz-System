@@ -24,6 +24,13 @@ const SA_PERMISSION_GROUPS = [
     { key: 'sa:users:view', label: 'View Unified Global User Directory' },
     { key: 'sa:users:manage', label: 'Suspend, Lock, Reactivate & Revoke User Sessions' }
   ]},
+  { group: 'Academic Management', permissions: [
+    { key: 'sa:academics:view', label: 'View Global Subjects, Topics & Academic Structure' },
+    { key: 'sa:academics:manage', label: 'Manage Global Academic Defaults' }
+  ]},
+  { group: 'Quiz & Content Oversight', permissions: [
+    { key: 'sa:quizzes:view', label: 'View Quiz Metadata & Content Quality Reports (No Answer Keys)' }
+  ]},
   { group: 'Platform Insights', permissions: [{ key: 'sa:insights:view', label: 'View Aggregated Platform Insights' }] },
   { group: 'Configuration', permissions: [
     { key: 'sa:config:view', label: 'View Global Config & Org Overrides' },
@@ -1447,6 +1454,248 @@ router.patch('/announcements/:id', requireSaPerm('sa:announcements:manage'), asy
       [title || null, body || null, status || null, isUrgent !== undefined ? (isUrgent ? 1 : 0) : null, req.params.id]
     );
     res.json({ success: true, data: { id: req.params.id } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 9. ACADEMIC MANAGEMENT (GLOBAL STRUCTURE, SUBJECTS, TOPICS)
+// -------------------------------------------------------------
+router.get('/academics', requireSaPerm('sa:academics:view'), async (req, res, next) => {
+  try {
+    const orgId = req.query.orgId && req.query.orgId !== 'ALL' ? String(req.query.orgId) : null;
+    const orgWhere = orgId ? 'WHERE s.organization_id = ?' : '';
+    const deptWhere = orgId ? 'WHERE d.organization_id = ?' : '';
+    const params = orgId ? [orgId] : [];
+
+    const [subjects, departments, classes, sections, academicYears, quizCategories, records] = await Promise.all([
+      dbAll(
+        `SELECT s.id, s.organization_id, s.department_id, s.name, s.code, s.description, s.is_archived,
+                o.name as org_name, d.name as department_name
+         FROM subjects s
+         LEFT JOIN organizations o ON o.id = s.organization_id
+         LEFT JOIN departments d ON d.id = s.department_id
+         ${orgWhere}
+         ORDER BY s.name ASC
+         LIMIT 200`,
+        params
+      ),
+      dbAll(
+        `SELECT d.id, d.organization_id, d.name, d.code, d.is_archived, o.name as org_name,
+                (SELECT COUNT(*) FROM classes c WHERE c.department_id = d.id) as class_count,
+                (SELECT COUNT(*) FROM subjects s WHERE s.department_id = d.id) as subject_count
+         FROM departments d
+         LEFT JOIN organizations o ON o.id = d.organization_id
+         ${deptWhere}
+         ORDER BY o.name ASC, d.name ASC
+         LIMIT 200`,
+        params
+      ),
+      dbAll(
+        `SELECT c.id, c.organization_id, c.department_id, c.name, c.code, c.is_archived,
+                o.name as org_name, d.name as department_name
+         FROM classes c
+         LEFT JOIN organizations o ON o.id = c.organization_id
+         LEFT JOIN departments d ON d.id = c.department_id
+         ${orgId ? 'WHERE c.organization_id = ?' : ''}
+         ORDER BY o.name ASC, c.name ASC
+         LIMIT 200`,
+        params
+      ),
+      dbAll(
+        `SELECT sec.id, sec.class_id, sec.academic_year_id, sec.name, sec.capacity, sec.is_archived,
+                c.name as class_name, o.name as org_name
+         FROM sections sec
+         LEFT JOIN classes c ON c.id = sec.class_id
+         LEFT JOIN organizations o ON o.id = c.organization_id
+         ${orgId ? 'WHERE c.organization_id = ?' : ''}
+         ORDER BY o.name ASC, c.name ASC, sec.name ASC
+         LIMIT 200`,
+        params
+      ),
+      dbAll(
+        `SELECT ay.id, ay.organization_id, ay.name, ay.start_date, ay.end_date, ay.is_current, o.name as org_name
+         FROM academic_years ay
+         LEFT JOIN organizations o ON o.id = ay.organization_id
+         ${orgId ? 'WHERE ay.organization_id = ?' : ''}
+         ORDER BY ay.is_current DESC, ay.name DESC
+         LIMIT 100`,
+        params
+      ).catch(() => []),
+      dbAll(
+        `SELECT COALESCE(NULLIF(TRIM(q.category), ''), 'General') as topic,
+                COUNT(DISTINCT q.id) as quiz_count,
+                COUNT(qu.id) as question_count
+         FROM quizzes q
+         LEFT JOIN questions qu ON qu.quiz_id = q.id
+         ${orgId ? 'WHERE q.organization_id = ?' : ''}
+         GROUP BY COALESCE(NULLIF(TRIM(q.category), ''), 'General')
+         ORDER BY quiz_count DESC
+         LIMIT 100`,
+        params
+      ),
+      dbAll(
+        `SELECT o.id as org_id, o.name as org_name,
+                (SELECT COUNT(*) FROM departments d WHERE d.organization_id = o.id) as departments,
+                (SELECT COUNT(*) FROM classes c WHERE c.organization_id = o.id) as classes,
+                (SELECT COUNT(*) FROM subjects s WHERE s.organization_id = o.id) as subjects,
+                (SELECT COUNT(*) FROM quizzes q WHERE q.organization_id = o.id) as quizzes,
+                (SELECT COUNT(*) FROM users u WHERE u.organization_id = o.id AND UPPER(u.role) = 'STUDENT') as students
+         FROM organizations o
+         WHERE o.is_archived = 0
+         ORDER BY o.name ASC`,
+        []
+      )
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          totalSubjects: subjects.length,
+          totalTopics: quizCategories.length,
+          totalDepartments: departments.length,
+          totalClasses: classes.length,
+          totalSections: sections.length,
+          totalAcademicYears: academicYears.length
+        },
+        subjects,
+        topics: quizCategories,
+        departments,
+        classes,
+        sections,
+        academicYears,
+        records
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 10. QUIZ & CONTENT OVERSIGHT (METADATA ONLY — NO ANSWER KEYS)
+// -------------------------------------------------------------
+router.get('/quizzes', requireSaPerm('sa:quizzes:view'), async (req, res, next) => {
+  try {
+    const status = req.query.status && req.query.status !== 'ALL' ? String(req.query.status).toUpperCase() : null;
+    const orgId = req.query.orgId && req.query.orgId !== 'ALL' ? String(req.query.orgId) : null;
+    const search = req.query.search ? String(req.query.search).trim().toLowerCase() : null;
+
+    const where = [];
+    const params = [];
+    if (status) {
+      where.push('UPPER(q.status) = ?');
+      params.push(status);
+    }
+    if (orgId) {
+      where.push('q.organization_id = ?');
+      params.push(orgId);
+    }
+    if (search) {
+      where.push('(LOWER(q.title) LIKE ? OR LOWER(COALESCE(q.category, \'\')) LIKE ?)');
+      params.push(`%${search}%`, `%${search}%`);
+    }
+    const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+
+    const [quizzes, summaryRow, qualityFlags] = await Promise.all([
+      dbAll(
+        `SELECT q.id, q.title, q.category, q.difficulty, q.status, q.visibility,
+                q.organization_id, q.creator_id, q.created_at, q.updated_at,
+                o.name as org_name,
+                u.name as creator_name,
+                (SELECT COUNT(*) FROM questions qu WHERE qu.quiz_id = q.id) as question_count,
+                (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.quiz_id = q.id) as attempt_count,
+                (SELECT ROUND(CAST(AVG(CASE WHEN qa.max_score > 0 THEN (qa.score * 100.0 / qa.max_score) ELSE NULL END) AS numeric), 1)
+                 FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.status IN ('SUBMITTED', 'EVALUATED')) as avg_score_pct
+         FROM quizzes q
+         LEFT JOIN organizations o ON o.id = q.organization_id
+         LEFT JOIN users u ON u.id = q.creator_id
+         ${whereClause}
+         ORDER BY q.updated_at DESC
+         LIMIT 200`,
+        params
+      ),
+      dbGet(
+        `SELECT COUNT(*) as total,
+                SUM(CASE WHEN UPPER(status) = 'PUBLISHED' THEN 1 ELSE 0 END) as published,
+                SUM(CASE WHEN UPPER(status) = 'DRAFT' THEN 1 ELSE 0 END) as draft,
+                SUM(CASE WHEN UPPER(status) = 'ARCHIVED' THEN 1 ELSE 0 END) as archived
+         FROM quizzes`,
+        []
+      ),
+      dbAll(
+        `SELECT q.id, q.title, q.category, q.status, o.name as org_name,
+                (SELECT COUNT(*) FROM questions qu WHERE qu.quiz_id = q.id) as question_count,
+                CASE
+                  WHEN (SELECT COUNT(*) FROM questions qu WHERE qu.quiz_id = q.id) = 0 THEN 'NO_QUESTIONS'
+                  WHEN TRIM(COALESCE(q.description, '')) = '' THEN 'MISSING_DESCRIPTION'
+                  ELSE 'OK'
+                END as quality_flag
+         FROM quizzes q
+         LEFT JOIN organizations o ON o.id = q.organization_id
+         WHERE (SELECT COUNT(*) FROM questions qu WHERE qu.quiz_id = q.id) = 0
+            OR TRIM(COALESCE(q.description, '')) = ''
+         ORDER BY q.updated_at DESC
+         LIMIT 50`,
+        []
+      )
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          total: Number(summaryRow?.total || 0),
+          published: Number(summaryRow?.published || 0),
+          draft: Number(summaryRow?.draft || 0),
+          archived: Number(summaryRow?.archived || 0),
+          flaggedForQuality: qualityFlags.length
+        },
+        quizzes,
+        qualityFlags,
+        confidentialityNotice: 'Metadata and aggregated statistics only. Confidential answer keys and raw student submissions are excluded.'
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// -------------------------------------------------------------
+// 11. APPEND-ONLY CATEGORIZED AUDIT LOGS
+// -------------------------------------------------------------
+router.get('/audit-logs', requireSaPerm('sa:security:view'), async (req, res, next) => {
+  try {
+    const category = String(req.query.category || 'ALL').toUpperCase();
+    let whereClause = '';
+    if (category === 'ORGANIZATION') {
+      whereClause = "WHERE UPPER(COALESCE(al.target_entity, '')) IN ('ORGANIZATION', 'ORG_REQUEST') OR UPPER(al.action) LIKE '%ORG%'";
+    } else if (category === 'USER') {
+      whereClause = "WHERE UPPER(COALESCE(al.target_entity, '')) = 'USER' AND UPPER(al.action) NOT LIKE '%PERM%' AND UPPER(al.action) NOT LIKE '%ADMIN%'";
+    } else if (category === 'ACADEMIC') {
+      whereClause = "WHERE UPPER(COALESCE(al.target_entity, '')) IN ('DEPARTMENT', 'CLASS', 'SECTION', 'SUBJECT', 'QUIZ', 'CALENDAR_EVENT', 'ACADEMIC_YEAR')";
+    } else if (category === 'PERMISSION') {
+      whereClause = "WHERE UPPER(al.action) LIKE '%PERM%' OR UPPER(al.action) LIKE '%ADMIN%' OR UPPER(al.action) LIKE '%ROLE%' OR UPPER(al.action) LIKE '%HOD%'";
+    } else if (category === 'SECURITY') {
+      whereClause = "WHERE UPPER(al.action) LIKE '%SECURITY%' OR UPPER(al.action) LIKE '%LOGIN%' OR UPPER(al.action) LIKE '%SUSPEND%' OR UPPER(al.action) LIKE '%LOCK%' OR UPPER(al.action) LIKE '%REVOKE%' OR UPPER(al.action) LIKE '%IMPERSONAT%'";
+    }
+
+    const logs = await dbAll(
+      `SELECT al.id, al.user_id, al.actor_role, al.action, al.target_entity, al.target_id,
+              al.organization_id, al.reason, al.details, al.result, al.created_at,
+              u.name as actor_name, u.email as actor_email, o.name as org_name
+       FROM audit_logs al
+       LEFT JOIN users u ON u.id = al.user_id
+       LEFT JOIN organizations o ON o.id = al.organization_id
+       ${whereClause}
+       ORDER BY al.created_at DESC
+       LIMIT 200`,
+      []
+    );
+
+    res.json({ success: true, data: { category, logs, appendOnly: true } });
   } catch (err) {
     next(err);
   }

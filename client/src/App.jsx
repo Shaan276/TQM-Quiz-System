@@ -72,9 +72,9 @@ export default function App() {
     'mistake-notebook', 'attempt-history', 'assessment-calendar',
     'questions-requests', 'notifications', 'announcements', 'hod-dashboard', 'support-dashboard',
     'admin-dashboard', 'oa-dashboard', 'oa-institution', 'oa-users', 'oa-academics',
-    'oa-assessments', 'oa-calendar', 'oa-analytics', 'oa-announcements', 'oa-settings',
+    'oa-assessments', 'oa-calendar', 'oa-analytics', 'oa-invitations', 'oa-announcements', 'oa-settings',
     'sa-dashboard', 'sa-orgs', 'sa-org-approvals', 'sa-org-manual', 'sa-org-archived',
-    'sa-users', 'sa-admins', 'sa-insights',
+    'sa-users', 'sa-academics', 'sa-quizzes', 'sa-admins', 'sa-insights',
     'sa-config', 'sa-support', 'sa-infra', 'sa-security', 'sa-announcements',
     'live-host', 'live-session'
   ];
@@ -422,29 +422,32 @@ export default function App() {
               <span className="shrink-0">/</span>
               <span className="text-white capitalize truncate">
                 {({
-                  'sa-dashboard': 'Dashboard',
+                  'sa-dashboard': 'Overview',
                   'sa-orgs': 'Organizations',
-                  'sa-org-approvals': 'Pending Approvals',
-                  'sa-org-manual': 'Manual Registration',
-                  'sa-org-archived': 'Archived Organizations',
-                  'sa-users': 'Global Users',
-                  'sa-admins': 'Admins & Permissions',
+                  'sa-org-approvals': 'Pending Registrations',
+                  'sa-org-manual': 'Organization Creation',
+                  'sa-org-archived': 'Organization Archive',
+                  'sa-users': 'User Management',
+                  'sa-academics': 'Academic Management',
+                  'sa-quizzes': 'Quiz & Content Oversight',
+                  'sa-admins': 'Roles & Permissions',
                   'sa-insights': 'Platform Insights',
-                  'sa-config': 'Configuration',
+                  'sa-config': 'Platform Settings',
                   'sa-support': 'Support Operations',
                   'sa-infra': 'Infrastructure',
-                  'sa-security': 'Security & Audit',
+                  'sa-security': 'Audit Logs',
                   'sa-announcements': 'Announcements',
-                  'admin-dashboard': 'Dashboard',
-                  'oa-dashboard': 'Dashboard',
+                  'admin-dashboard': 'Overview',
+                  'oa-dashboard': 'Overview',
                   'oa-institution': 'Institution',
-                  'oa-users': 'Users',
-                  'oa-academics': 'Academics',
-                  'oa-assessments': 'Assessments',
-                  'oa-calendar': 'Calendar',
-                  'oa-analytics': 'Analytics & Reports',
+                  'oa-users': 'People Management',
+                  'oa-academics': 'Academic Structure',
+                  'oa-assessments': 'Quiz Management',
+                  'oa-calendar': 'Academic Calendar',
+                  'oa-analytics': 'Insights & Reports',
+                  'oa-invitations': 'Invitations & Approvals',
                   'oa-announcements': 'Announcements',
-                  'oa-settings': 'Settings'
+                  'oa-settings': 'Organization Settings'
                 })[activeRoute] || activeRoute.replace(/^(sa|oa)-/, '').replace(/-/g, ' ')}
               </span>
             </div>

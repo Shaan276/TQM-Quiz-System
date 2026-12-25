@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import OrgCalendarModule from '../components/OrgCalendarModule';
+import SecondaryNavLayout from '../components/SecondaryNavLayout';
 import {
   Building2,
   Users,
@@ -163,6 +164,7 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
   useEffect(() => {
     if (route === 'oa-announcements') setSubTab('all');
     else if (route === 'oa-settings') setSubTab('general');
+    else if (route === 'oa-invitations') setSubTab('student-invites');
     else setSubTab('overview');
     setDetailQuiz(null);
     setSelectedSubmission(null);
@@ -211,7 +213,7 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
         setDashboard(d);
         setCalendarData(cal);
         setUsersData(uData);
-      } else if (['oa-institution', 'oa-academics', 'oa-users'].includes(route)) {
+      } else if (['oa-institution', 'oa-academics', 'oa-users', 'oa-invitations'].includes(route)) {
         const [inst, uData] = await Promise.all([
           apiCall('/api/v1/org-admin/institution'),
           apiCall('/api/v1/org-admin/users')
@@ -1435,6 +1437,166 @@ export default function OrgAdminConsoleView({ activeRoute = 'oa-dashboard', setA
             )}
           </div>
         </div>
+      )}
+
+      {/* 7B. INVITATIONS & APPROVALS */}
+      {route === 'oa-invitations' && (
+        <SecondaryNavLayout
+          title="Invitations & Approvals"
+          accent="emerald"
+          activeId={subTab}
+          onChange={setSubTab}
+          items={[
+            { id: 'student-invites', label: 'Student Invitations', badge: (usersData.invitations || []).filter(i => i.status === 'PENDING').length },
+            { id: 'teacher-invites', label: 'Teacher Invitations' },
+            { id: 'admin-invites', label: 'Administrator Invitations' },
+            { id: 'pending', label: 'Pending Approvals', badge: (usersData.onboardingRequests || []).filter(r => r.status === 'PENDING').length },
+            { id: 'history', label: 'Invitation History', badge: (usersData.invitations || []).length }
+          ]}
+        >
+          <div className="space-y-4">
+            {subTab === 'student-invites' && (
+              <div className="space-y-4">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    try {
+                      await apiCall('/api/v1/org-admin/students/invite', { method: 'POST', body: JSON.stringify(inviteForm) });
+                      notifySuccess('Student invitation sent.');
+                      setInviteForm({ email: '', fullName: '', studentCode: '', departmentId: '', classId: '', sectionId: '' });
+                      loadRouteData();
+                    } catch (err) {
+                      notifyError(err);
+                    }
+                  }}
+                  className="dashboard-card p-5 space-y-3"
+                >
+                  <h3 className="text-sm font-bold text-white">Invite Individual Student</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input type="text" required placeholder="Full Name *" value={inviteForm.fullName} onChange={e => setInviteForm(p => ({ ...p, fullName: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="email" required placeholder="Student Email *" value={inviteForm.email} onChange={e => setInviteForm(p => ({ ...p, email: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="text" placeholder="Student ID / Roll Code" value={inviteForm.studentCode} onChange={e => setInviteForm(p => ({ ...p, studentCode: e.target.value }))} className="input-field text-xs py-2" />
+                  </div>
+                  <div className="flex flex-wrap gap-3 items-center">
+                    <select value={inviteForm.departmentId} onChange={e => setInviteForm(p => ({ ...p, departmentId: e.target.value }))} className="input-field text-xs py-2">
+                      <option value="">Select Department (optional)</option>
+                      {(institutionData?.departments || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                    <button type="submit" className="btn-emerald-primary text-xs py-2 px-4 font-bold flex items-center gap-1.5"><Send size={13} /> Send Student Invite</button>
+                    <button type="button" onClick={handleDownloadCsvTemplate} className="btn-secondary text-xs py-2 px-3 flex items-center gap-1.5"><Download size={13} /> CSV Template</button>
+                  </div>
+                </form>
+
+                <div className="dashboard-card p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-white">Bulk CSV Student Upload</h3>
+                  <input type="file" accept=".csv,text/csv" onChange={e => handleBulkCsvFile(e.target.files?.[0])} className="text-xs text-[#CBD5E1]" />
+                  {bulkRows.length > 0 && (
+                    <div className="flex items-center justify-between gap-3 pt-2">
+                      <span className="text-xs text-[#34D399] font-semibold">{bulkRows.length} rows ready to import</span>
+                      <button type="button" disabled={bulkUploading} onClick={handleBulkUploadSubmit} className="btn-emerald-primary text-xs py-1.5 px-4 font-bold">
+                        {bulkUploading ? 'Uploading...' : 'Import Students'}
+                      </button>
+                    </div>
+                  )}
+                  {bulkResult?.error && <p className="text-xs text-[#F43F5E]">{bulkResult.error}</p>}
+                  {bulkResult?.invitedCount !== undefined && <p className="text-xs text-[#34D399]">Imported {bulkResult.invitedCount} students.</p>}
+                </div>
+              </div>
+            )}
+
+            {(subTab === 'teacher-invites' || subTab === 'admin-invites') && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    const roleTarget = subTab === 'admin-invites' ? 'ORG_ADMIN' : 'TEACHER';
+                    await apiCall('/api/v1/org-admin/onboarding/request', {
+                      method: 'POST',
+                      body: JSON.stringify({ ...onboardForm, targetRole: roleTarget })
+                    });
+                    notifySuccess(`${roleTarget} onboarding request submitted for approval.`);
+                    setOnboardForm({ targetRole: roleTarget, email: '', fullName: '', departmentId: '', designation: '' });
+                    loadRouteData();
+                  } catch (err) {
+                    notifyError(err);
+                  }
+                }}
+                className="dashboard-card p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-white">
+                    {subTab === 'admin-invites' ? 'Request Organizational Administrator Onboarding' : 'Request Teacher Onboarding'}
+                  </h3>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#F59E0B]/15 text-[#FBBF24] border border-[#F59E0B]/30">
+                    REQUIRES APPROVAL
+                  </span>
+                </div>
+                {subTab === 'admin-invites' && (
+                  <p className="text-xs text-[#94A3B8]">Organizational Admins can request institutional administrators only — Super Admin accounts cannot be created from this workspace.</p>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input type="text" required placeholder="Full Name *" value={onboardForm.fullName} onChange={e => setOnboardForm(p => ({ ...p, fullName: e.target.value }))} className="input-field text-xs py-2" />
+                  <input type="email" required placeholder="Official Email *" value={onboardForm.email} onChange={e => setOnboardForm(p => ({ ...p, email: e.target.value }))} className="input-field text-xs py-2" />
+                  <input type="text" placeholder="Designation (e.g., Assistant Professor)" value={onboardForm.designation} onChange={e => setOnboardForm(p => ({ ...p, designation: e.target.value }))} className="input-field text-xs py-2" />
+                  <select value={onboardForm.departmentId} onChange={e => setOnboardForm(p => ({ ...p, departmentId: e.target.value }))} className="input-field text-xs py-2">
+                    <option value="">Select Department (optional)</option>
+                    {(institutionData?.departments || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </div>
+                <button type="submit" className="btn-emerald-primary text-xs py-2 px-4 font-bold">Submit Onboarding Request</button>
+              </form>
+            )}
+
+            {subTab === 'pending' && (
+              <div className="dashboard-card overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                    <tr><th className="p-3">Applicant</th><th className="p-3">Role</th><th className="p-3">Email</th><th className="p-3">Status</th><th className="p-3">Action</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1E304D]/60">
+                    {(usersData.onboardingRequests || []).filter(r => r.status === 'PENDING').length === 0 ? (
+                      <tr><td colSpan={5} className="p-6 text-center text-[#94A3B8]">No pending onboarding approvals.</td></tr>
+                    ) : (usersData.onboardingRequests || []).filter(r => r.status === 'PENDING').map((r) => (
+                      <tr key={r.id}>
+                        <td className="p-3 font-semibold text-white">{r.full_name}</td>
+                        <td className="p-3 font-mono text-[#38BDF8]">{r.target_role}</td>
+                        <td className="p-3 text-[#CBD5E1]">{r.email}</td>
+                        <td className="p-3"><span className="px-2 py-0.5 rounded bg-[#F59E0B]/20 text-[#FBBF24] text-[10px] font-bold">{r.status}</span></td>
+                        <td className="p-3 flex gap-2">
+                          <button type="button" onClick={async () => { try { await apiCall(`/api/v1/org-admin/onboarding/${r.id}/decision`, { method: 'POST', body: JSON.stringify({ decision: 'APPROVED' }) }); notifySuccess('Approved.'); loadRouteData(); } catch (e) { notifyError(e); } }} className="px-2.5 py-1 rounded bg-[#10B981]/20 text-[#34D399] font-bold">Approve</button>
+                          <button type="button" onClick={async () => { try { await apiCall(`/api/v1/org-admin/onboarding/${r.id}/decision`, { method: 'POST', body: JSON.stringify({ decision: 'REJECTED' }) }); notifySuccess('Rejected.'); loadRouteData(); } catch (e) { notifyError(e); } }} className="px-2.5 py-1 rounded bg-[#F43F5E]/20 text-[#F43F5E] font-bold">Reject</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {subTab === 'history' && (
+              <div className="dashboard-card overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                    <tr><th className="p-3">Student</th><th className="p-3">Email</th><th className="p-3">Code</th><th className="p-3">Status</th><th className="p-3">Sent</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#1E304D]/60">
+                    {(usersData.invitations || []).length === 0 ? (
+                      <tr><td colSpan={5} className="p-6 text-center text-[#94A3B8]">No student invitations sent yet.</td></tr>
+                    ) : (usersData.invitations || []).map((inv) => (
+                      <tr key={inv.id}>
+                        <td className="p-3 font-semibold text-white">{inv.full_name}</td>
+                        <td className="p-3 text-[#CBD5E1]">{inv.email}</td>
+                        <td className="p-3 font-mono text-[#38BDF8]">{inv.student_code || '—'}</td>
+                        <td className="p-3"><span className="px-2 py-0.5 rounded bg-[#1E304D] text-[#CBD5E1] text-[10px] font-bold">{inv.status}</span></td>
+                        <td className="p-3 text-[#64748B]">{inv.created_at ? new Date(inv.created_at).toLocaleDateString() : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </SecondaryNavLayout>
       )}
 
       {/* 8. ANNOUNCEMENTS */}

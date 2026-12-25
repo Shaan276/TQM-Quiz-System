@@ -256,34 +256,32 @@ export default function Sidebar({ activeRoute, setActiveRoute, mobileOpen = fals
                 </div>
               )}
 
-              {/* 5. SUPER ADMIN */}
+              {/* 5. SUPER ADMIN — 9 MAIN SECTIONS */}
               {isSuperAdmin && (
-                <div className="space-y-1.5">
-                  {navBtn('sa-dashboard', 'Dashboard', LayoutDashboard, 'amber')}
+                <div className="space-y-1">
+                  {navBtn('sa-dashboard', 'Overview', LayoutDashboard, 'amber')}
                   {navBtn('sa-orgs', 'Organizations', Building2, 'amber')}
-                  {navBtn('sa-users', 'Global Users', Users, 'cyan')}
-                  {navBtn('sa-admins', 'Admins & Permissions', ShieldCheck, 'amber')}
+                  {navBtn('sa-users', 'User Management', Users, 'cyan')}
+                  {navBtn('sa-academics', 'Academic Management', GraduationCap, 'cyan')}
+                  {navBtn('sa-quizzes', 'Quiz & Content Oversight', ClipboardCheck, 'amber')}
                   {navBtn('sa-insights', 'Platform Insights', BarChart3, 'cyan')}
-                  {navBtn('sa-config', 'Configuration', Sliders, 'cyan')}
-                  {navBtn('sa-support', 'Support Operations', LifeBuoy, 'cyan')}
-                  {navBtn('sa-infra', 'Infrastructure', Server, 'amber')}
-                  {navBtn('sa-security', 'Security & Audit', ShieldAlert, 'amber')}
-                  {navBtn('sa-announcements', 'Announcements', Megaphone, 'cyan')}
+                  {navBtn('sa-admins', 'Roles & Permissions', ShieldCheck, 'amber')}
+                  {navBtn('sa-security', 'Audit Logs', ShieldAlert, 'amber')}
+                  {navBtn('sa-config', 'Platform Settings', Sliders, 'cyan')}
                 </div>
               )}
 
-              {/* 6. ORG ADMIN — 9 PRIMARY DESTINATIONS (NO NUMERIC PREFIXES, NO SUPPORT) */}
+              {/* 6. ORG ADMIN — 8 MAIN SECTIONS (NO ORGANIZATION SUPPORT) */}
               {isOrgAdmin && (
                 <div className="space-y-1">
-                  {navBtn('oa-dashboard', 'Dashboard', LayoutDashboard, 'emerald')}
-                  {navBtn('oa-institution', 'Institution', Building2, 'emerald')}
-                  {navBtn('oa-users', 'Users', Users, 'cyan')}
-                  {navBtn('oa-academics', 'Academics', GraduationCap, 'cyan')}
-                  {navBtn('oa-assessments', 'Assessments', ClipboardCheck, 'emerald')}
-                  {navBtn('oa-calendar', 'Calendar', Calendar, 'cyan')}
-                  {navBtn('oa-analytics', 'Analytics & Reports', BarChart3, 'sky')}
-                  {navBtn('oa-announcements', 'Announcements', Megaphone, 'amber')}
-                  {navBtn('oa-settings', 'Settings', Sliders, 'cyan')}
+                  {navBtn('oa-dashboard', 'Overview', LayoutDashboard, 'emerald')}
+                  {navBtn('oa-users', 'People Management', Users, 'cyan')}
+                  {navBtn('oa-academics', 'Academic Structure', GraduationCap, 'cyan')}
+                  {navBtn('oa-assessments', 'Quiz Management', ClipboardCheck, 'emerald')}
+                  {navBtn('oa-analytics', 'Insights & Reports', BarChart3, 'sky')}
+                  {navBtn('oa-calendar', 'Academic Calendar', Calendar, 'cyan')}
+                  {navBtn('oa-invitations', 'Invitations & Approvals', Megaphone, 'amber')}
+                  {navBtn('oa-settings', 'Organization Settings', Sliders, 'cyan')}
                 </div>
               )}
             </>

@@ -1296,4 +1296,113 @@ router.patch('/calendar/events/:id/cancel', requireOrgPerm('org:calendar:manage'
   }
 });
 
+// -------------------------------------------------------------
+// 8. CONSOLIDATED INSIGHTS & TOPICS (SINGLE-ORG ISOLATED)
+// -------------------------------------------------------------
+router.get('/academics/topics', requireOrgPerm('org:students:view'), async (req, res, next) => {
+  try {
+    const topics = await dbAll(
+      `SELECT COALESCE(NULLIF(TRIM(q.category), ''), 'General') as topic,
+              COUNT(DISTINCT q.id) as quiz_count,
+              COUNT(qu.id) as question_count
+       FROM quizzes q
+       LEFT JOIN questions qu ON qu.quiz_id = q.id
+       WHERE q.organization_id = ?
+       GROUP BY COALESCE(NULLIF(TRIM(q.category), ''), 'General')
+       ORDER BY quiz_count DESC`,
+      [req.orgId]
+    );
+    res.json({ success: true, data: { topics } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/insights', requireOrgPerm('analytics:org_view'), async (req, res, next) => {
+  try {
+    const orgId = req.orgId;
+    const [studentInsights, teacherInsights, quizInsights, sectionComparison, subjectAnalysis] = await Promise.all([
+      dbAll(
+        `SELECT u.id, u.name, u.email, u.account_status,
+                COUNT(qa.id) as total_attempts,
+                SUM(CASE WHEN qa.status IN ('SUBMITTED', 'EVALUATED') THEN 1 ELSE 0 END) as completed_attempts,
+                ROUND(CAST(AVG(CASE WHEN qa.max_score > 0 AND qa.status IN ('SUBMITTED', 'EVALUATED') THEN (qa.score * 100.0 / qa.max_score) ELSE NULL END) AS numeric), 1) as avg_pct
+         FROM users u
+         LEFT JOIN quiz_attempts qa ON qa.user_id = u.id
+         WHERE u.organization_id = ? AND UPPER(u.role) = 'STUDENT'
+         GROUP BY u.id, u.name, u.email, u.account_status
+         ORDER BY avg_pct DESC NULLS LAST, u.name ASC
+         LIMIT 100`,
+        [orgId]
+      ),
+      dbAll(
+        `SELECT u.id, u.name, u.email, u.is_hod,
+                COUNT(DISTINCT q.id) as quizzes_created,
+                SUM(CASE WHEN UPPER(q.status) = 'PUBLISHED' THEN 1 ELSE 0 END) as published_quizzes,
+                (SELECT COUNT(*) FROM quiz_attempts qa2 JOIN quizzes q2 ON qa2.quiz_id = q2.id WHERE q2.creator_id = u.id AND q2.organization_id = ?) as total_attempts_received
+         FROM users u
+         LEFT JOIN quizzes q ON q.creator_id = u.id AND q.organization_id = ?
+         WHERE u.organization_id = ? AND UPPER(u.role) IN ('TEACHER', 'CREATOR', 'HOD')
+         GROUP BY u.id, u.name, u.email, u.is_hod
+         ORDER BY quizzes_created DESC, u.name ASC
+         LIMIT 100`,
+        [orgId, orgId, orgId]
+      ),
+      dbAll(
+        `SELECT q.id, q.title, q.category, q.status, q.difficulty, u.name as creator_name,
+                COUNT(qa.id) as attempt_count,
+                ROUND(CAST(AVG(CASE WHEN qa.max_score > 0 AND qa.status IN ('SUBMITTED', 'EVALUATED') THEN (qa.score * 100.0 / qa.max_score) ELSE NULL END) AS numeric), 1) as avg_pct
+         FROM quizzes q
+         LEFT JOIN users u ON u.id = q.creator_id
+         LEFT JOIN quiz_attempts qa ON qa.quiz_id = q.id
+         WHERE q.organization_id = ?
+         GROUP BY q.id, q.title, q.category, q.status, q.difficulty, u.name
+         ORDER BY attempt_count DESC, q.title ASC
+         LIMIT 100`,
+        [orgId]
+      ),
+      dbAll(
+        `SELECT sec.id, sec.name as section_name, c.name as class_name, d.name as department_name,
+                COUNT(DISTINCT se.user_id) as student_count,
+                ROUND(CAST(AVG(CASE WHEN qa.max_score > 0 AND qa.status IN ('SUBMITTED', 'EVALUATED') THEN (qa.score * 100.0 / qa.max_score) ELSE NULL END) AS numeric), 1) as avg_pct
+         FROM sections sec
+         JOIN classes c ON c.id = sec.class_id
+         JOIN departments d ON d.id = c.department_id
+         LEFT JOIN student_enrollments se ON se.section_id = sec.id AND se.status = 'ACTIVE'
+         LEFT JOIN quiz_attempts qa ON qa.user_id = se.user_id
+         WHERE d.organization_id = ?
+         GROUP BY sec.id, sec.name, c.name, d.name
+         ORDER BY d.name ASC, c.name ASC, sec.name ASC
+         LIMIT 100`,
+        [orgId]
+      ),
+      dbAll(
+        `SELECT COALESCE(NULLIF(TRIM(q.category), ''), 'General') as subject,
+                COUNT(DISTINCT q.id) as quiz_count,
+                COUNT(qa.id) as attempt_count,
+                ROUND(CAST(AVG(CASE WHEN qa.max_score > 0 AND qa.status IN ('SUBMITTED', 'EVALUATED') THEN (qa.score * 100.0 / qa.max_score) ELSE NULL END) AS numeric), 1) as avg_pct
+         FROM quizzes q
+         LEFT JOIN quiz_attempts qa ON qa.quiz_id = q.id
+         WHERE q.organization_id = ?
+         GROUP BY COALESCE(NULLIF(TRIM(q.category), ''), 'General')
+         ORDER BY attempt_count DESC`,
+        [orgId]
+      )
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        studentInsights,
+        teacherInsights,
+        quizInsights,
+        sectionComparison,
+        subjectAnalysis
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;
