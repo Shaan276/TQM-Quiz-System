@@ -310,6 +310,119 @@ router.get('/hod-overview', authenticateToken, async (req, res, next) => {
   }
 });
 
+// GET /api/v1/monitoring/hod-faculty/:facultyId/quizzes - Drilldown: all quizzes by a faculty member
+router.get('/hod-faculty/:facultyId/quizzes', authenticateToken, async (req, res, next) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    const caller = await dbGet(`SELECT organization_id, is_hod FROM users WHERE id = ?`, [req.user.id]);
+    const isAuthorized = ['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role) || Boolean(req.user.isHOD || caller?.is_hod);
+    if (!isAuthorized) return res.status(403).json({ success: false, error: { message: 'HOD or Administrator privileges required.' } });
+
+    const faculty = await dbGet(`SELECT id, name, email, role, designation, organization_id FROM users WHERE id = ?`, [req.params.facultyId]);
+    if (!faculty) return res.status(404).json({ success: false, error: { message: 'Faculty not found.' } });
+
+    const orgId = req.user.organizationId || caller?.organization_id || null;
+    if (role !== 'SUPER_ADMIN' && orgId && faculty.organization_id !== orgId) {
+      return res.status(403).json({ success: false, error: { message: 'Cross-institution access denied.' } });
+    }
+
+    const quizzes = await dbAll(
+      `SELECT q.id, q.title, q.category as subject, q.status, q.delivery_mode, q.difficulty, q.created_at,
+              (SELECT COUNT(*) FROM questions qq WHERE qq.quiz_id = q.id) as question_count,
+              (SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.status = 'COMPLETED') as completed_attempts,
+              (SELECT ROUND(CAST(AVG(qa.score_percentage) AS numeric), 1) FROM quiz_attempts qa WHERE qa.quiz_id = q.id AND qa.status = 'COMPLETED') as avg_score
+       FROM quizzes q
+       WHERE q.creator_id = ? AND q.status != 'ARCHIVED'
+       ORDER BY q.created_at DESC`,
+      [faculty.id]
+    );
+    res.json({ success: true, data: { faculty, quizzes } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/v1/monitoring/hod-quiz/:quizId/students - Drilldown: student performance for a quiz
+router.get('/hod-quiz/:quizId/students', authenticateToken, async (req, res, next) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    const caller = await dbGet(`SELECT organization_id, is_hod FROM users WHERE id = ?`, [req.user.id]);
+    const isAuthorized = ['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role) || Boolean(req.user.isHOD || caller?.is_hod);
+    if (!isAuthorized) return res.status(403).json({ success: false, error: { message: 'HOD or Administrator privileges required.' } });
+
+    const quiz = await dbGet(
+      `SELECT q.id, q.title, q.category as subject, q.organization_id, q.status, q.delivery_mode, u.name as creator_name
+       FROM quizzes q JOIN users u ON q.creator_id = u.id WHERE q.id = ?`,
+      [req.params.quizId]
+    );
+    if (!quiz) return res.status(404).json({ success: false, error: { message: 'Quiz not found.' } });
+
+    const orgId = req.user.organizationId || caller?.organization_id || null;
+    if (role !== 'SUPER_ADMIN' && orgId && quiz.organization_id && quiz.organization_id !== orgId) {
+      return res.status(403).json({ success: false, error: { message: 'Cross-institution access denied.' } });
+    }
+
+    const attempts = await dbAll(
+      `SELECT qa.id as attempt_id, qa.user_id as student_id, u.name as student_name, u.email as student_email,
+              se.roll_number, s.name as section_name,
+              qa.score, qa.max_score, qa.score_percentage, qa.is_passed,
+              qa.correct_answers, qa.incorrect_answers, qa.unanswered_count,
+              qa.time_taken_sec, qa.submitted_at
+       FROM quiz_attempts qa
+       JOIN users u ON qa.user_id = u.id
+       LEFT JOIN student_enrollments se ON se.user_id = u.id AND se.status = 'ACTIVE'
+       LEFT JOIN sections s ON se.section_id = s.id
+       WHERE qa.quiz_id = ? AND qa.status = 'COMPLETED'
+       ORDER BY qa.score_percentage DESC, qa.submitted_at DESC`,
+      [quiz.id]
+    );
+    res.json({ success: true, data: { quiz, attempts } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/v1/monitoring/hod-student/:studentId/attempts - Drilldown: quiz history for a student
+router.get('/hod-student/:studentId/attempts', authenticateToken, async (req, res, next) => {
+  try {
+    const role = normalizeRole(req.user.role);
+    const caller = await dbGet(`SELECT organization_id, is_hod FROM users WHERE id = ?`, [req.user.id]);
+    const isAuthorized = ['HOD', 'ORG_ADMIN', 'SUPER_ADMIN', 'ADMIN'].includes(role) || Boolean(req.user.isHOD || caller?.is_hod);
+    if (!isAuthorized) return res.status(403).json({ success: false, error: { message: 'HOD or Administrator privileges required.' } });
+
+    const student = await dbGet(
+      `SELECT u.id, u.name, u.email, u.organization_id, se.roll_number, s.name as section_name, c.name as class_name
+       FROM users u
+       LEFT JOIN student_enrollments se ON se.user_id = u.id AND se.status = 'ACTIVE'
+       LEFT JOIN sections s ON se.section_id = s.id
+       LEFT JOIN classes c ON se.class_id = c.id
+       WHERE u.id = ?`,
+      [req.params.studentId]
+    );
+    if (!student) return res.status(404).json({ success: false, error: { message: 'Student not found.' } });
+
+    const orgId = req.user.organizationId || caller?.organization_id || null;
+    if (role !== 'SUPER_ADMIN' && orgId && student.organization_id !== orgId) {
+      return res.status(403).json({ success: false, error: { message: 'Cross-institution access denied.' } });
+    }
+
+    const attempts = await dbAll(
+      `SELECT qa.id as attempt_id, q.id as quiz_id, q.title as quiz_title, q.category as subject,
+              u.name as teacher_name, qa.score, qa.max_score, qa.score_percentage, qa.is_passed,
+              qa.time_taken_sec, qa.submitted_at
+       FROM quiz_attempts qa
+       JOIN quizzes q ON qa.quiz_id = q.id
+       JOIN users u ON q.creator_id = u.id
+       WHERE qa.user_id = ? AND qa.status = 'COMPLETED'
+       ORDER BY qa.submitted_at DESC`,
+      [student.id]
+    );
+    res.json({ success: true, data: { student, attempts } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/v1/monitoring/platform-health - Super Admin Platform & DB Health
 router.get('/platform-health', authenticateToken, requireRole(['SUPER_ADMIN', 'ADMIN']), async (req, res, next) => {
   try {
