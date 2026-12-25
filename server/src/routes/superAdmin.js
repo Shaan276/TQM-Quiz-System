@@ -373,29 +373,109 @@ router.get('/organizations/:id', requireSaPerm('sa:orgs:view'), async (req, res,
 
 router.post('/organizations/manual', requireSaPerm('sa:orgs:manage'), async (req, res, next) => {
   try {
-    const { name, code, type = 'COLLEGE', adminName, adminEmail, adminPassword = 'Password123!' } = req.body || {};
+    const {
+      name,
+      code,
+      type = 'COLLEGE_UNIVERSITY',
+      officialEmail = '',
+      contactNumber = '',
+      address = '',
+      city = '',
+      state = '',
+      country = 'India',
+      website = '',
+      logoUrl = '',
+      metadata = {},
+      adminName,
+      adminEmail
+    } = req.body || {};
+
     if (!name || !code || !adminEmail || !adminName) {
-      return res.status(400).json({ success: false, error: { message: 'Organization name, code, admin name, and admin email are required.' } });
+      return res.status(400).json({ success: false, error: { message: 'Organization name, code, primary admin name, and primary admin email are required.' } });
     }
-    const cleanCode = code.trim().toUpperCase();
-    const existing = await dbGet(`SELECT id FROM organizations WHERE UPPER(code) = ?`, [cleanCode]);
+    const cleanCode = String(code).trim().toUpperCase();
+    const cleanName = String(name).trim();
+    const cleanAdminEmail = String(adminEmail).trim().toLowerCase();
+    const typeMap = {
+      COLLEGE_UNIVERSITY: 'COLLEGE',
+      COLLEGE: 'COLLEGE',
+      UNIVERSITY: 'UNIVERSITY',
+      SCHOOL: 'SCHOOL',
+      COACHING: 'TRAINING_INSTITUTE',
+      TRAINING_INSTITUTE: 'TRAINING_INSTITUTE',
+      CORPORATE: 'ENTERPRISE',
+      ENTERPRISE: 'ENTERPRISE'
+    };
+    const cleanType = typeMap[String(type).toUpperCase()] || 'COLLEGE';
+
+    const existing = await dbGet(
+      `SELECT id, name, code FROM organizations WHERE UPPER(code) = ? OR LOWER(name) = ?`,
+      [cleanCode, cleanName.toLowerCase()]
+    );
     if (existing) {
-      return res.status(409).json({ success: false, error: { message: 'Organization code already exists.' } });
+      return res.status(409).json({
+        success: false,
+        error: { code: 'ERR_DUPLICATE_ORG', message: `Duplicate organization detected (${existing.name} / ${existing.code}).` }
+      });
+    }
+
+    const existingAdmin = await dbGet(`SELECT id, email FROM users WHERE LOWER(email) = ?`, [cleanAdminEmail]);
+    if (existingAdmin) {
+      return res.status(409).json({
+        success: false,
+        error: { code: 'ERR_ADMIN_EMAIL_EXISTS', message: `A user account with email ${cleanAdminEmail} already exists.` }
+      });
     }
 
     const orgId = generateUUID();
     const adminId = generateUUID();
-    const hash = await bcrypt.hash(adminPassword, 10);
+    // Never use a predictable default password; force password reset on first login
+    const randomSecret = crypto.randomBytes(24).toString('hex');
+    const hash = await bcrypt.hash(randomSecret, 10);
+
+    const orgSettings = {
+      profile: {
+        officialEmail: String(officialEmail || '').trim(),
+        contactNumber: String(contactNumber || '').trim(),
+        address: String(address || '').trim(),
+        city: String(city || '').trim(),
+        state: String(state || '').trim(),
+        country: String(country || 'India').trim(),
+        website: String(website || '').trim(),
+        logoUrl: String(logoUrl || '').trim()
+      },
+      typeSpecific: metadata && typeof metadata === 'object' ? metadata : {}
+    };
 
     await dbRun(
-      `INSERT INTO organizations (id, name, code, type, status, primary_admin_id) VALUES (?, ?, ?, ?, 'ACTIVE', ?)`,
-      [orgId, name.trim(), cleanCode, type, adminId]
+      `INSERT INTO organizations (id, name, code, type, status, primary_admin_id, contact_email, contact_phone, address, website, org_settings_json)
+       VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)`,
+      [
+        orgId,
+        cleanName,
+        cleanCode,
+        cleanType,
+        adminId,
+        orgSettings.profile.officialEmail || null,
+        orgSettings.profile.contactNumber || null,
+        [orgSettings.profile.address, orgSettings.profile.city, orgSettings.profile.state, orgSettings.profile.country].filter(Boolean).join(', ') || null,
+        orgSettings.profile.website || null,
+        JSON.stringify(orgSettings)
+      ]
     );
     await dbRun(
-      `INSERT INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, organization_id)
-       VALUES (?, ?, ?, ?, 'ORG_ADMIN', 'INSTITUTIONAL', 1, 'APPROVED', ?)`,
-      [adminId, adminEmail.trim().toLowerCase(), hash, adminName.trim(), orgId]
+      `INSERT INTO users (id, email, password_hash, name, role, account_type, is_verified, approval_status, organization_id, force_password_reset)
+       VALUES (?, ?, ?, ?, 'ORG_ADMIN', 'INSTITUTIONAL', 0, 'APPROVED', ?, 1)`,
+      [adminId, cleanAdminEmail, hash, String(adminName).trim(), orgId]
     );
+
+    await createNotification({
+      userId: adminId,
+      title: `Organization Registered: ${cleanName}`,
+      message: 'Your Organizational Admin account has been created. Please reset your password to activate access.',
+      type: 'ACTION_REQUIRED',
+      linkUrl: '/#forgot-password'
+    }).catch(() => {});
 
     await logAudit({
       userId: req.user.id,
@@ -404,11 +484,82 @@ router.post('/organizations/manual', requireSaPerm('sa:orgs:manage'), async (req
       targetEntity: 'ORGANIZATION',
       targetId: orgId,
       organizationId: orgId,
-      newValue: { name: name.trim(), code: cleanCode, adminEmail },
-      details: `Manually registered organization ${name.trim()}`
+      newValue: { name: cleanName, code: cleanCode, type: cleanType, adminEmail: cleanAdminEmail, adminActivationStatus: 'INVITATION_PENDING' },
+      details: `Manually registered ${cleanType} organization "${cleanName}" (admin reset/invitation pending)`
     });
 
-    res.status(201).json({ success: true, data: { organizationId: orgId, adminId } });
+    res.status(201).json({
+      success: true,
+      data: {
+        organizationId: orgId,
+        organizationStatus: 'ACTIVE',
+        adminId,
+        adminEmail: cleanAdminEmail,
+        adminActivationStatus: 'INVITATION_PENDING',
+        message: 'Organization created and activated. Initial admin account created with password setup pending (not yet signed in).'
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/organizations/:id', requireSaPerm('sa:orgs:manage'), async (req, res, next) => {
+  try {
+    const existing = await dbGet(`SELECT * FROM organizations WHERE id = ?`, [req.params.id]);
+    if (!existing) return res.status(404).json({ success: false, error: { message: 'Organization not found.' } });
+
+    const { name, code, type, contact_email, contact_phone, address, website } = req.body || {};
+    const nextName = name !== undefined ? String(name).trim() : existing.name;
+    const nextCode = code !== undefined ? String(code).trim().toUpperCase() : existing.code;
+    if (!nextName || !nextCode) {
+      return res.status(400).json({ success: false, error: { message: 'Organization name and code cannot be empty.' } });
+    }
+    const dup = await dbGet(`SELECT id FROM organizations WHERE UPPER(code) = ? AND id != ?`, [nextCode, existing.id]);
+    if (dup) {
+      return res.status(409).json({ success: false, error: { message: 'Another organization already uses this code.' } });
+    }
+
+    const typeMap = {
+      COLLEGE_UNIVERSITY: 'COLLEGE',
+      COLLEGE: 'COLLEGE',
+      UNIVERSITY: 'UNIVERSITY',
+      SCHOOL: 'SCHOOL',
+      COACHING: 'TRAINING_INSTITUTE',
+      TRAINING_INSTITUTE: 'TRAINING_INSTITUTE',
+      CORPORATE: 'ENTERPRISE',
+      ENTERPRISE: 'ENTERPRISE'
+    };
+    const mappedType = type ? (typeMap[String(type).toUpperCase()] || null) : null;
+    await dbRun(
+      `UPDATE organizations
+       SET name = ?, code = ?, type = COALESCE(?, type), contact_email = ?, contact_phone = ?, address = ?, website = ?
+       WHERE id = ?`,
+      [
+        nextName,
+        nextCode,
+        mappedType,
+        contact_email !== undefined ? String(contact_email).trim() : existing.contact_email,
+        contact_phone !== undefined ? String(contact_phone).trim() : existing.contact_phone,
+        address !== undefined ? String(address).trim() : existing.address,
+        website !== undefined ? String(website).trim() : existing.website,
+        existing.id
+      ]
+    );
+
+    await logAudit({
+      userId: req.user.id,
+      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
+      action: 'ORG_UPDATED',
+      targetEntity: 'ORGANIZATION',
+      targetId: existing.id,
+      organizationId: existing.id,
+      previousValue: { name: existing.name, code: existing.code, type: existing.type },
+      newValue: { name: nextName, code: nextCode, type: type || existing.type },
+      details: `Updated organization "${nextName}" (${nextCode})`
+    });
+
+    res.json({ success: true, data: { id: existing.id, name: nextName, code: nextCode } });
   } catch (err) {
     next(err);
   }
@@ -662,17 +813,57 @@ router.get('/users', requireSaPerm('sa:users:view'), async (req, res, next) => {
   }
 });
 
-// Trigger idempotent massive demo dataset seeding on demand
+// Block demo-data seeding in production environments
 router.post('/seed-demo-data', requireSaPerm('sa:users:manage'), async (req, res, next) => {
   try {
+    if (process.env.NODE_ENV === 'production' || process.env.VERCEL === '1') {
+      return res.status(403).json({
+        success: false,
+        error: { code: 'ERR_PRODUCTION_DISABLED', message: 'Demo data seeding is disabled in production environments.' }
+      });
+    }
     await seedDemoAccounts(getDatabase());
     const counts = await dbGet(`SELECT COUNT(*) as usersCount FROM users`);
-    await recordSaAudit(req, {
+    await logAudit({
+      userId: req.user.id,
+      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
       action: 'DEMO_DATA_SEEDED',
       targetEntity: 'PLATFORM_DATASET',
-      details: `Populated massive demo dataset (${counts?.usersCount || 0} total users)`
+      details: `Populated dev demo dataset (${counts?.usersCount || 0} total users)`
     });
     res.json({ success: true, data: { usersCount: counts?.usersCount || 0 } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Safe password-reset trigger (never returns password or hash)
+router.post('/users/:id/send-reset', requireSaPerm('sa:users:manage'), async (req, res, next) => {
+  try {
+    const target = await dbGet(`SELECT id, email, name, is_master_admin, organization_id FROM users WHERE id = ?`, [req.params.id]);
+    if (!target) return res.status(404).json({ success: false, error: { message: 'User not found.' } });
+    if (target.is_master_admin === 1 && !req.user.isMasterAdmin) {
+      return res.status(403).json({ success: false, error: { code: 'ERR_MASTER_PROTECTED', message: 'Cannot trigger reset on Master Super Admin.' } });
+    }
+    await dbRun(`UPDATE users SET force_password_reset = 1 WHERE id = ?`, [target.id]);
+    await dbRun(`UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL`, [target.id]);
+    await createNotification({
+      userId: target.id,
+      title: 'Password Reset Required',
+      message: 'An administrator has initiated a password reset for your account. Please reset your password to continue.',
+      type: 'WARNING',
+      linkUrl: '/#forgot-password'
+    }).catch(() => {});
+    await logAudit({
+      userId: req.user.id,
+      actorRole: req.user.isMasterAdmin ? 'MASTER_SUPER_ADMIN' : 'DELEGATED_SUPER_ADMIN',
+      action: 'USER_PASSWORD_RESET_REQUESTED',
+      targetEntity: 'USER',
+      targetId: target.id,
+      organizationId: target.organization_id || null,
+      details: `Initiated secure password reset for ${target.email} (sessions revoked)`
+    });
+    res.json({ success: true, data: { id: target.id, email: target.email, resetRequested: true } });
   } catch (err) {
     next(err);
   }
@@ -1669,33 +1860,85 @@ router.get('/quizzes', requireSaPerm('sa:quizzes:view'), async (req, res, next) 
 router.get('/audit-logs', requireSaPerm('sa:security:view'), async (req, res, next) => {
   try {
     const category = String(req.query.category || 'ALL').toUpperCase();
-    let whereClause = '';
+    const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
+    const actor = req.query.actor ? String(req.query.actor).trim().toLowerCase() : '';
+    const orgId = req.query.orgId && req.query.orgId !== 'ALL' ? String(req.query.orgId) : '';
+    const actionFilter = req.query.action && req.query.action !== 'ALL' ? String(req.query.action).trim().toUpperCase() : '';
+    const dateFrom = req.query.dateFrom ? String(req.query.dateFrom).trim() : '';
+    const dateTo = req.query.dateTo ? String(req.query.dateTo).trim() : '';
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(10, parseInt(req.query.limit, 10) || 40));
+
+    const where = [];
+    const params = [];
     if (category === 'ORGANIZATION') {
-      whereClause = "WHERE UPPER(COALESCE(al.target_entity, '')) IN ('ORGANIZATION', 'ORG_REQUEST') OR UPPER(al.action) LIKE '%ORG%'";
+      where.push("(UPPER(COALESCE(al.target_entity, '')) IN ('ORGANIZATION', 'ORG_REQUEST') OR UPPER(al.action) LIKE '%ORG%')");
     } else if (category === 'USER') {
-      whereClause = "WHERE UPPER(COALESCE(al.target_entity, '')) = 'USER' AND UPPER(al.action) NOT LIKE '%PERM%' AND UPPER(al.action) NOT LIKE '%ADMIN%'";
+      where.push("(UPPER(COALESCE(al.target_entity, '')) = 'USER' AND UPPER(al.action) NOT LIKE '%PERM%' AND UPPER(al.action) NOT LIKE '%ADMIN%')");
     } else if (category === 'ACADEMIC') {
-      whereClause = "WHERE UPPER(COALESCE(al.target_entity, '')) IN ('DEPARTMENT', 'CLASS', 'SECTION', 'SUBJECT', 'QUIZ', 'CALENDAR_EVENT', 'ACADEMIC_YEAR')";
+      where.push("UPPER(COALESCE(al.target_entity, '')) IN ('DEPARTMENT', 'CLASS', 'SECTION', 'SUBJECT', 'QUIZ', 'CALENDAR_EVENT', 'ACADEMIC_YEAR')");
     } else if (category === 'PERMISSION') {
-      whereClause = "WHERE UPPER(al.action) LIKE '%PERM%' OR UPPER(al.action) LIKE '%ADMIN%' OR UPPER(al.action) LIKE '%ROLE%' OR UPPER(al.action) LIKE '%HOD%'";
+      where.push("(UPPER(al.action) LIKE '%PERM%' OR UPPER(al.action) LIKE '%ADMIN%' OR UPPER(al.action) LIKE '%ROLE%' OR UPPER(al.action) LIKE '%HOD%')");
     } else if (category === 'SECURITY') {
-      whereClause = "WHERE UPPER(al.action) LIKE '%SECURITY%' OR UPPER(al.action) LIKE '%LOGIN%' OR UPPER(al.action) LIKE '%SUSPEND%' OR UPPER(al.action) LIKE '%LOCK%' OR UPPER(al.action) LIKE '%REVOKE%' OR UPPER(al.action) LIKE '%IMPERSONAT%'";
+      where.push("(UPPER(al.action) LIKE '%SECURITY%' OR UPPER(al.action) LIKE '%LOGIN%' OR UPPER(al.action) LIKE '%SUSPEND%' OR UPPER(al.action) LIKE '%LOCK%' OR UPPER(al.action) LIKE '%REVOKE%' OR UPPER(al.action) LIKE '%RESET%' OR UPPER(al.action) LIKE '%IMPERSONAT%')");
     }
+    if (orgId) {
+      where.push('al.organization_id = ?');
+      params.push(orgId);
+    }
+    if (actionFilter) {
+      where.push('UPPER(al.action) = ?');
+      params.push(actionFilter);
+    }
+    if (search) {
+      where.push("(LOWER(COALESCE(al.details, '')) LIKE ? OR LOWER(COALESCE(al.action, '')) LIKE ? OR LOWER(COALESCE(al.target_entity, '')) LIKE ?)");
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+    if (actor) {
+      where.push("(LOWER(COALESCE(u.name, '')) LIKE ? OR LOWER(COALESCE(u.email, '')) LIKE ? OR LOWER(COALESCE(al.actor_role, '')) LIKE ?)");
+      params.push(`%${actor}%`, `%${actor}%`, `%${actor}%`);
+    }
+    if (dateFrom) {
+      where.push('SUBSTR(CAST(al.created_at AS TEXT), 1, 10) >= ?');
+      params.push(dateFrom);
+    }
+    if (dateTo) {
+      where.push('SUBSTR(CAST(al.created_at AS TEXT), 1, 10) <= ?');
+      params.push(dateTo);
+    }
+    const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const offset = (page - 1) * limit;
 
-    const logs = await dbAll(
-      `SELECT al.id, al.user_id, al.actor_role, al.action, al.target_entity, al.target_id,
-              al.organization_id, al.reason, al.details, al.result, al.created_at,
-              u.name as actor_name, u.email as actor_email, o.name as org_name
-       FROM audit_logs al
-       LEFT JOIN users u ON u.id = al.user_id
-       LEFT JOIN organizations o ON o.id = al.organization_id
-       ${whereClause}
-       ORDER BY al.created_at DESC
-       LIMIT 200`,
-      []
-    );
+    const [logs, totalRow] = await Promise.all([
+      dbAll(
+        `SELECT al.id, al.user_id, al.actor_role, al.action, al.target_entity, al.target_id,
+                al.organization_id, al.previous_value, al.new_value, al.reason, al.details, al.result, al.created_at,
+                u.name as actor_name, u.email as actor_email, o.name as org_name
+         FROM audit_logs al
+         LEFT JOIN users u ON u.id = al.user_id
+         LEFT JOIN organizations o ON o.id = al.organization_id
+         ${whereClause}
+         ORDER BY al.created_at DESC
+         LIMIT ? OFFSET ?`,
+        [...params, limit, offset]
+      ),
+      dbGet(
+        `SELECT COUNT(*) as total FROM audit_logs al LEFT JOIN users u ON u.id = al.user_id ${whereClause}`,
+        params
+      )
+    ]);
 
-    res.json({ success: true, data: { category, logs, appendOnly: true } });
+    res.json({
+      success: true,
+      data: {
+        category,
+        logs,
+        total: Number(totalRow?.total || 0),
+        page,
+        limit,
+        appendOnly: true
+      }
+    });
   } catch (err) {
     next(err);
   }

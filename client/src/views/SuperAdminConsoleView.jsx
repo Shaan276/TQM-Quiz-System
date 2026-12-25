@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import SecondaryNavLayout from '../components/SecondaryNavLayout';
+import ActionMenu from '../components/ActionMenu';
 import {
   LayoutDashboard,
   Building2,
@@ -74,7 +75,13 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
   const [orgSearch, setOrgSearch] = useState('');
   const [orgDetail, setOrgDetail] = useState(null);
   const [orgDetailTab, setOrgDetailTab] = useState('overview');
-  const [manualOrgForm, setManualOrgForm] = useState({ name: '', code: '', type: 'COLLEGE', adminName: '', adminEmail: '', adminPassword: '' });
+  const [manualOrgForm, setManualOrgForm] = useState({
+    name: '', code: '', type: 'COLLEGE_UNIVERSITY',
+    officialEmail: '', contactNumber: '', address: '', city: '', state: '', country: 'India', website: '', logoUrl: '',
+    adminName: '', adminEmail: '',
+    metadata: { institutionCategory: '', affiliation: '', departments: '', academicStructure: '', schoolType: '', educationBoard: '', classesSections: '', instituteCategory: '', coursesPrograms: '', batches: '', industry: '', employeeGroups: '' }
+  });
+  const [editOrgModal, setEditOrgModal] = useState(null);
   const [submittingReqId, setSubmittingReqId] = useState(null);
   const [infoModal, setInfoModal] = useState(null); // { id, collegeName, decision, notes }
 
@@ -108,11 +115,18 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
   // New Academic Management, Quiz Oversight & Categorized Audit states
   const [academicsData, setAcademicsData] = useState(null);
   const [acadSub, setAcadSub] = useState('subjects');
+  const [acadSearch, setAcadSearch] = useState('');
+  const [acadOrgFilter, setAcadOrgFilter] = useState('ALL');
+  const [acadDeptFilter, setAcadDeptFilter] = useState('ALL');
+  const [acadStatusFilter, setAcadStatusFilter] = useState('ALL');
+  const [acadMappingMode, setAcadMappingMode] = useState('org_to_sub');
   const [quizzesData, setQuizzesData] = useState(null);
   const [quizSub, setQuizSub] = useState('all');
   const [quizSearch, setQuizSearch] = useState('');
   const [auditSub, setAuditSub] = useState('ALL');
   const [auditLogsData, setAuditLogsData] = useState([]);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditDetail, setAuditDetail] = useState(null);
 
   const api = useCallback(async (path, opts = {}) => {
     const res = await fetch(`/api/v1/super-admin${path}`, {
@@ -436,22 +450,126 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
               />
 
               {activeRoute === 'sa-org-manual' && (
-                <form onSubmit={handleCreateManualOrg} className="dashboard-card p-6 space-y-4 max-w-2xl">
-                  <h3 className="text-sm font-bold text-white">Manual Organization Registration</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input type="text" placeholder="Organization Name *" value={manualOrgForm.name} onChange={e => setManualOrgForm(p => ({ ...p, name: e.target.value }))} className="input-field text-xs py-2" required />
-                    <input type="text" placeholder="Code (e.g. MIT-2026) *" value={manualOrgForm.code} onChange={e => setManualOrgForm(p => ({ ...p, code: e.target.value }))} className="input-field text-xs py-2" required />
-                    <select value={manualOrgForm.type} onChange={e => setManualOrgForm(p => ({ ...p, type: e.target.value }))} className="input-field text-xs py-2">
-                      <option value="COLLEGE">College / University</option>
-                      <option value="SCHOOL">School</option>
-                      <option value="INSTITUTE">Coaching / Training Institute</option>
-                      <option value="CORPORATE">Corporate Organization</option>
-                    </select>
-                    <input type="text" placeholder="Initial Org Admin Name *" value={manualOrgForm.adminName} onChange={e => setManualOrgForm(p => ({ ...p, adminName: e.target.value }))} className="input-field text-xs py-2" required />
-                    <input type="email" placeholder="Org Admin Email *" value={manualOrgForm.adminEmail} onChange={e => setManualOrgForm(p => ({ ...p, adminEmail: e.target.value }))} className="input-field text-xs py-2" required />
-                    <input type="text" placeholder="Initial Password" value={manualOrgForm.adminPassword} onChange={e => setManualOrgForm(p => ({ ...p, adminPassword: e.target.value }))} className="input-field text-xs py-2" />
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setErrMsg('');
+                    try {
+                      const res = await api('/organizations/manual', { method: 'POST', body: JSON.stringify(manualOrgForm) });
+                      notify(res?.message || 'Organization created and activated. Admin password setup pending.');
+                      setManualOrgForm({
+                        name: '', code: '', type: 'COLLEGE_UNIVERSITY',
+                        officialEmail: '', contactNumber: '', address: '', city: '', state: '', country: 'India', website: '', logoUrl: '',
+                        adminName: '', adminEmail: '',
+                        metadata: { institutionCategory: '', affiliation: '', departments: '', academicStructure: '', schoolType: '', educationBoard: '', classesSections: '', instituteCategory: '', coursesPrograms: '', batches: '', industry: '', employeeGroups: '' }
+                      });
+                      setActiveRoute('sa-orgs');
+                      loadSection();
+                    } catch (err) { setErrMsg(err.message); }
+                  }}
+                  className="dashboard-card p-6 space-y-5 max-w-4xl"
+                >
+                  <div className="flex items-center justify-between border-b border-[#1E304D] pb-3">
+                    <div>
+                      <h3 className="text-base font-bold text-white">Manual Organization Registration</h3>
+                      <p className="text-xs text-[#94A3B8]">Select an organization type to display relevant fields. Admin receives a password-setup flow (no default password).</p>
+                    </div>
                   </div>
-                  <button type="submit" className="btn-emerald-primary text-xs py-2 px-5 font-bold">Activate Organization &amp; Org Admin</button>
+
+                  {/* 4 Organization Types */}
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-[#94A3B8] mb-2">Organization Type *</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {[
+                        { id: 'COLLEGE_UNIVERSITY', label: 'College / University', desc: 'Depts, affiliation & semesters' },
+                        { id: 'SCHOOL', label: 'School', desc: 'Board, classes & sections' },
+                        { id: 'COACHING', label: 'Coaching / Training', desc: 'Courses, programs & batches' },
+                        { id: 'CORPORATE', label: 'Corporate Org', desc: 'Industry & employee groups' }
+                      ].map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setManualOrgForm((p) => ({ ...p, type: t.id }))}
+                          className={`p-3 rounded-xl border text-left transition-all ${
+                            manualOrgForm.type === t.id
+                              ? 'bg-[#10B981]/15 border-[#34D399] text-white'
+                              : 'bg-[#07101D] border-[#1E304D] text-[#94A3B8] hover:border-[#38BDF8]/50'
+                          }`}
+                        >
+                          <div className="text-xs font-bold">{t.label}</div>
+                          <div className="text-[10px] opacity-80 mt-0.5">{t.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Common Fields */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <input type="text" placeholder="Organization Name *" value={manualOrgForm.name} onChange={e => setManualOrgForm(p => ({ ...p, name: e.target.value }))} className="input-field text-xs py-2" required />
+                    <input type="text" placeholder="Organization Code (e.g. AMRU-26) *" value={manualOrgForm.code} onChange={e => setManualOrgForm(p => ({ ...p, code: e.target.value }))} className="input-field text-xs py-2" required />
+                    <input type="email" placeholder="Official Email" value={manualOrgForm.officialEmail} onChange={e => setManualOrgForm(p => ({ ...p, officialEmail: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="text" placeholder="Contact Number" value={manualOrgForm.contactNumber} onChange={e => setManualOrgForm(p => ({ ...p, contactNumber: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="text" placeholder="Street Address" value={manualOrgForm.address} onChange={e => setManualOrgForm(p => ({ ...p, address: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="text" placeholder="City" value={manualOrgForm.city} onChange={e => setManualOrgForm(p => ({ ...p, city: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="text" placeholder="State" value={manualOrgForm.state} onChange={e => setManualOrgForm(p => ({ ...p, state: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="text" placeholder="Country" value={manualOrgForm.country} onChange={e => setManualOrgForm(p => ({ ...p, country: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="url" placeholder="Website (optional)" value={manualOrgForm.website} onChange={e => setManualOrgForm(p => ({ ...p, website: e.target.value }))} className="input-field text-xs py-2" />
+                    <input type="url" placeholder="Logo URL (optional)" value={manualOrgForm.logoUrl} onChange={e => setManualOrgForm(p => ({ ...p, logoUrl: e.target.value }))} className="input-field text-xs py-2 sm:col-span-2 lg:col-span-3" />
+                  </div>
+
+                  {/* Type-Specific Fields */}
+                  <div className="p-4 rounded-xl bg-[#07101D] border border-[#1E304D] space-y-3">
+                    <p className="text-[10px] font-bold uppercase text-[#38BDF8]">
+                      {manualOrgForm.type === 'COLLEGE_UNIVERSITY' ? 'College / University Details' :
+                       manualOrgForm.type === 'SCHOOL' ? 'School Details' :
+                       manualOrgForm.type === 'COACHING' ? 'Coaching / Training Institute Details' :
+                       'Corporate Organization Details'}
+                    </p>
+                    {manualOrgForm.type === 'COLLEGE_UNIVERSITY' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input type="text" placeholder="Institution Category (e.g. Private University)" value={manualOrgForm.metadata.institutionCategory} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, institutionCategory: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Affiliation / University Details" value={manualOrgForm.metadata.affiliation} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, affiliation: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Departments (comma-separated)" value={manualOrgForm.metadata.departments} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, departments: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Academic Structure (e.g. Semester / Annual)" value={manualOrgForm.metadata.academicStructure} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, academicStructure: e.target.value } }))} className="input-field text-xs py-2" />
+                      </div>
+                    )}
+                    {manualOrgForm.type === 'SCHOOL' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input type="text" placeholder="School Type (e.g. Senior Secondary)" value={manualOrgForm.metadata.schoolType} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, schoolType: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Education Board (e.g. CBSE / ICSE)" value={manualOrgForm.metadata.educationBoard} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, educationBoard: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Classes & Sections" value={manualOrgForm.metadata.classesSections} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, classesSections: e.target.value } }))} className="input-field text-xs py-2" />
+                      </div>
+                    )}
+                    {manualOrgForm.type === 'COACHING' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input type="text" placeholder="Institute Category (e.g. JEE / GATE)" value={manualOrgForm.metadata.instituteCategory} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, instituteCategory: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Courses / Programs" value={manualOrgForm.metadata.coursesPrograms} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, coursesPrograms: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Batches" value={manualOrgForm.metadata.batches} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, batches: e.target.value } }))} className="input-field text-xs py-2" />
+                      </div>
+                    )}
+                    {manualOrgForm.type === 'CORPORATE' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input type="text" placeholder="Industry (e.g. IT Services)" value={manualOrgForm.metadata.industry} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, industry: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Departments" value={manualOrgForm.metadata.departments} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, departments: e.target.value } }))} className="input-field text-xs py-2" />
+                        <input type="text" placeholder="Employee Groups" value={manualOrgForm.metadata.employeeGroups} onChange={e => setManualOrgForm(p => ({ ...p, metadata: { ...p.metadata, employeeGroups: e.target.value } }))} className="input-field text-xs py-2" />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Primary Admin */}
+                  <div className="p-4 rounded-xl bg-[#07101D] border border-[#1E304D] space-y-3">
+                    <p className="text-[10px] font-bold uppercase text-[#34D399]">Primary Organizational Administrator</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input type="text" placeholder="Primary Administrator Name *" value={manualOrgForm.adminName} onChange={e => setManualOrgForm(p => ({ ...p, adminName: e.target.value }))} className="input-field text-xs py-2" required />
+                      <input type="email" placeholder="Primary Administrator Email *" value={manualOrgForm.adminEmail} onChange={e => setManualOrgForm(p => ({ ...p, adminEmail: e.target.value }))} className="input-field text-xs py-2" required />
+                    </div>
+                    <p className="text-[11px] text-[#94A3B8]">A secure random secret is assigned and password setup is required on first sign-in. Account status will remain <span className="text-[#FBBF24] font-semibold">INVITATION_PENDING</span> until activated by the admin.</p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-3">
+                    <button type="submit" className="btn-emerald-primary text-xs py-2.5 px-5 font-bold">Activate Organization &amp; Org Admin</button>
+                    <button type="button" onClick={() => setActiveRoute('sa-orgs')} className="btn-secondary text-xs py-2.5 px-4">Cancel</button>
+                  </div>
                 </form>
               )}
 
@@ -578,19 +696,70 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                                 <td className="py-2.5 pr-3 text-[#CBD5E1]">{o.primary_admin_name || 'Unassigned'}</td>
                                 <td className="py-2.5 pr-3 font-mono">{o.member_count || 0}</td>
                                 <td className="py-2.5 pr-3 font-bold text-[#38BDF8]">{st}</td>
-                                <td className="py-2.5 text-right space-x-1.5 whitespace-nowrap">
-                                  <button type="button" onClick={async () => { setOrgDetail(await api(`/organizations/${o.id}`)); setOrgDetailTab('overview'); }} className="px-2 py-1 rounded bg-[#132238] text-[#38BDF8] text-[11px] font-bold">Details</button>
-                                  {st !== 'SUSPENDED' && st !== 'ARCHIVED' && (
-                                    <button type="button" onClick={() => handleOrgStatus(o.id, 'SUSPENDED')} className="px-2 py-1 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[11px] font-bold">Suspend</button>
-                                  )}
-                                  {st === 'SUSPENDED' && (
-                                    <button type="button" onClick={() => handleOrgStatus(o.id, 'ACTIVE')} className="px-2 py-1 rounded bg-[#10B981]/15 text-[#34D399] text-[11px] font-bold">Reactivate</button>
-                                  )}
-                                  {st !== 'ARCHIVED' ? (
-                                    <button type="button" onClick={() => handleOrgStatus(o.id, 'ARCHIVED')} className="px-2 py-1 rounded bg-[#64748B]/20 text-[#94A3B8] text-[11px] font-bold">Archive</button>
-                                  ) : (
-                                    <button type="button" onClick={() => handleOrgStatus(o.id, 'ACTIVE')} className="px-2 py-1 rounded bg-[#10B981]/15 text-[#34D399] text-[11px] font-bold">Restore</button>
-                                  )}
+                                <td className="py-2.5 text-right whitespace-nowrap">
+                                  <ActionMenu
+                                    ariaLabel={`Actions for ${o.name}`}
+                                    items={[
+                                      {
+                                        label: 'View Details',
+                                        icon: Eye,
+                                        onClick: async () => {
+                                          try {
+                                            setOrgDetail(await api(`/organizations/${o.id}`));
+                                            setOrgDetailTab('overview');
+                                          } catch (err) { setErrMsg(err.message); }
+                                        }
+                                      },
+                                      {
+                                        label: 'Edit Organization',
+                                        icon: FileEdit,
+                                        onClick: () => setEditOrgModal({
+                                          id: o.id,
+                                          name: o.name || '',
+                                          code: o.code || '',
+                                          type: o.type || 'COLLEGE_UNIVERSITY',
+                                          contact_email: o.contact_email || '',
+                                          contact_phone: o.contact_phone || '',
+                                          address: o.address || '',
+                                          website: o.website || ''
+                                        })
+                                      },
+                                      {
+                                        label: 'Suspend Organization',
+                                        icon: PauseCircle,
+                                        warning: true,
+                                        hidden: st === 'SUSPENDED' || st === 'ARCHIVED',
+                                        onClick: () => handleOrgStatus(o.id, 'SUSPENDED')
+                                      },
+                                      {
+                                        label: 'Reactivate Organization',
+                                        icon: RotateCcw,
+                                        success: true,
+                                        hidden: st !== 'SUSPENDED',
+                                        onClick: () => {
+                                          if (window.confirm(`Reactivate "${o.name}"?`)) handleOrgStatus(o.id, 'ACTIVE');
+                                        }
+                                      },
+                                      {
+                                        label: 'Archive Organization',
+                                        icon: Archive,
+                                        danger: true,
+                                        hidden: st === 'ARCHIVED',
+                                        onClick: () => {
+                                          if (window.confirm(`Archive "${o.name}"? Existing academic records will be preserved.`)) handleOrgStatus(o.id, 'ARCHIVED');
+                                        }
+                                      },
+                                      {
+                                        label: 'Restore Organization',
+                                        icon: RotateCcw,
+                                        success: true,
+                                        hidden: st !== 'ARCHIVED',
+                                        onClick: () => {
+                                          if (window.confirm(`Restore "${o.name}" from archive?`)) handleOrgStatus(o.id, 'ACTIVE');
+                                        }
+                                      }
+                                    ]}
+                                  />
                                 </td>
                               </tr>
                             );
@@ -627,20 +796,6 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                   <option value="SUSPENDED">Suspended</option>
                   <option value="LOCKED">Locked</option>
                 </select>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const d = await api('/seed-demo-data', { method: 'POST' });
-                      notify(`Populated massive demo dataset (${d.usersCount} total users).`);
-                      loadSection();
-                    } catch (e) { setErrMsg(e.message); }
-                  }}
-                  className="ml-auto px-3 py-1.5 rounded-lg bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] hover:bg-[#34D399]/25 text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Database size={13} />
-                  Populate Demo Data
-                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -666,24 +821,57 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                         <td className="py-2.5 pr-3 font-bold text-[#38BDF8]">{u.role}{u.is_master_admin ? ' (MASTER)' : ''}</td>
                         <td className="py-2.5 pr-3 text-[#94A3B8]">{u.organization_name || 'Personal'} {u.department_name ? `• ${u.department_name}` : ''}</td>
                         <td className="py-2.5 pr-3 font-bold">{u.account_status || 'ACTIVE'}</td>
-                        <td className="py-2.5 text-right space-x-1.5 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              try { navigator.clipboard?.writeText(`${u.email} / Password123!`); } catch {}
-                              notify(`Credentials copied: ${u.email} / Password123!`);
-                            }}
-                            className="px-2 py-1 rounded bg-[#34D399]/15 text-[#34D399] text-[11px] font-bold"
-                          >
-                            Copy Login
-                          </button>
-                          <button type="button" onClick={async () => { setUserDetail(await api(`/users/${u.id}`)); setUserDetailTab('overview'); }} className="px-2 py-1 rounded bg-[#132238] text-[#38BDF8] text-[11px] font-bold">Inspect</button>
-                          {(u.account_status || 'ACTIVE') === 'ACTIVE' ? (
-                            <button type="button" onClick={() => handleUserAction(u.id, 'SUSPEND')} className="px-2 py-1 rounded bg-[#F59E0B]/15 text-[#FBBF24] text-[11px] font-bold">Suspend</button>
-                          ) : (
-                            <button type="button" onClick={() => handleUserAction(u.id, 'REACTIVATE')} className="px-2 py-1 rounded bg-[#10B981]/15 text-[#34D399] text-[11px] font-bold">Reactivate</button>
-                          )}
-                          <button type="button" onClick={() => handleUserAction(u.id, 'REVOKE_SESSIONS')} className="px-2 py-1 rounded bg-[#F43F5E]/15 text-[#F43F5E] text-[11px] font-bold">Revoke</button>
+                        <td className="py-2.5 text-right whitespace-nowrap">
+                          <ActionMenu
+                            ariaLabel={`Actions for ${u.name}`}
+                            items={[
+                              {
+                                label: 'View Details',
+                                icon: Eye,
+                                onClick: async () => {
+                                  try {
+                                    setUserDetail(await api(`/users/${u.id}`));
+                                    setUserDetailTab('overview');
+                                  } catch (err) { setErrMsg(err.message); }
+                                }
+                              },
+                              {
+                                label: 'Send Password Reset',
+                                icon: KeyRound,
+                                onClick: async () => {
+                                  if (!window.confirm(`Initiate a secure password reset and revoke active sessions for ${u.email}?`)) return;
+                                  try {
+                                    await api(`/users/${u.id}/send-reset`, { method: 'POST' });
+                                    notify(`Password reset initiated for ${u.email}. Active sessions revoked.`);
+                                  } catch (err) { setErrMsg(err.message); }
+                                }
+                              },
+                              {
+                                label: 'Suspend Account',
+                                icon: PauseCircle,
+                                warning: true,
+                                hidden: (u.account_status || 'ACTIVE') !== 'ACTIVE',
+                                onClick: () => handleUserAction(u.id, 'SUSPEND')
+                              },
+                              {
+                                label: 'Reactivate Account',
+                                icon: RotateCcw,
+                                success: true,
+                                hidden: (u.account_status || 'ACTIVE') === 'ACTIVE',
+                                onClick: () => {
+                                  if (window.confirm(`Reactivate account for ${u.email}?`)) handleUserAction(u.id, 'REACTIVATE');
+                                }
+                              },
+                              {
+                                label: 'Revoke Active Sessions',
+                                icon: LogOut,
+                                danger: true,
+                                onClick: () => {
+                                  if (window.confirm(`Revoke all active login sessions for ${u.email}?`)) handleUserAction(u.id, 'REVOKE_SESSIONS');
+                                }
+                              }
+                            ]}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -973,26 +1161,118 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                   ))}
                 </div>
 
-                {acadSub === 'subjects' && (
-                  <div className="dashboard-card overflow-x-auto">
-                    <table className="w-full text-xs text-left">
-                      <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
-                        <tr><th className="p-3">Subject</th><th className="p-3">Code</th><th className="p-3">Organization</th><th className="p-3">Department</th><th className="p-3">Status</th></tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#1E304D]/60">
-                        {(academicsData.subjects || []).map((s) => (
-                          <tr key={s.id} className="hover:bg-[#101E34]/60">
-                            <td className="p-3 font-semibold text-white">{s.name}</td>
-                            <td className="p-3 font-mono text-[#38BDF8]">{s.code}</td>
-                            <td className="p-3 text-[#CBD5E1]">{s.org_name || '—'}</td>
-                            <td className="p-3 text-[#94A3B8]">{s.department_name || '—'}</td>
-                            <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${s.is_archived ? 'bg-[#64748B]/20 text-[#94A3B8]' : 'bg-[#10B981]/20 text-[#34D399]'}`}>{s.is_archived ? 'ARCHIVED' : 'ACTIVE'}</span></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                {acadSub === 'subjects' && (() => {
+                  const allSubs = academicsData.subjects || [];
+                  const q = acadSearch.trim().toLowerCase();
+                  const filteredSubs = allSubs.filter((s) => {
+                    if (acadOrgFilter !== 'ALL' && s.organization_id !== acadOrgFilter) return false;
+                    if (acadDeptFilter !== 'ALL' && s.department_id !== acadDeptFilter) return false;
+                    if (acadStatusFilter === 'ACTIVE' && s.is_archived) return false;
+                    if (acadStatusFilter === 'ARCHIVED' && !s.is_archived) return false;
+                    if (q && !`${s.name} ${s.code} ${s.org_name || ''} ${s.department_name || ''}`.toLowerCase().includes(q)) return false;
+                    return true;
+                  });
+                  const orgOptions = Array.from(new Map(allSubs.map((s) => [s.organization_id, s.org_name])).entries()).filter(([id]) => id);
+                  const deptOptions = Array.from(new Map(allSubs.map((s) => [s.department_id, s.department_name])).entries()).filter(([id]) => id);
+
+                  return (
+                    <div className="space-y-3">
+                      {/* Search & Filters */}
+                      <div className="dashboard-card p-3.5 flex flex-wrap gap-2.5 items-center">
+                        <input
+                          type="text"
+                          placeholder="Search subject, code, university, or department..."
+                          value={acadSearch}
+                          onChange={(e) => setAcadSearch(e.target.value)}
+                          className="input-field text-xs py-1.5 flex-1 min-w-[200px]"
+                        />
+                        <select value={acadOrgFilter} onChange={(e) => setAcadOrgFilter(e.target.value)} className="input-field text-xs py-1.5">
+                          <option value="ALL">All Organizations</option>
+                          {orgOptions.map(([id, name]) => <option key={id} value={id}>{name || id}</option>)}
+                        </select>
+                        <select value={acadDeptFilter} onChange={(e) => setAcadDeptFilter(e.target.value)} className="input-field text-xs py-1.5">
+                          <option value="ALL">All Departments</option>
+                          {deptOptions.map(([id, name]) => <option key={id} value={id}>{name || id}</option>)}
+                        </select>
+                        <select value={acadStatusFilter} onChange={(e) => setAcadStatusFilter(e.target.value)} className="input-field text-xs py-1.5">
+                          <option value="ALL">All Statuses</option>
+                          <option value="ACTIVE">Active</option>
+                          <option value="ARCHIVED">Archived</option>
+                        </select>
+                      </div>
+
+                      {/* Two-Way Mapping Toggle */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setAcadMappingMode('org_to_sub')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${acadMappingMode === 'org_to_sub' ? 'bg-[#10B981]/20 text-[#34D399] border-[#34D399]/50' : 'bg-[#0B1628] text-[#94A3B8] border-[#1E304D]'}`}
+                        >
+                          View: Organization &rarr; Subjects
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAcadMappingMode('sub_to_org')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${acadMappingMode === 'sub_to_org' ? 'bg-[#38BDF8]/20 text-[#38BDF8] border-[#38BDF8]/50' : 'bg-[#0B1628] text-[#94A3B8] border-[#1E304D]'}`}
+                        >
+                          View: Subject &rarr; Organizations
+                        </button>
+                      </div>
+
+                      {filteredSubs.length === 0 ? (
+                        <div className="dashboard-card p-8 text-center text-xs text-[#94A3B8]">No subjects found matching the selected filters.</div>
+                      ) : acadMappingMode === 'org_to_sub' ? (
+                        <div className="dashboard-card overflow-x-auto">
+                          <table className="w-full text-xs text-left">
+                            <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
+                              <tr><th className="p-3">Organization</th><th className="p-3">Subject</th><th className="p-3">Code</th><th className="p-3">Department</th><th className="p-3">Status</th></tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#1E304D]/60">
+                              {filteredSubs.map((s) => (
+                                <tr key={s.id} className="hover:bg-[#101E34]/60">
+                                  <td className="p-3 font-semibold text-[#38BDF8]">{s.org_name || '—'}</td>
+                                  <td className="p-3 font-semibold text-white">{s.name}</td>
+                                  <td className="p-3 font-mono text-[#CBD5E1]">{s.code}</td>
+                                  <td className="p-3 text-[#94A3B8]">{s.department_name || '—'}</td>
+                                  <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${s.is_archived ? 'bg-[#64748B]/20 text-[#94A3B8]' : 'bg-[#10B981]/20 text-[#34D399]'}`}>{s.is_archived ? 'ARCHIVED' : 'ACTIVE'}</span></td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {Array.from(
+                            filteredSubs.reduce((acc, s) => {
+                              const key = s.name;
+                              if (!acc.has(key)) acc.set(key, []);
+                              acc.get(key).push(s);
+                              return acc;
+                            }, new Map()).entries()
+                          ).map(([subName, mappings]) => (
+                            <div key={subName} className="dashboard-card p-4 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <h4 className="text-xs font-bold text-white">{subName}</h4>
+                                <span className="text-[10px] font-mono text-[#38BDF8]">{mappings.length} institution mapping{mappings.length === 1 ? '' : 's'}</span>
+                              </div>
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                {mappings.map((m) => (
+                                  <div key={m.id} className="p-2.5 rounded-lg bg-[#07101D] border border-[#1E304D] flex items-center justify-between text-[11px]">
+                                    <div>
+                                      <div className="font-semibold text-[#CBD5E1]">{m.org_name || '—'}</div>
+                                      <div className="text-[10px] text-[#94A3B8]">{m.department_name || 'General Dept'} &bull; <span className="font-mono">{m.code}</span></div>
+                                    </div>
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${m.is_archived ? 'bg-[#64748B]/20 text-[#94A3B8]' : 'bg-[#10B981]/20 text-[#34D399]'}`}>{m.is_archived ? 'ARCHIVED' : 'ACTIVE'}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {acadSub === 'topics' && (
                   <div className="dashboard-card overflow-x-auto">
@@ -1086,7 +1366,9 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
               onChange={setQuizSub}
               items={[
                 { id: 'all', label: 'All Quizzes', badge: quizzesData.summary?.total },
-                { id: 'activity', label: 'Quiz Activity', badge: quizzesData.summary?.published },
+                { id: 'active', label: 'Active Quizzes', badge: quizzesData.summary?.published },
+                { id: 'completed', label: 'Completed Quizzes', badge: (quizzesData.quizzes || []).filter(q => Number(q.attempt_count || 0) > 0).length },
+                { id: 'drafts', label: 'Drafts', badge: quizzesData.summary?.draft },
                 { id: 'config', label: 'Quiz Configuration' },
                 { id: 'quality', label: 'Content Quality', badge: quizzesData.summary?.flaggedForQuality },
                 { id: 'reports', label: 'Quiz Reports' }
@@ -1112,7 +1394,15 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                   ))}
                 </div>
 
-                {(quizSub === 'all' || quizSub === 'activity' || quizSub === 'reports') && (
+                {(quizSub === 'all' || quizSub === 'active' || quizSub === 'completed' || quizSub === 'drafts' || quizSub === 'reports') && (() => {
+                  const rows = (quizzesData.quizzes || []).filter((q) => {
+                    const st = String(q.status || '').toUpperCase();
+                    if (quizSub === 'active') return st === 'PUBLISHED';
+                    if (quizSub === 'completed') return Number(q.attempt_count || 0) > 0;
+                    if (quizSub === 'drafts') return st === 'DRAFT';
+                    return true;
+                  });
+                  return (
                   <div className="space-y-3">
                     <div className="flex flex-wrap gap-2 items-center">
                       <input
@@ -1124,30 +1414,35 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
                       />
                       <button type="button" onClick={loadSection} className="btn-secondary text-xs py-1.5 px-3">Filter</button>
                     </div>
+                    {rows.length === 0 ? (
+                      <div className="dashboard-card p-8 text-center text-xs text-[#94A3B8]">
+                        {quizSub === 'reports' ? 'No quiz reports available.' : 'No quizzes found in this category.'}
+                      </div>
+                    ) : (
                     <div className="dashboard-card overflow-x-auto">
                       <table className="w-full text-xs text-left">
                         <thead className="border-b border-[#1E304D] text-[10px] uppercase text-[#94A3B8]">
                           <tr><th className="p-3">Quiz Title</th><th className="p-3">Category</th><th className="p-3">Organization</th><th className="p-3">Status</th><th className="p-3">Qs</th><th className="p-3">Attempts</th><th className="p-3">Avg %</th></tr>
                         </thead>
                         <tbody className="divide-y divide-[#1E304D]/60">
-                          {(quizzesData.quizzes || [])
-                            .filter((q) => quizSub !== 'activity' || String(q.status).toUpperCase() === 'PUBLISHED')
-                            .map((q) => (
-                              <tr key={q.id} className="hover:bg-[#101E34]/60">
-                                <td className="p-3 font-semibold text-white">{q.title}</td>
-                                <td className="p-3 text-[#CBD5E1]">{q.category}</td>
-                                <td className="p-3 text-[#94A3B8]">{q.org_name || 'Individual'}</td>
-                                <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${q.status === 'PUBLISHED' ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#F59E0B]/20 text-[#FBBF24]'}`}>{q.status}</span></td>
-                                <td className="p-3 font-mono">{q.question_count}</td>
-                                <td className="p-3 font-mono text-[#38BDF8]">{q.attempt_count}</td>
-                                <td className="p-3 font-mono text-[#34D399]">{q.avg_score_pct !== null && q.avg_score_pct !== undefined ? `${q.avg_score_pct}%` : '—'}</td>
-                              </tr>
-                            ))}
+                          {rows.map((q) => (
+                            <tr key={q.id} className="hover:bg-[#101E34]/60">
+                              <td className="p-3 font-semibold text-white">{q.title}</td>
+                              <td className="p-3 text-[#CBD5E1]">{q.category}</td>
+                              <td className="p-3 text-[#94A3B8]">{q.org_name || 'Individual'}</td>
+                              <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${q.status === 'PUBLISHED' ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#F59E0B]/20 text-[#FBBF24]'}`}>{q.status}</span></td>
+                              <td className="p-3 font-mono">{q.question_count}</td>
+                              <td className="p-3 font-mono text-[#38BDF8]">{q.attempt_count}</td>
+                              <td className="p-3 font-mono text-[#34D399]">{q.avg_score_pct !== null && q.avg_score_pct !== undefined ? `${q.avg_score_pct}%` : '—'}</td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
                     </div>
+                    )}
                   </div>
-                )}
+                  );
+                })()}
 
                 {quizSub === 'quality' && (
                   <div className="dashboard-card overflow-x-auto">
@@ -1501,6 +1796,51 @@ export default function SuperAdminConsoleView({ activeRoute = 'sa-dashboard', se
           <span>More</span>
         </button>
       </nav>
+      {/* Edit Organization Modal */}
+      {editOrgModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await api(`/organizations/${editOrgModal.id}`, {
+                  method: 'PUT',
+                  body: JSON.stringify(editOrgModal)
+                });
+                notify(`Organization "${editOrgModal.name}" updated.`);
+                setEditOrgModal(null);
+                loadSection();
+              } catch (err) {
+                setErrMsg(err.message);
+              }
+            }}
+            className="w-full max-w-lg rounded-2xl bg-[#0B1628] border border-[#2E4468] p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white">Edit Organization</h3>
+              <button type="button" onClick={() => setEditOrgModal(null)} className="text-[#94A3B8] hover:text-white"><X size={16} /></button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input type="text" required placeholder="Organization Name" value={editOrgModal.name} onChange={e => setEditOrgModal(p => ({ ...p, name: e.target.value }))} className="input-field text-xs py-2" />
+              <input type="text" required placeholder="Code" value={editOrgModal.code} onChange={e => setEditOrgModal(p => ({ ...p, code: e.target.value }))} className="input-field text-xs py-2" />
+              <select value={editOrgModal.type} onChange={e => setEditOrgModal(p => ({ ...p, type: e.target.value }))} className="input-field text-xs py-2">
+                <option value="COLLEGE_UNIVERSITY">College / University</option>
+                <option value="SCHOOL">School</option>
+                <option value="COACHING">Coaching / Training Institute</option>
+                <option value="CORPORATE">Corporate Organization</option>
+              </select>
+              <input type="email" placeholder="Official Email" value={editOrgModal.contact_email} onChange={e => setEditOrgModal(p => ({ ...p, contact_email: e.target.value }))} className="input-field text-xs py-2" />
+              <input type="text" placeholder="Contact Number" value={editOrgModal.contact_phone} onChange={e => setEditOrgModal(p => ({ ...p, contact_phone: e.target.value }))} className="input-field text-xs py-2" />
+              <input type="text" placeholder="Website" value={editOrgModal.website} onChange={e => setEditOrgModal(p => ({ ...p, website: e.target.value }))} className="input-field text-xs py-2" />
+              <input type="text" placeholder="Address" value={editOrgModal.address} onChange={e => setEditOrgModal(p => ({ ...p, address: e.target.value }))} className="input-field text-xs py-2 sm:col-span-2" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditOrgModal(null)} className="btn-secondary text-xs py-2 px-4">Cancel</button>
+              <button type="submit" className="btn-emerald-primary text-xs py-2 px-5 font-bold">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
