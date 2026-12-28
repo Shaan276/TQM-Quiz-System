@@ -923,7 +923,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                       <span className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${
                         isSelected ? 'bg-[#10B981] text-[#022C22]' : 'bg-[#0B111D] text-white'
                       }`}>
-                        {opt.option_key || String.fromCharCode(65 + i)}
+                        {String.fromCharCode(65 + i)}
                       </span>
                       <span className="text-sm font-semibold">{opt.option_text}</span>
                     </div>
@@ -960,7 +960,7 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-6 h-6 rounded bg-[#0B111D] flex items-center justify-center text-xs font-bold">
-                        {opt.option_key || String.fromCharCode(65 + i)}
+                        {String.fromCharCode(65 + i)}
                       </span>
                       <span className="text-xs font-semibold">{opt.option_text}</span>
                     </div>
