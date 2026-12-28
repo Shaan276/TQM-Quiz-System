@@ -82,7 +82,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
       const q = questions[currentIndex];
       if (!q?.question_text) return;
       const optText = Array.isArray(q.options)
-        ? q.options.map((o, i) => `Option ${o.option_key || String.fromCharCode(65 + i)}: ${o.option_text}`).join('. ')
+        ? q.options.map((o, i) => `Option ${String.fromCharCode(65 + i)}: ${o.option_text}`).join('. ')
         : '';
       const utter = new SpeechSynthesisUtterance(`${q.question_text}. ${optText}`);
       utter.rate = 0.98;
@@ -848,7 +848,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
                 <div className="space-y-3">
                   {(currentQ.options || []).map((opt, i) => {
                     const isSelected = currentAnswer === opt.id || currentAnswer === opt.option_key;
-                    const letter = opt.option_key || String.fromCharCode(65 + i);
+                    const letter = String.fromCharCode(65 + i);
 
                     return (
                       <div
@@ -891,7 +891,7 @@ export default function QuizAttemptView({ attemptId: initialAttemptId, quizId, o
                     }
 
                     const isChecked = selectedArr.includes(opt.id) || selectedArr.includes(opt.option_key);
-                    const letter = opt.option_key || String.fromCharCode(65 + i);
+                    const letter = String.fromCharCode(65 + i);
 
                     const toggleMultiOption = () => {
                       const newArr = isChecked

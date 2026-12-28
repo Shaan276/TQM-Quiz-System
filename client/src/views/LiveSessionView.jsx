@@ -51,6 +51,13 @@ export default function LiveSessionView({ initialPin = '', onBack }) {
   const [podiumData, setPodiumData] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [sessionSettings, setSessionSettings] = useState({});
+  const isSelfPaced = Boolean(
+    sessionMeta?.isSelfPaced ||
+    sessionMeta?.deliveryMode === 'TIMED_SELF_PACED' ||
+    sessionMeta?.quizMode === 'SELF_PACED' ||
+    sessionSettings?.deliveryMode === 'TIMED_SELF_PACED' ||
+    sessionSettings?.selfPaced
+  );
   const [allQuestions, setAllQuestions] = useState([]);
   const [selfPacedIdx, setSelfPacedIdx] = useState(0);
   const [myAnswersMap, setMyAnswersMap] = useState({});
