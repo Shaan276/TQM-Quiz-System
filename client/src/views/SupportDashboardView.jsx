@@ -253,13 +253,12 @@ export default function SupportDashboardView() {
         </div>
       </div>
 
-      {/* Main Split: Vertical Left Ribbon + Rich Content Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* VERTICAL LEFT RIBBON */}
-        <aside className="lg:col-span-3 xl:col-span-2 bg-[#0B1628] border border-[#1E304D] rounded-xl p-2.5 space-y-1 lg:sticky lg:top-20">
-          <p className="px-3 pt-1 pb-2 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
-            Support Console
-          </p>
+      {/* Full-width Horizontal Sub-Navigation Bar */}
+      <div className="bg-[#0B1628] border border-[#1E304D] rounded-xl px-2.5 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider text-[#64748B] px-2 pr-3 border-r border-[#1E304D] whitespace-nowrap shrink-0">
+          Support Console
+        </span>
+        <nav className="flex items-center gap-1.5 min-w-0">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -268,16 +267,14 @@ export default function SupportDashboardView() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-bold transition-all text-left border-l-2 ${
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all border ${
                   active
-                    ? 'bg-[#101E34] text-[#34D399] border-[#34D399]'
-                    : 'text-[#CBD5E1] border-transparent hover:bg-[#101E34]/60 hover:text-white'
+                    ? 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/40'
+                    : 'text-[#CBD5E1] border-transparent hover:bg-[#101E34] hover:text-white'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon size={15} className="shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </span>
+                <Icon size={14} className="shrink-0" />
+                <span>{item.label}</span>
                 {item.badge !== undefined && (
                   <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${item.badgeCls}`}>
                     {item.badge}
@@ -286,19 +283,11 @@ export default function SupportDashboardView() {
               </button>
             );
           })}
+        </nav>
+      </div>
 
-          {/* Compact Live Queue Snapshot in Vertical Rail */}
-          <div className="pt-3 mt-3 border-t border-[#1E304D] px-2 space-y-2 text-[11px]">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">Queue Snapshot</p>
-            <div className="flex justify-between text-[#CBD5E1]"><span>Open</span><span className="font-mono font-bold text-[#FBBF24]">{counts.open}</span></div>
-            <div className="flex justify-between text-[#CBD5E1]"><span>In Progress</span><span className="font-mono font-bold text-[#38BDF8]">{counts.inProg}</span></div>
-            <div className="flex justify-between text-[#CBD5E1]"><span>Escalated</span><span className="font-mono font-bold text-[#FB7185]">{counts.escalated}</span></div>
-            <div className="flex justify-between text-[#CBD5E1]"><span>Resolved</span><span className="font-mono font-bold text-[#34D399]">{counts.resolved}</span></div>
-          </div>
-        </aside>
-
-        {/* RIGHT CONTENT WORKSPACE */}
-        <main className="lg:col-span-9 xl:col-span-10 space-y-5 min-w-0">
+      {/* FULL-WIDTH CONTENT WORKSPACE */}
+      <main className="space-y-5 min-w-0 w-full">
           {/* KPI Strip */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
             <div className="bg-[#0B1628] border border-[#1E304D] rounded-xl p-4">
@@ -718,8 +707,7 @@ export default function SupportDashboardView() {
               </div>
             </div>
           )}
-        </main>
-      </div>
+      </main>
 
       {/* Create Ticket Modal */}
       {showCreateModal && (
