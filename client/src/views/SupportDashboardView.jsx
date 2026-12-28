@@ -288,7 +288,8 @@ export default function SupportDashboardView() {
 
       {/* FULL-WIDTH CONTENT WORKSPACE */}
       <main className="space-y-5 min-w-0 w-full">
-          {/* KPI Strip */}
+          {/* Global KPI Strip — only on Ticket Inbox & Support Analytics */}
+          {(tab === 'inbox' || tab === 'analytics') && (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
             <div className="bg-[#0B1628] border border-[#1E304D] rounded-xl p-4">
               <p className="text-[11px] font-bold text-[#94A3B8]">Total Open</p>
@@ -313,6 +314,45 @@ export default function SupportDashboardView() {
               </p>
             </div>
           </div>
+          )}
+
+          {/* Dedicated Context Header for My Assigned Queue */}
+          {tab === 'mine' && (() => {
+            const myTickets = allTickets.filter(t => t.assigned_to && user?.id && t.assigned_to === user.id);
+            const myUrgent = myTickets.filter(t => t.priority === 'URGENT' && !['RESOLVED', 'CLOSED'].includes(t.status)).length;
+            const myActive = myTickets.filter(t => ['OPEN', 'IN_PROGRESS'].includes(t.status)).length;
+            return (
+              <div className="bg-[#0B1628] border border-[#38BDF8]/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[#38BDF8] flex items-center gap-2"><UserCheck size={16} /> My Assigned Queue</h2>
+                  <p className="text-xs text-[#94A3B8] mt-0.5">Focused view of tickets assigned directly to {user?.name || 'you'}.</p>
+                </div>
+                <div className="flex items-center gap-3 text-xs font-mono">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#38BDF8]/15 text-[#38BDF8] font-bold">{myTickets.length} Total</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#10B981]/15 text-[#34D399] font-bold">{myActive} Active</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#F43F5E]/15 text-[#FB7185] font-bold">{myUrgent} Urgent</span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Dedicated Alert Banner for Escalations & SLA */}
+          {tab === 'escalations' && (() => {
+            const escTickets = allTickets.filter(t => t.status === 'ESCALATED' || t.escalated_to_admin);
+            const urgentEsc = escTickets.filter(t => t.priority === 'URGENT' || t.priority === 'HIGH').length;
+            return (
+              <div className="bg-[#7F1D1D]/20 border border-[#F43F5E]/40 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[#FB7185] flex items-center gap-2"><AlertTriangle size={16} /> Escalations &amp; SLA Watchlist</h2>
+                  <p className="text-xs text-[#FECACA]/80 mt-0.5">High-risk tickets requiring immediate intervention or Super Admin coordination.</p>
+                </div>
+                <div className="flex items-center gap-3 text-xs font-mono">
+                  <span className="px-2.5 py-1 rounded-lg bg-[#F43F5E]/20 text-[#FB7185] font-bold">{escTickets.length} Escalated</span>
+                  <span className="px-2.5 py-1 rounded-lg bg-[#F59E0B]/20 text-[#FBBF24] font-bold">{urgentEsc} High/Urgent</span>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* TICKETS WORKSPACE (INBOX / MINE / ESCALATIONS) */}
           {['inbox', 'mine', 'escalations'].includes(tab) && (
