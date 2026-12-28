@@ -254,11 +254,8 @@ export default function SupportDashboardView() {
       </div>
 
       {/* Full-width Horizontal Sub-Navigation Bar */}
-      <div className="bg-[#0B1628] border border-[#1E304D] rounded-xl px-2.5 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider text-[#64748B] px-2 pr-3 border-r border-[#1E304D] whitespace-nowrap shrink-0">
-          Support Console
-        </span>
-        <nav className="flex items-center gap-1.5 min-w-0">
+      <div className="bg-[#0B1628] border border-[#1E304D] rounded-xl px-2 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <nav className="flex flex-wrap items-center gap-1 w-full">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -267,13 +264,13 @@ export default function SupportDashboardView() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all border ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition-all border ${
                   active
                     ? 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/40'
                     : 'text-[#CBD5E1] border-transparent hover:bg-[#101E34] hover:text-white'
                 }`}
               >
-                <Icon size={14} className="shrink-0" />
+                <Icon size={13} className="shrink-0" />
                 <span>{item.label}</span>
                 {item.badge !== undefined && (
                   <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold shrink-0 ${item.badgeCls}`}>

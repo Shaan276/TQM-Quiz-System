@@ -18,13 +18,8 @@ export default function SecondaryNavLayout({
   return (
     <div className="space-y-4 w-full">
       {/* Full-width Horizontal Sub-Navigation Bar */}
-      <div className="bg-[#0B1628] border border-[#1E304D] rounded-xl px-2 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        {title && (
-          <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider text-[#64748B] px-2.5 pr-3 border-r border-[#1E304D] whitespace-nowrap shrink-0">
-            {title}
-          </span>
-        )}
-        <nav className="flex items-center gap-1.5 min-w-0">
+      <div className="bg-[#0B1628] border border-[#1E304D] rounded-xl px-2 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar">
+        <nav className="flex flex-wrap items-center gap-1 w-full">
           {items.map((item) => {
             const active = activeId === item.id;
             const Icon = item.icon;
@@ -33,7 +28,7 @@ export default function SecondaryNavLayout({
                 key={item.id}
                 type="button"
                 onClick={() => onChange(item.id)}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-all ${
                   active
                     ? activeStyle
                     : 'text-[#94A3B8] border border-transparent hover:text-white hover:bg-[#101E34]'
